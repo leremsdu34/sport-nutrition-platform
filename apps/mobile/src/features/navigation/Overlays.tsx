@@ -34,6 +34,12 @@ export function CoachButton() {
 
 type Entry = { title: string; hint: string; href?: Href };
 
+const meal: Entry[] = [
+  { title: 'Rechercher', hint: 'CIQUAL, tes aliments', href: '/nutrition/ajouter' },
+  { title: 'Code-barres', hint: 'scanner un produit', href: '/nutrition/scanner' },
+  { title: 'Recette', hint: 'une de tes recettes', href: '/nutrition/recettes' },
+];
+
 const other: Entry[] = [
   { title: 'Séance', hint: 'course, muscu, tennis', href: '/sport/saisie' },
   { title: 'Programmer', hint: 'une séance à venir', href: '/sport/seance' },
@@ -81,11 +87,19 @@ export function QuickAddSheet() {
           <Text variant="caption" className="text-[14px]">
             Un repas
           </Text>
-          <View className="rounded-card border border-dashed border-line px-[14px] py-s12">
-            <Text variant="caption" className="text-[14px]">
-              Photo, code-barres, recherche, voix : la saisie des repas arrive avec le journal
-              alimentaire.
-            </Text>
+          <View className="flex-row flex-wrap gap-s8">
+            {meal.map((e) => (
+              <Pressable
+                key={e.title}
+                accessibilityRole="button"
+                accessibilityLabel={`${e.title}, ${e.hint}`}
+                onPress={() => e.href && go(e.href)}
+                className="min-h-[64px] grow basis-[30%] justify-center rounded-[14px] border border-line bg-surface-2 px-[14px] py-[10px] active:opacity-80"
+              >
+                <Text className="font-bold text-body">{e.title}</Text>
+                <Text variant="caption">{e.hint}</Text>
+              </Pressable>
+            ))}
           </View>
           <Text variant="caption" className="text-[14px]">
             Autre chose

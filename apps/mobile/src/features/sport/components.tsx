@@ -330,12 +330,13 @@ export function BarChart({
   data: { key: string; label: string; value: number; partial?: boolean }[];
   format: (v: number) => string;
   label: string;
-  tone?: 'sport' | 'recovery';
+  tone?: 'sport' | 'recovery' | 'nutrition';
 }) {
   const max = Math.max(1, ...data.map((d) => d.value));
   const bar = {
     sport: { full: 'bg-sport', partial: 'bg-sport/40' },
     recovery: { full: 'bg-recovery', partial: 'bg-recovery/40' },
+    nutrition: { full: 'bg-nutrition', partial: 'bg-nutrition/40' },
   }[tone];
   return (
     <View
