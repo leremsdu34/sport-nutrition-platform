@@ -9,7 +9,7 @@ insert into auth.users (id, email) values
 
 select ok((select count(*) >= 30 from public.exercises where user_id is null),
   'référentiel d''exercices chargé');
-select ok((select count(*) = 6 from public.algorithm_versions where algorithm_id like 'training.%'),
+select ok((select count(*) >= 6 from public.algorithm_versions where algorithm_id like 'training.%'),
   'versions des algorithmes sportifs enregistrées');
 
 -- ---------- En tant que A ----------

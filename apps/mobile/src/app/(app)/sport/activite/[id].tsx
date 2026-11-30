@@ -3,6 +3,7 @@ import { ageOn, type MuscleGroup } from '@tandem/domain';
 import {
   estimateMaxHr,
   estimatedOneRepMax,
+  sessionRpeLoad,
   sessionVolume,
   workingSets,
   zoneOf,
@@ -81,6 +82,7 @@ function Detail({ detail, exercises }: { detail: ActivityDetail; exercises: Exer
   const zone = health?.avg_hr && maxHr && maxHr >= 100 ? zoneOf(health.avg_hr, maxHr) : null;
 
   const positions = [...new Set(sets.map((s) => s.position))].sort((x, y) => x - y);
+  const srpe = sessionRpeLoad(a.duration_s, a.rpe);
 
   return (
     <>
@@ -157,10 +159,21 @@ function Detail({ detail, exercises }: { detail: ActivityDetail; exercises: Exer
               />
             </>
           ) : null}
+          {srpe != null ? (
+            <Stat
+              label="Charge (sRPE)"
+              value={`${srpe} UA`}
+              provenance="computed"
+              source="durée × effort perçu"
+            />
+          ) : null}
         </View>
-        <Text variant="caption">
-          La charge d’entraînement (durée × effort perçu) sera calculée en Phase 5.
-        </Text>
+        {srpe == null ? (
+          <Text variant="caption">
+            Sans effort perçu, la charge de cette séance n’est pas calculée : modifie l’activité
+            pour l’ajouter.
+          </Text>
+        ) : null}
       </SectionCard>
 
       {health ? (

@@ -46,4 +46,4 @@ La carte de l'Accueil affiche la séance prévue du jour.
 
 - Imports Garmin, Strava, Apple Santé, Health Connect (Phase 10) ; les colonnes de traçabilité
   (`source_type`, `external_id`, `imported_at`) sont prêtes.
-- Charge d'entraînement, fatigue et récupération (Phase 5).
+- Charge d’entraînement, fatigue et récupération (Phase 5, voir phase-5-charge-recuperation.md).

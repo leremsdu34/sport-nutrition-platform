@@ -308,12 +308,18 @@ export function BarChart({
   data,
   format,
   label,
+  tone = 'sport',
 }: {
   data: { key: string; label: string; value: number; partial?: boolean }[];
   format: (v: number) => string;
   label: string;
+  tone?: 'sport' | 'recovery';
 }) {
   const max = Math.max(1, ...data.map((d) => d.value));
+  const bar = {
+    sport: { full: 'bg-sport', partial: 'bg-sport/40' },
+    recovery: { full: 'bg-recovery', partial: 'bg-recovery/40' },
+  }[tone];
   return (
     <View
       accessible
@@ -324,7 +330,7 @@ export function BarChart({
         {data.map((d) => (
           <View key={d.key} className="h-full flex-1 justify-end">
             <View
-              className={`w-full rounded-t-badge ${d.partial ? 'bg-sport/40' : 'bg-sport'}`}
+              className={`w-full rounded-t-badge ${d.partial ? bar.partial : bar.full}`}
               style={{ height: `${Math.max(d.value > 0 ? 4 : 0, (d.value / max) * 100)}%` }}
             />
           </View>

@@ -1,5 +1,5 @@
 // Fichier généré par `pnpm db:types` (supabase gen types) à partir des migrations.
-// Écrit à la main pour les migrations 0001 à 0003 ; à régénérer dès que Supabase local tourne.
+// Écrit à la main pour les migrations 0001 à 0004 ; à régénérer dès que Supabase local tourne.
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 type SourceType = 'manual' | 'healthkit' | 'health_connect' | 'garmin' | 'strava' | 'file_import' | 'ai_estimate' | 'computed';
@@ -12,6 +12,7 @@ type StrengthFormat = 'traditional' | 'circuit' | 'hiit' | 'hirt';
 type TennisType = 'match' | 'training' | 'technique' | 'physical';
 type PlannedStatus = 'planned' | 'completed' | 'cancelled' | 'replaced';
 type DataQuality = 'measured' | 'estimated' | 'declared';
+type LoadSensitivity = 'conservative' | 'standard' | 'relaxed';
 type ConsentType = 'terms' | 'privacy_policy' | 'health_data' | 'ai_coach' | 'photos' | 'integration_healthkit' | 'integration_health_connect' | 'integration_garmin' | 'integration_strava';
 
 export interface Database {
@@ -54,9 +55,9 @@ export interface Database {
         Relationships: [];
       };
       user_training_preferences: {
-        Row: { user_id: string; available_days: number[]; preferred_slots: string[]; equipment: string[]; created_at: string; updated_at: string };
+        Row: { user_id: string; available_days: number[]; preferred_slots: string[]; equipment: string[]; load_sensitivity: LoadSensitivity; created_at: string; updated_at: string };
         Insert: never;
-        Update: { available_days?: number[]; preferred_slots?: string[]; equipment?: string[] };
+        Update: { available_days?: number[]; preferred_slots?: string[]; equipment?: string[]; load_sensitivity?: LoadSensitivity };
         Relationships: [];
       };
       user_nutrition_preferences: {
@@ -107,6 +108,18 @@ export interface Database {
         Update: { avg_hr?: number | null; max_hr?: number | null; discomfort_area?: string | null; discomfort_level?: number | null; discomfort_note?: string | null };
         Relationships: [];
       };
+      daily_checkins: {
+        Row: { id: string; user_id: string; local_date: string; sleep_duration_min: number | null; sleep_quality: number | null; fatigue: number | null; stress: number | null; soreness: number | null; note: string | null; source_type: SourceType; data_quality: DataQuality; created_at: string; updated_at: string };
+        Insert: { local_date: string; sleep_duration_min?: number | null; sleep_quality?: number | null; fatigue?: number | null; stress?: number | null; soreness?: number | null; note?: string | null };
+        Update: { sleep_duration_min?: number | null; sleep_quality?: number | null; fatigue?: number | null; stress?: number | null; soreness?: number | null; note?: string | null };
+        Relationships: [];
+      };
+      recovery_metrics: {
+        Row: { id: string; user_id: string; local_date: string; resting_hr: number | null; hrv_rmssd_ms: number | null; pain_area: string | null; pain_level: number | null; source_type: SourceType; data_quality: DataQuality; external_id: string | null; imported_at: string | null; created_at: string; updated_at: string };
+        Insert: { local_date: string; resting_hr?: number | null; hrv_rmssd_ms?: number | null; pain_area?: string | null; pain_level?: number | null };
+        Update: { resting_hr?: number | null; hrv_rmssd_ms?: number | null; pain_area?: string | null; pain_level?: number | null };
+        Relationships: [];
+      };
       algorithm_versions: {
         Row: { algorithm_id: string; version: string; description: string; released_at: string; deprecated_at: string | null };
         Insert: never;
@@ -131,6 +144,10 @@ export interface Database {
       save_activity: {
         Args: { p_activity: Json; p_sets?: Json; p_health?: Json | null; p_id?: string | null };
         Returns: string;
+      };
+      save_checkin: {
+        Args: { p_date: string; p_checkin: Json | null; p_health?: Json | null };
+        Returns: undefined;
       };
       replace_planned_session: { Args: { p_id: string; p_session: Json }; Returns: string };
       set_user_goals: {

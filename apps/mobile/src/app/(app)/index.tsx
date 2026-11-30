@@ -1,8 +1,10 @@
 import { Card, Chip, ProvenanceBadge, Text } from '@tandem/ui';
 import { Link } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { Screen } from '@/components/Screen';
+import { ReadinessCard } from '@/features/recovery/components';
+import { useRecoveryAnalysis } from '@/features/recovery/hooks';
 import { sessionTypeLabel } from '@/features/sport/components';
 import { useActivities, usePlanned, useSportContext } from '@/features/sport/hooks';
 import { sportLabels } from '@/features/sport/labels';
@@ -37,11 +39,7 @@ export default function HomeScreen() {
           <Text variant="display">—</Text>
           <ProvenanceBadge kind="computed" source="moteur à venir" />
         </Card>
-        <Card variant="recovery" className="flex-1 gap-s8">
-          <Chip label="Récupération" variant="recovery" />
-          <Text variant="heading">État du jour</Text>
-          <Text variant="secondary">Check-in disponible en Phase 6.</Text>
-        </Card>
+        <TodayRecoveryCard />
       </View>
     </Screen>
   );
@@ -79,6 +77,38 @@ function TodaySportCard() {
             </Text>
           ) : null}
         </Card>
+      </Pressable>
+    </Link>
+  );
+}
+
+/** État du jour (moteur de récupération, Phase 5). */
+function TodayRecoveryCard() {
+  const analysis = useRecoveryAnalysis();
+  const r = analysis.data?.readiness.value;
+  return (
+    <Link href="/recuperation" asChild>
+      <Pressable accessibilityRole="button" className="flex-1 active:opacity-80">
+        {r ? (
+          <ReadinessCard
+            readiness={r}
+            footer={
+              r.hasCheckinToday ? null : (
+                <Text variant="caption">Touche pour faire ton check-in du jour.</Text>
+              )
+            }
+          />
+        ) : (
+          <Card variant="recovery" className="flex-1 gap-s8">
+            <Chip label="Récupération" variant="recovery" />
+            <Text variant="heading">État du jour</Text>
+            {analysis.isPending ? (
+              <ActivityIndicator accessibilityLabel="Chargement : état du jour" />
+            ) : (
+              <Text variant="secondary">État indisponible pour le moment.</Text>
+            )}
+          </Card>
+        )}
       </Pressable>
     </Link>
   );
