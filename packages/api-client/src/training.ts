@@ -130,6 +130,19 @@ export function createTrainingService(client: TandemClient) {
       await client.from('activities').delete().eq('id', id).then(unwrap);
     },
 
+    /**
+     * Données de santé des activités (FC moyenne pour le TRIMP). Vide sans consentement santé :
+     * la RLS masque les lignes.
+     */
+    async listActivityHealth(): Promise<ActivityHealthRow[]> {
+      return (await client
+        .from('activity_health')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(HISTORY_LIMIT)
+        .then(unwrap)) as ActivityHealthRow[];
+    },
+
     /** Séries de musculation de l'utilisateur (records et progression). */
     async listSets(exerciseId?: string): Promise<ExerciseSetRow[]> {
       let q = client.from('exercise_sets').select('*');

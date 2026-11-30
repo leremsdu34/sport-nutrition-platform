@@ -56,6 +56,9 @@ importers:
       '@tandem/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@tandem/recovery-engine':
+        specifier: workspace:*
+        version: link:../../packages/recovery-engine
       '@tandem/shared':
         specifier: workspace:*
         version: link:../../packages/shared

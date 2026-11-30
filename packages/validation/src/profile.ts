@@ -10,6 +10,7 @@ import {
   EQUIPMENT,
   GOAL_TYPES,
   ISO_WEEKDAYS,
+  LOAD_SENSITIVITIES,
   MAX_GOALS,
   MIN_AGE,
   NUTRITION_FOCUS,
@@ -119,6 +120,7 @@ export const trainingPreferencesUpdateSchema = z
     available_days: uniqueList(z.union(ISO_WEEKDAYS.map((d) => z.literal(d))), 7),
     preferred_slots: uniqueList(z.enum(TIME_SLOTS), TIME_SLOTS.length),
     equipment: uniqueList(z.enum(EQUIPMENT), EQUIPMENT.length),
+    load_sensitivity: z.enum(LOAD_SENSITIVITIES),
   })
   .partial();
 export type TrainingPreferencesUpdate = z.infer<typeof trainingPreferencesUpdateSchema>;

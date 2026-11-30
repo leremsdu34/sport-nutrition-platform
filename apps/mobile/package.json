@@ -9,6 +9,7 @@
     "@tandem/api-client": "workspace:*",
     "@tandem/coach-coordination": "workspace:*",
     "@tandem/domain": "workspace:*",
+    "@tandem/recovery-engine": "workspace:*",
     "@tandem/shared": "workspace:*",
     "@tandem/training-engine": "workspace:*",
     "@tandem/ui": "workspace:*",
