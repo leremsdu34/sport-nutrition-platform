@@ -548,4 +548,6 @@ insert into public.algorithm_versions (algorithm_id, version, description) value
   ('integrations.normalization', '1.0.0',
    'Normalisation des sources (FIT, TCX, Health Connect, Apple Santé) en unités SI : durée chronométrée, cadence de course × 2 (une jambe → pas/min), FC moyenne pondérée par la durée des tours (TCX), dénivelé avec hystérésis de 2 m, sommeil = phases endormies, FC de repos et VFC rMSSD = médiane du jour, valeurs hors bornes rendues inconnues. SDNN d''Apple Santé non importée.'),
   ('integrations.activity_dedup', '1.0.0',
-   'Doublons : même source et même identifiant externe (déjà importée) ; recouvrement d''au moins 50 % de la séance la plus courte avec sports compatibles. Saisie manuelle complétée par la mesure ; entre sources, la plus prioritaire l''emporte (fichier FIT, puis Health Connect / Apple Santé), la moins prioritaire ne fait que compléter les champs vides.');
+   'Doublons : même source et même identifiant externe (déjà importée) ; recouvrement d''au moins 50 % de la séance la plus courte avec sports compatibles. Saisie manuelle complétée par la mesure ; entre sources, la plus prioritaire l''emporte (fichier FIT, puis Health Connect / Apple Santé), la moins prioritaire ne fait que compléter les champs vides.'),
+  ('recovery.readiness', '1.1.0',
+   'Comme 1.0.0, avec la nuit mesurée par un appareil (sleep_records) : elle remplace la durée de sommeil déclarée ; un jour sans check-in mais avec une nuit mesurée est évalué sur les données mesurées, sans être compté comme check-in.');

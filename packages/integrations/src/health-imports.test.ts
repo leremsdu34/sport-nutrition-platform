@@ -42,7 +42,12 @@ describe('décodeur FIT', () => {
   });
 
   it('valeurs invalides → null, jamais 0', () => {
-    const bytes = sampleActivityFit({ start: '2026-11-28T08:00:00Z', sport: 10, subSport: 20, timerS: 1800 });
+    const bytes = sampleActivityFit({
+      start: '2026-11-28T08:00:00Z',
+      sport: 10,
+      subSport: 20,
+      timerS: 1800,
+    });
     const batch = parseFitFile(bytes, { fileHash: 'f'.repeat(64) });
     const a = batch.activities[0]!;
     expect(a.sport).toBe('strength_training');
@@ -78,11 +83,18 @@ describe('décodeur FIT', () => {
     });
     expect(a.externalId).toBe(`fit:3400123456-${fitTime('2026-11-28T08:00:00Z')}:0`);
     // Même fichier, autre empreinte (renommé) : même identifiant.
-    expect(parseFitFile(bytes, { fileHash: 'b'.repeat(64) }).activities[0]!.externalId).toBe(a.externalId);
+    expect(parseFitFile(bytes, { fileHash: 'b'.repeat(64) }).activities[0]!.externalId).toBe(
+      a.externalId,
+    );
   });
 
   it('sans numéro de série : identifiant fondé sur l’empreinte du fichier', () => {
-    const bytes = sampleActivityFit({ start: '2026-11-28T08:00:00Z', sport: 2, timerS: 600, serial: null });
+    const bytes = sampleActivityFit({
+      start: '2026-11-28T08:00:00Z',
+      sport: 2,
+      timerS: 600,
+      serial: null,
+    });
     expect(parseFitFile(bytes, { fileHash: 'c'.repeat(64) }).activities[0]!.externalId).toBe(
       `fit:${'c'.repeat(32)}:0`,
     );
@@ -116,9 +128,15 @@ describe('décodeur FIT', () => {
   it('pesée d’une balance (weight_scale)', () => {
     const t = fitTime('2026-11-28T07:00:00Z');
     const bytes = new FitBuilder()
-      .define(0, 0, [{ num: 0, type: 'enum' }, { num: 1, type: 'uint16' }])
+      .define(0, 0, [
+        { num: 0, type: 'enum' },
+        { num: 1, type: 'uint16' },
+      ])
       .data(0, [9, 1])
-      .define(1, 30, [{ num: 253, type: 'uint32' }, { num: 0, type: 'uint16' }])
+      .define(1, 30, [
+        { num: 253, type: 'uint32' },
+        { num: 0, type: 'uint16' },
+      ])
       .data(1, [t, 7245])
       .build();
     const batch = parseFitFile(bytes, { fileHash: 'e'.repeat(64) });
@@ -240,11 +258,26 @@ describe('Health Connect', () => {
       metadata: hcMeta('s1'),
     });
     r.distance.push(
-      { startTime: '2026-11-28T07:00:00Z', endTime: '2026-11-28T07:45:00Z', distance: { inMeters: 8123.4 }, metadata: hcMeta('d1') },
+      {
+        startTime: '2026-11-28T07:00:00Z',
+        endTime: '2026-11-28T07:45:00Z',
+        distance: { inMeters: 8123.4 },
+        metadata: hcMeta('d1'),
+      },
       // Une autre application (téléphone) a aussi compté la distance : pas de double comptage.
-      { startTime: '2026-11-28T07:00:00Z', endTime: '2026-11-28T07:45:00Z', distance: { inMeters: 7900 }, metadata: hcMeta('d2', 'com.sec.android.app.shealth') },
+      {
+        startTime: '2026-11-28T07:00:00Z',
+        endTime: '2026-11-28T07:45:00Z',
+        distance: { inMeters: 7900 },
+        metadata: hcMeta('d2', 'com.sec.android.app.shealth'),
+      },
     );
-    r.activeCalories.push({ startTime: '2026-11-28T07:00:00Z', endTime: '2026-11-28T07:45:00Z', energy: { inKilocalories: 512.6 }, metadata: hcMeta('c1') });
+    r.activeCalories.push({
+      startTime: '2026-11-28T07:00:00Z',
+      endTime: '2026-11-28T07:45:00Z',
+      energy: { inKilocalories: 512.6 },
+      metadata: hcMeta('c1'),
+    });
     r.heartRate.push({
       startTime: '2026-11-28T07:00:00Z',
       endTime: '2026-11-28T07:45:00Z',
@@ -301,7 +334,11 @@ describe('Health Connect', () => {
       { time: '2026-11-28T12:00:00Z', beatsPerMinute: 52, metadata: hcMeta('r2') },
       { time: '2026-11-28T13:00:00Z', beatsPerMinute: 300, metadata: hcMeta('r3') },
     );
-    r.hrv.push({ time: '2026-11-28T05:00:00Z', heartRateVariabilityMillis: 61.24, metadata: hcMeta('v1') });
+    r.hrv.push({
+      time: '2026-11-28T05:00:00Z',
+      heartRateVariabilityMillis: 61.24,
+      metadata: hcMeta('v1'),
+    });
     expect(normalizeHealthConnect(r, 'Europe/Paris').daily).toEqual([
       expect.objectContaining({ localDate: '2026-11-28', restingHr: 50, hrvRmssdMs: 61.2 }),
     ]);
@@ -309,9 +346,22 @@ describe('Health Connect', () => {
 
   it('poids hors limites rejeté, séance trop courte rejetée', () => {
     const r = emptyHc();
-    r.weight.push({ time: '2026-11-28T06:00:00Z', weight: { inKilograms: 5 }, metadata: hcMeta('w1') });
-    r.weight.push({ time: '2026-11-28T06:00:00Z', weight: { inKilograms: 71.234 }, metadata: hcMeta('w2') });
-    r.sessions.push({ startTime: '2026-11-28T07:00:00Z', endTime: '2026-11-28T07:00:30Z', exerciseType: 56, metadata: hcMeta('s') });
+    r.weight.push({
+      time: '2026-11-28T06:00:00Z',
+      weight: { inKilograms: 5 },
+      metadata: hcMeta('w1'),
+    });
+    r.weight.push({
+      time: '2026-11-28T06:00:00Z',
+      weight: { inKilograms: 71.234 },
+      metadata: hcMeta('w2'),
+    });
+    r.sessions.push({
+      startTime: '2026-11-28T07:00:00Z',
+      endTime: '2026-11-28T07:00:30Z',
+      exerciseType: 56,
+      metadata: hcMeta('s'),
+    });
     const b = normalizeHealthConnect(r, 'Europe/Paris');
     expect(b.weights).toEqual([expect.objectContaining({ weightKg: 71.23, externalId: 'hc:w2' })]);
     expect(b.rejected.map((x) => x.kind).sort()).toEqual(['activity', 'weight']);
@@ -320,7 +370,9 @@ describe('Health Connect', () => {
 
 describe('Apple Santé (préparé)', () => {
   it('séance, sommeil, FC de repos, poids ; pas de VFC (SDNN non comparable)', () => {
-    const src = { sourceRevision: { source: { bundleIdentifier: 'com.apple.health', name: 'Apple Watch' } } };
+    const src = {
+      sourceRevision: { source: { bundleIdentifier: 'com.apple.health', name: 'Apple Watch' } },
+    };
     const r: HkRecords = {
       workouts: [
         {
@@ -334,22 +386,80 @@ describe('Apple Santé (préparé)', () => {
         },
       ],
       heartRate: [
-        { ...src, uuid: 'h1', startDate: '2026-11-28T17:10:00Z', endDate: '2026-11-28T17:10:00Z', quantity: 120, unit: 'count/min' },
-        { ...src, uuid: 'h2', startDate: '2026-11-28T17:30:00Z', endDate: '2026-11-28T17:30:00Z', quantity: 140, unit: 'count/min' },
+        {
+          ...src,
+          uuid: 'h1',
+          startDate: '2026-11-28T17:10:00Z',
+          endDate: '2026-11-28T17:10:00Z',
+          quantity: 120,
+          unit: 'count/min',
+        },
+        {
+          ...src,
+          uuid: 'h2',
+          startDate: '2026-11-28T17:30:00Z',
+          endDate: '2026-11-28T17:30:00Z',
+          quantity: 140,
+          unit: 'count/min',
+        },
       ],
       restingHeartRate: [
-        { ...src, uuid: 'r1', startDate: '2026-11-28T06:00:00Z', endDate: '2026-11-28T06:00:00Z', quantity: 51, unit: 'count/min' },
+        {
+          ...src,
+          uuid: 'r1',
+          startDate: '2026-11-28T06:00:00Z',
+          endDate: '2026-11-28T06:00:00Z',
+          quantity: 51,
+          unit: 'count/min',
+        },
       ],
       sleep: [
-        { ...src, uuid: 'z1', startDate: '2026-11-27T23:00:00Z', endDate: '2026-11-28T02:00:00Z', value: 3 },
-        { ...src, uuid: 'z2', startDate: '2026-11-28T02:00:00Z', endDate: '2026-11-28T02:20:00Z', value: 2 },
-        { ...src, uuid: 'z3', startDate: '2026-11-28T02:20:00Z', endDate: '2026-11-28T06:20:00Z', value: 4 },
+        {
+          ...src,
+          uuid: 'z1',
+          startDate: '2026-11-27T23:00:00Z',
+          endDate: '2026-11-28T02:00:00Z',
+          value: 3,
+        },
+        {
+          ...src,
+          uuid: 'z2',
+          startDate: '2026-11-28T02:00:00Z',
+          endDate: '2026-11-28T02:20:00Z',
+          value: 2,
+        },
+        {
+          ...src,
+          uuid: 'z3',
+          startDate: '2026-11-28T02:20:00Z',
+          endDate: '2026-11-28T06:20:00Z',
+          value: 4,
+        },
       ],
-      bodyMass: [{ ...src, uuid: 'b1', startDate: '2026-11-28T06:30:00Z', endDate: '2026-11-28T06:30:00Z', quantity: 160, unit: 'lb' }],
+      bodyMass: [
+        {
+          ...src,
+          uuid: 'b1',
+          startDate: '2026-11-28T06:30:00Z',
+          endDate: '2026-11-28T06:30:00Z',
+          quantity: 160,
+          unit: 'lb',
+        },
+      ],
     };
     const b = normalizeHealthKit(r, 'Europe/Paris');
-    expect(b.activities[0]).toMatchObject({ sport: 'strength_training', durationS: 3300, energyKcal: 300, avgHr: 130 });
-    expect(b.sleep[0]).toMatchObject({ localDate: '2026-11-28', asleepMin: 420, awakeMin: 20, deepMin: 240 });
+    expect(b.activities[0]).toMatchObject({
+      sport: 'strength_training',
+      durationS: 3300,
+      energyKcal: 300,
+      avgHr: 130,
+    });
+    expect(b.sleep[0]).toMatchObject({
+      localDate: '2026-11-28',
+      asleepMin: 420,
+      awakeMin: 20,
+      deepMin: 240,
+    });
     expect(b.daily[0]).toMatchObject({ restingHr: 51, hrvRmssdMs: null });
     expect(b.weights[0]!.weightKg).toBe(72.57);
   });
@@ -409,7 +519,14 @@ describe('doublons et priorité des sources', () => {
     expect(p!.action).toBe('merge');
     expect(p!.target!.id).toBe('a1');
     expect(p!.fillOnly).toBe(false);
-    expect(p!.changes).toEqual(['duration_s', 'distance_m', 'elevation_gain_m', 'energy_kcal', 'avg_hr', 'max_hr']);
+    expect(p!.changes).toEqual([
+      'duration_s',
+      'distance_m',
+      'elevation_gain_m',
+      'energy_kcal',
+      'avg_hr',
+      'max_hr',
+    ]);
   });
 
   it('sports incompatibles : pas de doublon', () => {
@@ -433,8 +550,16 @@ describe('doublons et priorité des sources', () => {
   });
 
   it('source moins précise déjà importée : la nouvelle remplace ses mesures', () => {
-    const fromHc = existing({ source_type: 'health_connect', external_id: 'hc:9', distance_m: 7900 });
-    const [p] = planActivityImport([act({ source: 'file_import', externalId: 'fit:1' })], [fromHc], []);
+    const fromHc = existing({
+      source_type: 'health_connect',
+      external_id: 'hc:9',
+      distance_m: 7900,
+    });
+    const [p] = planActivityImport(
+      [act({ source: 'file_import', externalId: 'fit:1' })],
+      [fromHc],
+      [],
+    );
     expect(p).toMatchObject({ action: 'merge', fillOnly: false });
   });
 
@@ -452,16 +577,59 @@ describe('doublons et priorité des sources', () => {
   });
 
   it('priorités personnalisées, valeurs hors bornes', () => {
-    const custom = parsePriorities({ activities: ['health_connect', 'file_import', 'nope'], sleep: 'x' }, [
-      'health_connect',
-      'file_import',
-      'manual',
-    ]);
+    const custom = parsePriorities(
+      { activities: ['health_connect', 'file_import', 'nope'], sleep: 'x' },
+      ['health_connect', 'file_import', 'manual'],
+    );
     expect(custom).toEqual({ activities: ['health_connect', 'file_import'] });
     expect(sourceRank('activities', 'health_connect', custom)).toBe(0);
     expect(sourceRank('activities', 'health_connect')).toBe(1);
     const s = sanitizeActivity(act({ avgHr: 20, maxHr: 300, avgCadenceSpm: 400, distanceM: 0 }));
     expect([s.avgHr, s.maxHr, s.avgCadenceSpm, s.distanceM]).toEqual([null, null, null, null]);
-    expect(mergeChanges(act(), existing(), true)).toEqual(['elevation_gain_m', 'energy_kcal', 'avg_hr', 'max_hr']);
+    expect(mergeChanges(act(), existing(), true)).toEqual([
+      'elevation_gain_m',
+      'energy_kcal',
+      'avg_hr',
+      'max_hr',
+    ]);
+  });
+});
+
+describe('corps de la requête d’import', () => {
+  it('conforme au schéma de validation, sans les séances déjà importées', async () => {
+    const { importPayloadSchema } = await import('@tandem/validation');
+    const { toImportPayload } = await import('./payload');
+    const plan = planActivityImport(
+      [
+        act(),
+        act({ externalId: 'hc:2', startedAt: '2026-11-29T07:00:00.000Z' }),
+        act({ externalId: 'hc:3', startedAt: '2026-11-30T07:00:00.000Z' }),
+      ],
+      [
+        existing({
+          id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+          started_at: '2026-11-29T07:00:00.000Z',
+        }),
+      ],
+      [{ source_type: 'health_connect', external_id: 'hc:3' }],
+    );
+    const payload = toImportPayload(plan, { sleep: [], daily: [], weights: [] });
+    expect(payload.activities.map((a) => [a.action, a.target_id])).toEqual([
+      ['create', null],
+      ['merge', '7c9e6679-7425-40de-944b-e07fc1f90ae7'],
+    ]);
+    expect(importPayloadSchema.safeParse(payload).success).toBe(true);
+  });
+});
+
+describe('versions d’algorithmes ↔ migration', () => {
+  it('chaque algorithme d’import est déclaré dans algorithm_versions', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const { ALGORITHMS } = await import('./index');
+    const dir = new URL('../../../supabase/migrations/', import.meta.url);
+    const sql = readdirSync(dir)
+      .map((f) => readFileSync(new URL(f, dir), 'utf8'))
+      .join('\n');
+    for (const a of ALGORITHMS) expect(sql).toContain(`('${a.id}', '${a.version}'`);
   });
 });

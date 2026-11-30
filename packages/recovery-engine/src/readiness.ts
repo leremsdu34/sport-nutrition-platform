@@ -12,7 +12,7 @@ import { MIN_BASELINE_DAYS, personalBaseline, type Baseline } from './baselines'
 import { quantile, type LoadMetrics } from './load-metrics';
 
 /**
- * État du jour (Phase 0 § 11.3), algorithme recovery.readiness 1.0.0.
+ * État du jour (Phase 0 § 11.3), algorithme recovery.readiness 1.1.0 (1.1 : nuit mesurée).
  * Trois niveaux (favorable, à surveiller, à ménager) déduits de règles lisibles ; chaque règle
  * déclenchée est listée avec ses valeurs. Pas de score opaque. Les seuils dépendent de la
  * sensibilité choisie par l'utilisateur et, pour la charge, de son propre historique.
@@ -129,6 +129,10 @@ export function assessReadiness(input: ReadinessInput): EngineResult<Readiness> 
   const metricToday = input.metrics.find((m) => m.local_date === date) ?? null;
   const metricSource = (m: RecoveryMetricLike | null) =>
     m?.data_quality === 'measured' ? 'measured' : 'declared';
+  // Une ligne « nuit mesurée seule » n'est pas un check-in : pas de ressenti déclaré.
+  const declaredToday = today != null && !today.measured_only;
+  const sleepSource = (c: CheckinLike | null | undefined) =>
+    c?.sleep_source === 'measured' ? 'measured' : 'declared';
 
   // ---------- Ressenti du jour (déclaré) ----------
   if (today) {
@@ -209,7 +213,7 @@ export function assessReadiness(input: ReadinessInput): EngineResult<Readiness> 
         code: 'sleep_short',
         level: 'watch',
         message: `Nuit courte : ${hm(sleep.today)}, contre ${hm(sleep.mean)} d’habitude.`,
-        source: 'declared',
+        source: sleepSource(today),
         values: { last: sleep.today, usual: sleep.mean },
       });
     } else if (sleep.recent != null && sleep.recent <= sleep.mean - p.sleepDropMin) {
@@ -217,7 +221,9 @@ export function assessReadiness(input: ReadinessInput): EngineResult<Readiness> 
         code: 'sleep_debt',
         level: 'watch',
         message: `Tu dors en moyenne ${hm(sleep.recent)} sur 7 jours, contre ${hm(sleep.mean)} d’habitude.`,
-        source: 'declared',
+        source: lastDays(input.checkins, date, 7).some((c) => c?.sleep_source === 'measured')
+          ? 'measured'
+          : 'declared',
         values: { recent: sleep.recent, usual: sleep.mean },
       });
     }
@@ -358,7 +364,17 @@ export function assessReadiness(input: ReadinessInput): EngineResult<Readiness> 
   else if (has('watch')) level = 'watch';
   else level = hasDataToday ? 'favorable' : null;
 
-  if (level === 'favorable' && today) {
+  if (level === 'favorable' && today?.measured_only) {
+    signals.unshift({
+      code: 'checkin_ok',
+      level: 'ok',
+      message:
+        today.sleep_duration_min != null
+          ? `Ta nuit mesurée (${hm(today.sleep_duration_min)}) et tes données n’indiquent rien d’inhabituel. Fais ton check-in pour affiner.`
+          : 'Rien d’inhabituel dans tes données mesurées du jour.',
+      source: 'measured',
+    });
+  } else if (level === 'favorable' && today) {
     const parts = [
       today.fatigue != null ? `fatigue ${today.fatigue}/5` : null,
       today.sleep_duration_min != null ? `sommeil ${hm(today.sleep_duration_min)}` : null,
@@ -375,7 +391,7 @@ export function assessReadiness(input: ReadinessInput): EngineResult<Readiness> 
   }
 
   const expected = [
-    today != null,
+    declaredToday,
     today?.sleep_duration_min != null,
     restingHr != null,
     hrv != null,
@@ -383,7 +399,8 @@ export function assessReadiness(input: ReadinessInput): EngineResult<Readiness> 
   ];
   // Provenance : données du jour utilisées (check-in déclaré, mesures) et signaux émis.
   const sources = new Set<string>(signals.map((s) => s.source));
-  if (today) sources.add('declared');
+  if (declaredToday) sources.add('declared');
+  if (today?.sleep_source === 'measured' && today.sleep_duration_min != null) sources.add('measured');
   if (metricToday) sources.add(metricSource(metricToday));
   sources.delete('computed');
   const dataQuality =
@@ -393,7 +410,7 @@ export function assessReadiness(input: ReadinessInput): EngineResult<Readiness> 
     value: {
       level,
       signals,
-      hasCheckinToday: today != null,
+      hasCheckinToday: declaredToday,
       ratioThreshold,
       baselines: { restingHr, hrv, sleep },
     },

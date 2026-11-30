@@ -13,6 +13,7 @@ import {
   personalRatioThreshold,
   quantile,
   SENSITIVITY_PARAMS,
+  applyMeasuredSleep,
   stdDev,
   weeklyLoads,
   weeklyReview,
@@ -200,7 +201,7 @@ describe('état du jour', () => {
     const r = assessReadiness(base());
     expect(r.value.level).toBe('favorable');
     expect(r.value.signals[0]?.code).toBe('checkin_ok');
-    expect(r.algorithm).toEqual({ id: 'recovery.readiness', version: '1.0.0' });
+    expect(r.algorithm).toEqual({ id: 'recovery.readiness', version: '1.1.0' });
     expect(r.inputsHash).toMatch(/^[0-9a-f]{64}$/);
   });
   it('sans donnée du jour : pas d’état inventé', () => {
@@ -314,6 +315,41 @@ describe('état du jour', () => {
   });
   it('déterministe : mêmes entrées, même résultat', () => {
     expect(assessReadiness(base())).toEqual(assessReadiness(base()));
+  });
+});
+
+describe('nuit mesurée (intégrations santé)', () => {
+  it('la mesure remplace la durée déclarée, le ressenti reste déclaré', () => {
+    const rows = applyMeasuredSleep(
+      [checkin('2026-11-28', { sleep_duration_min: 480, fatigue: 2 })],
+      [
+        { local_date: '2026-11-28', asleep_min: 402, source_type: 'healthkit' },
+        { local_date: '2026-11-28', asleep_min: 395, source_type: 'health_connect' },
+      ],
+    );
+    expect(rows).toEqual([
+      expect.objectContaining({ sleep_duration_min: 395, fatigue: 2, sleep_source: 'measured' }),
+    ]);
+  });
+  it('jour sans check-in : ligne « nuit mesurée seule », jamais comptée comme check-in', () => {
+    const checkins = applyMeasuredSleep(base().checkins.slice(0, -1), [
+      { local_date: TODAY, asleep_min: 300, source_type: 'health_connect' },
+    ]);
+    const r = assessReadiness(base({ checkins }));
+    expect(r.value.hasCheckinToday).toBe(false);
+    const short = r.value.signals.find((s) => s.code === 'sleep_short');
+    expect(short?.source).toBe('measured');
+    expect(r.dataQuality).not.toBe('declared');
+  });
+  it('nuit mesurée habituelle sans check-in : état favorable expliqué, invitation au check-in', () => {
+    const usual = base().checkins.at(-1)!.sleep_duration_min as number;
+    const checkins = applyMeasuredSleep(base().checkins.slice(0, -1), [
+      { local_date: TODAY, asleep_min: usual, source_type: 'health_connect' },
+    ]);
+    const r = assessReadiness(base({ checkins }));
+    expect(r.value.level).toBe('favorable');
+    expect(r.value.signals[0]?.message).toMatch(/nuit mesurée/);
+    expect(r.value.hasCheckinToday).toBe(false);
   });
 });
 

@@ -271,7 +271,10 @@ export function normalizeHealthConnect(records: HcRecords, timeZone: string): No
   }
 
   // FC de repos et VFC : une valeur par jour (médiane des mesures du jour).
-  const days = new Map<string, { rhr: number[]; hrv: number[]; ids: string[]; origin: string | null }>();
+  const days = new Map<
+    string,
+    { rhr: number[]; hrv: number[]; ids: string[]; origin: string | null }
+  >();
   const day = (iso: string) => {
     const d = utcToZoned(iso, timeZone).date;
     if (!days.has(d)) days.set(d, { rhr: [], hrv: [], ids: [], origin: null });

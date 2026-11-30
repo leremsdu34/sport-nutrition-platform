@@ -49,7 +49,9 @@ export function parseActivityFile(name: string, bytes: Uint8Array): ParsedFile {
   if (!format) return rejected('format non reconnu (FIT ou TCX attendu).');
   try {
     const batch =
-      format === 'fit' ? parseFitFile(bytes, { fileHash: hash, fileName: name }) : parseTcxFile(decodeUtf8(bytes));
+      format === 'fit'
+        ? parseFitFile(bytes, { fileHash: hash, fileName: name })
+        : parseTcxFile(decodeUtf8(bytes));
     batch.rejected = batch.rejected.map((r) => ({ ...r, reason: `${name} : ${r.reason}` }));
     return { name, format, hash, batch };
   } catch (e) {

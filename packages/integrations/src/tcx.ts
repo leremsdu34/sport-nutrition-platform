@@ -90,7 +90,11 @@ export function parseTcxFile(xml: string): NormalizedBatch {
     const start = id ?? startAttr;
     const startMs = start ? Date.parse(start) : NaN;
     if (!laps.length || Number.isNaN(startMs)) {
-      batch.rejected.push({ kind: 'activity', externalId, reason: 'Activité TCX sans tour ni début.' });
+      batch.rejected.push({
+        kind: 'activity',
+        externalId,
+        reason: 'Activité TCX sans tour ni début.',
+      });
       continue;
     }
 
@@ -139,7 +143,11 @@ export function parseTcxFile(xml: string): NormalizedBatch {
       }
     }
     if (duration < 60) {
-      batch.rejected.push({ kind: 'activity', externalId, reason: 'Séance de moins d’une minute.' });
+      batch.rejected.push({
+        kind: 'activity',
+        externalId,
+        reason: 'Séance de moins d’une minute.',
+      });
       continue;
     }
     const sport = tcxSportToTandem(sportAttr);
@@ -162,7 +170,11 @@ export function parseTcxFile(xml: string): NormalizedBatch {
     });
   }
   if (!batch.activities.length && !batch.rejected.length) {
-    batch.rejected.push({ kind: 'file', externalId: null, reason: 'Aucune activité dans ce fichier TCX.' });
+    batch.rejected.push({
+      kind: 'file',
+      externalId: null,
+      reason: 'Aucune activité dans ce fichier TCX.',
+    });
   }
   return batch;
 }

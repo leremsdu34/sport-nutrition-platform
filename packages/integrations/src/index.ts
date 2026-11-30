@@ -20,5 +20,6 @@ export * from './health-connect';
 export * from './healthkit';
 export * from './normalize';
 export * from './dedupe';
+export * from './payload';
 
 export const ALGORITHMS: readonly AlgorithmRef[] = INTEGRATION_ALGORITHMS;

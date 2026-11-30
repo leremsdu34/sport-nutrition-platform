@@ -93,7 +93,7 @@ const BASE_TYPES: Record<number, { size: number; invalid: number | bigint | null
 /** Décodage UTF-8 sans TextDecoder (absent de certains moteurs JS mobiles). */
 export function decodeUtf8(bytes: Uint8Array): string {
   let out = '';
-  for (let i = 0; i < bytes.length; ) {
+  for (let i = 0; i < bytes.length;) {
     const b = bytes[i] as number;
     let cp: number;
     let n: number;
@@ -109,7 +109,13 @@ export function decodeUtf8(bytes: Uint8Array): string {
   return out;
 }
 
-function readField(view: DataView, bytes: Uint8Array, offset: number, f: FieldDef, le: boolean): FitValue {
+function readField(
+  view: DataView,
+  bytes: Uint8Array,
+  offset: number,
+  f: FieldDef,
+  le: boolean,
+): FitValue {
   const type = f.baseType & 0x1f;
   const bt = BASE_TYPES[type];
   if (!bt) return null; // type inconnu : ignoré
@@ -182,7 +188,11 @@ function readDefinition(
   p += 5;
   const fields: FieldDef[] = [];
   for (let i = 0; i < count; i++) {
-    fields.push({ num: bytes[p] as number, size: bytes[p + 1] as number, baseType: bytes[p + 2] as number });
+    fields.push({
+      num: bytes[p] as number,
+      size: bytes[p + 1] as number,
+      baseType: bytes[p + 2] as number,
+    });
     p += 3;
   }
   let devSize = 0;

@@ -7,7 +7,7 @@ insert into auth.users (id, email) values
   ('88888888-8888-8888-8888-888888888888', 'a@test.local'),
   ('99999999-9999-9999-9999-999999999999', 'b@test.local');
 
-select ok((select count(*) = 4 from public.algorithm_versions where algorithm_id like 'recovery.%'),
+select ok((select count(distinct algorithm_id) = 4 from public.algorithm_versions where algorithm_id like 'recovery.%'),
   'versions des algorithmes de récupération enregistrées');
 select ok((select count(*) = 8 from public.algorithm_versions where algorithm_id like 'training.%'),
   'versions des algorithmes sportifs (charge, progression) enregistrées');

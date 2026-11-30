@@ -25,7 +25,12 @@ export interface FieldSpec {
 export class FitBuilder {
   private body: number[] = [];
 
-  define(local: number, global: number, fields: FieldSpec[], opts: { bigEndian?: boolean; devFieldSizes?: number[] } = {}) {
+  define(
+    local: number,
+    global: number,
+    fields: FieldSpec[],
+    opts: { bigEndian?: boolean; devFieldSizes?: number[] } = {},
+  ) {
     const dev = opts.devFieldSizes ?? [];
     this.body.push(0x40 | (dev.length ? 0x20 : 0) | local, 0, opts.bigEndian ? 1 : 0);
     const g = opts.bigEndian ? [global >> 8, global & 0xff] : [global & 0xff, global >> 8];
@@ -40,10 +45,15 @@ export class FitBuilder {
   }
   private defs = new Map<number, { fields: FieldSpec[]; bigEndian: boolean; dev: number[] }>();
 
-  data(local: number, values: (number | string | null)[], opts: { compressedOffset?: number } = {}) {
+  data(
+    local: number,
+    values: (number | string | null)[],
+    opts: { compressedOffset?: number } = {},
+  ) {
     const def = this.defs.get(local);
     if (!def) throw new Error('définition absente');
-    if (opts.compressedOffset !== undefined) this.body.push(0x80 | (local << 5) | (opts.compressedOffset & 0x1f));
+    if (opts.compressedOffset !== undefined)
+      this.body.push(0x80 | (local << 5) | (opts.compressedOffset & 0x1f));
     else this.body.push(local);
     def.fields.forEach((f, i) => {
       const v = values[i] ?? null;
@@ -53,7 +63,14 @@ export class FitBuilder {
         this.body.push(...bytes, ...new Array(size - bytes.length).fill(0));
         return;
       }
-      const invalid = { enum: 0xff, uint8: 0xff, uint16: 0xffff, uint32: 0xffffffff, uint32z: 0, sint32: 0x7fffffff }[f.type];
+      const invalid = {
+        enum: 0xff,
+        uint8: 0xff,
+        uint16: 0xffff,
+        uint32: 0xffffffff,
+        uint32z: 0,
+        sint32: 0x7fffffff,
+      }[f.type];
       const n = v === null ? invalid : (v as number);
       const out: number[] = [];
       for (let k = 0; k < size; k++) out.push(Math.floor(n / 2 ** (8 * k)) & 0xff);
@@ -111,24 +128,37 @@ export function sampleActivityFit(opts: {
     ])
     .data(0, [4, 1, 4440, opts.serial === undefined ? 3999999999 : opts.serial, t0])
     // Message record (20) avec un champ développeur, puis un record compressé.
-    .define(1, 20, [{ num: 253, type: 'uint32' }, { num: 3, type: 'uint8' }], { devFieldSizes: [2] })
+    .define(
+      1,
+      20,
+      [
+        { num: 253, type: 'uint32' },
+        { num: 3, type: 'uint8' },
+      ],
+      { devFieldSizes: [2] },
+    )
     .data(1, [t0 + 1, 120])
     .data(1, [null, 125], { compressedOffset: (t0 + 5) & 0x1f })
-    .define(2, 18, [
-      { num: 253, type: 'uint32' },
-      { num: 2, type: 'uint32' },
-      { num: 5, type: 'enum' },
-      { num: 6, type: 'enum' },
-      { num: 7, type: 'uint32' },
-      { num: 8, type: 'uint32' },
-      { num: 9, type: 'uint32' },
-      { num: 11, type: 'uint16' },
-      { num: 16, type: 'uint8' },
-      { num: 17, type: 'uint8' },
-      { num: 18, type: 'uint8' },
-      { num: 22, type: 'uint16' },
-      { num: 110, type: 'string', size: 16 },
-    ], { bigEndian: true })
+    .define(
+      2,
+      18,
+      [
+        { num: 253, type: 'uint32' },
+        { num: 2, type: 'uint32' },
+        { num: 5, type: 'enum' },
+        { num: 6, type: 'enum' },
+        { num: 7, type: 'uint32' },
+        { num: 8, type: 'uint32' },
+        { num: 9, type: 'uint32' },
+        { num: 11, type: 'uint16' },
+        { num: 16, type: 'uint8' },
+        { num: 17, type: 'uint8' },
+        { num: 18, type: 'uint8' },
+        { num: 22, type: 'uint16' },
+        { num: 110, type: 'string', size: 16 },
+      ],
+      { bigEndian: true },
+    )
     .data(2, [
       t0 + opts.timerS,
       t0,
@@ -144,7 +174,10 @@ export function sampleActivityFit(opts: {
       42,
       opts.name ?? null,
     ])
-    .define(3, 34, [{ num: 253, type: 'uint32' }, { num: 1, type: 'uint16' }])
+    .define(3, 34, [
+      { num: 253, type: 'uint32' },
+      { num: 1, type: 'uint16' },
+    ])
     .data(3, [t0 + opts.timerS, 1]);
   return b.build();
 }

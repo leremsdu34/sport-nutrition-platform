@@ -106,7 +106,11 @@ export function parseFitFile(bytes: Uint8Array, opts: FitParseOptions): Normaliz
       return;
     }
     if (durationS < 60) {
-      batch.rejected.push({ kind: 'activity', externalId, reason: 'Séance de moins d’une minute.' });
+      batch.rejected.push({
+        kind: 'activity',
+        externalId,
+        reason: 'Séance de moins d’une minute.',
+      });
       return;
     }
     const sport = num(s.fields.get(5));
@@ -161,7 +165,8 @@ export function parseFitFile(bytes: Uint8Array, opts: FitParseOptions): Normaliz
     batch.rejected.push({
       kind: 'file',
       externalId: null,
-      reason: 'Aucune activité ni pesée dans ce fichier FIT (fichier de parcours ou de réglages ?).',
+      reason:
+        'Aucune activité ni pesée dans ce fichier FIT (fichier de parcours ou de réglages ?).',
     });
   }
   return batch;
