@@ -58,6 +58,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-secure-store',
     'expo-font',
     [
+      'expo-camera',
+      {
+        cameraPermission:
+          'Tandem utilise l’appareil photo pour lire le code-barres d’un produit alimentaire. Aucune image n’est enregistrée.',
+        microphonePermission: false,
+        recordAudioAndroid: false,
+      },
+    ],
+    [
       'expo-splash-screen',
       { backgroundColor: '#0E1116', image: './assets/images/splash-icon.png', imageWidth: 76 },
     ],

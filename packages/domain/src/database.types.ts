@@ -1,5 +1,5 @@
 // Fichier généré par `pnpm db:types` (supabase gen types) à partir des migrations.
-// Écrit à la main pour les migrations 0001 à 0004 ; à régénérer dès que Supabase local tourne.
+// Écrit à la main pour les migrations 0001 à 0004 et nutrition (Phase 6) ; à régénérer dès que Supabase local tourne.
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 type SourceType = 'manual' | 'healthkit' | 'health_connect' | 'garmin' | 'strava' | 'file_import' | 'ai_estimate' | 'computed';
@@ -14,6 +14,18 @@ type PlannedStatus = 'planned' | 'completed' | 'cancelled' | 'replaced';
 type DataQuality = 'measured' | 'estimated' | 'declared';
 type LoadSensitivity = 'conservative' | 'standard' | 'relaxed';
 type ConsentType = 'terms' | 'privacy_policy' | 'health_data' | 'ai_coach' | 'photos' | 'integration_healthkit' | 'integration_health_connect' | 'integration_garmin' | 'integration_strava';
+
+type MealSlot = 'breakfast' | 'snack' | 'lunch' | 'pre_workout' | 'post_workout' | 'dinner' | 'custom';
+type QuantityUnit = 'g' | 'ml' | 'portion' | 'serving';
+type FoodSource = 'ciqual' | 'off' | 'user';
+type DayCategory = 'rest' | 'running' | 'strength' | 'tennis' | 'recovery' | 'custom';
+type CarbLevel = 'low' | 'moderate' | 'high';
+type Nutrients = { energy_kcal: number | null; protein_g: number | null; carbs_g: number | null; sugars_g: number | null; fat_g: number | null; sat_fat_g: number | null; fiber_g: number | null; salt_g: number | null; alcohol_g: number | null; micros: Json };
+type NutrientsInput = Partial<Nutrients>;
+type FoodLineRow = { id: string; user_id: string; meal_slot: MealSlot; meal_label: string | null; food_item_id: string | null; recipe_id: string | null; quantity: number; unit: QuantityUnit; portion_label: string | null; grams: number; position: number; created_at: string };
+type FoodLineInsert = { meal_slot: MealSlot; meal_label?: string | null; food_item_id?: string | null; recipe_id?: string | null; quantity: number; unit: QuantityUnit; portion_label?: string | null; grams: number; position?: number };
+type FoodLineUpdate = { meal_slot?: MealSlot; meal_label?: string | null; quantity?: number; unit?: QuantityUnit; portion_label?: string | null; grams?: number; position?: number };
+type FoodItemRow = { id: string; owner_user_id: string | null; source_code: FoodSource; source_version: string | null; external_id: string | null; barcode: string | null; name: string; brand: string | null; category: string | null; basis: 'g' | 'ml'; density_g_per_ml: number | null; data_quality: DataQuality; confidence: number | null; imported_at: string | null; search_text: string; created_at: string; updated_at: string } & Nutrients;
 
 export interface Database {
   public: {
@@ -132,6 +144,90 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      food_sources: {
+        Row: { code: FoodSource; name: string; publisher: string; license: string; license_url: string | null; attribution: string; version: string | null; reliability: 'reference' | 'label' | 'user'; updated_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      food_items: {
+        Row: FoodItemRow;
+        Insert: { id?: string; source_code: 'user' | 'off'; external_id?: string | null; barcode?: string | null; name: string; brand?: string | null; category?: string | null; basis?: 'g' | 'ml'; density_g_per_ml?: number | null } & NutrientsInput;
+        Update: { name?: string; brand?: string | null; category?: string | null; basis?: 'g' | 'ml'; density_g_per_ml?: number | null } & NutrientsInput;
+        Relationships: [];
+      };
+      food_portions: {
+        Row: { id: string; food_item_id: string; owner_user_id: string | null; label: string; grams: number; created_at: string };
+        Insert: { food_item_id: string; label: string; grams: number };
+        Update: never;
+        Relationships: [];
+      };
+      food_favorites: {
+        Row: { user_id: string; food_item_id: string; created_at: string };
+        Insert: { food_item_id: string };
+        Update: never;
+        Relationships: [];
+      };
+      recipes: {
+        Row: { id: string; user_id: string; name: string; servings: number; cooked_weight_g: number | null; notes: string | null; is_favorite: boolean; created_at: string; updated_at: string };
+        Insert: { id?: string; name: string; servings?: number; cooked_weight_g?: number | null; notes?: string | null; is_favorite?: boolean };
+        Update: { name?: string; servings?: number; cooked_weight_g?: number | null; notes?: string | null; is_favorite?: boolean };
+        Relationships: [];
+      };
+      recipe_ingredients: {
+        Row: { id: string; user_id: string; recipe_id: string; food_item_id: string; quantity: number; unit: QuantityUnit; portion_label: string | null; grams: number; position: number; created_at: string };
+        Insert: { recipe_id: string; food_item_id: string; quantity: number; unit: QuantityUnit; portion_label?: string | null; grams: number; position?: number };
+        Update: { food_item_id?: string; quantity?: number; unit?: QuantityUnit; portion_label?: string | null; grams?: number; position?: number };
+        Relationships: [];
+      };
+      nutrition_day_types: {
+        Row: { id: string; user_id: string; name: string; category: DayCategory; carb_level: CarbLevel | null; energy_kcal: number | null; protein_g: number | null; carbs_g: number | null; fat_g: number | null; fiber_g: number | null; water_ml: number | null; meal_split: Json; origin: 'manual' | 'engine'; algorithm_version: string | null; rationale: string | null; is_default: boolean; position: number; created_at: string; updated_at: string };
+        Insert: { id?: string; name: string; category?: DayCategory; carb_level?: CarbLevel | null; energy_kcal?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; fiber_g?: number | null; water_ml?: number | null; meal_split?: Json; origin?: 'manual' | 'engine'; algorithm_version?: string | null; rationale?: string | null; is_default?: boolean; position?: number };
+        Update: { name?: string; category?: DayCategory; carb_level?: CarbLevel | null; energy_kcal?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; fiber_g?: number | null; water_ml?: number | null; meal_split?: Json; origin?: 'manual' | 'engine'; algorithm_version?: string | null; rationale?: string | null; is_default?: boolean; position?: number };
+        Relationships: [];
+      };
+      nutrition_target_history: {
+        Row: { id: number; user_id: string; day_type_id: string | null; op: 'insert' | 'update' | 'delete'; snapshot: Json; changed_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      nutrition_templates: {
+        Row: { id: string; user_id: string; kind: 'day' | 'meal'; name: string; category: DayCategory | null; day_type_id: string | null; meal_slot: MealSlot | null; notes: string | null; is_favorite: boolean; created_at: string; updated_at: string };
+        Insert: { id?: string; kind: 'day' | 'meal'; name: string; category?: DayCategory | null; day_type_id?: string | null; meal_slot?: MealSlot | null; notes?: string | null; is_favorite?: boolean };
+        Update: { name?: string; category?: DayCategory | null; day_type_id?: string | null; meal_slot?: MealSlot | null; notes?: string | null; is_favorite?: boolean };
+        Relationships: [];
+      };
+      nutrition_template_items: {
+        Row: FoodLineRow & { template_id: string };
+        Insert: FoodLineInsert & { template_id: string };
+        Update: FoodLineUpdate;
+        Relationships: [];
+      };
+      nutrition_plan_days: {
+        Row: { id: string; user_id: string; local_date: string; day_type_id: string | null; template_id: string | null; notes: string | null; created_at: string; updated_at: string };
+        Insert: { id?: string; local_date: string; day_type_id?: string | null; template_id?: string | null; notes?: string | null };
+        Update: { day_type_id?: string | null; template_id?: string | null; notes?: string | null };
+        Relationships: [];
+      };
+      nutrition_plan_items: {
+        Row: FoodLineRow & { plan_day_id: string };
+        Insert: FoodLineInsert & { plan_day_id: string };
+        Update: FoodLineUpdate;
+        Relationships: [];
+      };
+      food_entries: {
+        Row: { id: string; user_id: string; local_date: string; meal_slot: MealSlot; meal_label: string | null; consumed_time: string | null; food_item_id: string | null; recipe_id: string | null; plan_item_id: string | null; quantity: number; unit: QuantityUnit; portion_label: string | null; grams: number; name: string; brand: string | null; source_code: FoodSource | null; algorithm_version: string | null; source_type: SourceType; validation_status: 'pending' | 'validated' | 'rejected'; created_at: string; updated_at: string } & Nutrients;
+        Insert: { local_date: string; meal_slot: MealSlot; meal_label?: string | null; consumed_time?: string | null; food_item_id?: string | null; recipe_id?: string | null; plan_item_id?: string | null; quantity: number; unit: QuantityUnit; portion_label?: string | null; grams: number; name: string; brand?: string | null; source_code?: FoodSource | null; algorithm_version?: string | null } & NutrientsInput;
+        Update: { local_date?: string; meal_slot?: MealSlot; meal_label?: string | null; consumed_time?: string | null; quantity?: number; unit?: QuantityUnit; portion_label?: string | null; grams?: number; algorithm_version?: string | null } & NutrientsInput;
+        Relationships: [];
+      };
+      hydration_logs: {
+        Row: { id: string; user_id: string; local_date: string; volume_ml: number; created_at: string };
+        Insert: { local_date: string; volume_ml: number };
+        Update: never;
+        Relationships: [];
+      };
     };
     Views: {
       user_consents_current: {
@@ -140,6 +236,13 @@ export interface Database {
       };
     };
     Functions: {
+      search_foods: { Args: { p_query: string; p_limit?: number }; Returns: FoodItemRow[] };
+      duplicate_recipe: { Args: { p_id: string; p_name?: string | null }; Returns: string };
+      duplicate_template: { Args: { p_id: string; p_name?: string | null }; Returns: string };
+      apply_nutrition_template: {
+        Args: { p_template_id: string; p_dates: string[]; p_replace?: boolean; p_slot?: MealSlot | null };
+        Returns: number;
+      };
       has_consent: { Args: { p_type: ConsentType }; Returns: boolean };
       save_activity: {
         Args: { p_activity: Json; p_sets?: Json; p_health?: Json | null; p_id?: string | null };
