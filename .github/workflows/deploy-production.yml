@@ -47,6 +47,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: |
-          pnpm install --frozen-lockfile
-          pnpm turbo run build --filter=@tandem/web
-          npx vercel@latest deploy apps/web/dist --prod --token "$VERCEL_TOKEN" --yes
+          # Build dans la CI avec les réglages du projet Vercel (Root Directory = apps/web),
+          # puis envoi du résultat. Les builds déclenchés par Git côté Vercel sont ignorés (ignoreCommand).
+          npx vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN"
+          npx vercel@latest build --prod --token "$VERCEL_TOKEN"
+          npx vercel@latest deploy --prebuilt --prod --token "$VERCEL_TOKEN"
