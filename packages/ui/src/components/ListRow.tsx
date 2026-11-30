@@ -1,4 +1,5 @@
 import { Pressable, View } from 'react-native';
+import { shadows } from '../tokens';
 import { Text } from './Text';
 
 /** Ligne de navigation (liste de réglages) : titre, résumé, état à droite. */
@@ -18,7 +19,8 @@ export function ListRow({
       accessibilityRole="button"
       accessibilityLabel={[title, summary, status].filter(Boolean).join(', ')}
       onPress={onPress}
-      className="min-h-touch flex-row items-center gap-s12 rounded-card bg-surface p-s16 active:opacity-80"
+      className="min-h-touch flex-row items-center gap-s12 rounded-card border border-line bg-surface p-s16 active:opacity-80"
+      style={{ boxShadow: shadows.card }}
     >
       <View className="flex-1 gap-s4">
         <Text variant="heading">{title}</Text>
