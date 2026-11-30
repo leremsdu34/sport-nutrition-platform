@@ -31,5 +31,22 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
       - run: pnpm install --frozen-lockfile
+      # Les builds tournent sur les serveurs Expo : on y publie les variables publiques
+      # de l'environnement GitHub (URL et clé publique Supabase) dans l'environnement EAS
+      # utilisé par le profil (eas.json : development, preview ou production).
+      - name: Variables EAS
+        working-directory: apps/mobile
+        env:
+          EAS_ENV: ${{ inputs.profile == 'staging' && 'preview' || inputs.profile }}
+          SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Variables EXPO_PUBLIC_SUPABASE_* absentes de l'environnement GitHub"; exit 1
+          fi
+          for kv in "EXPO_PUBLIC_SUPABASE_URL=$SUPABASE_URL" "EXPO_PUBLIC_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"; do
+            eas env:create --scope project --environment "$EAS_ENV" --name "${kv%%=*}" --value "${kv#*=}" \
+              --visibility plaintext --type string --force --non-interactive
+          done
       - working-directory: apps/mobile
         run: eas build --profile ${{ inputs.profile }} --platform ${{ inputs.platform }} --non-interactive --no-wait
