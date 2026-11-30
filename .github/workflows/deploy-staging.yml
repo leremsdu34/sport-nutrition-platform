@@ -40,7 +40,7 @@ jobs:
       - if: steps.cfg.outputs.ready == 'true'
         run: |
           supabase link --project-ref "$PROJECT_REF"
-          supabase db push
+          supabase db push --remote
           supabase functions deploy --project-ref "$PROJECT_REF"
 
   web:
