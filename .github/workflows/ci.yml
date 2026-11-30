@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
-        with: { version: latest }
+        with: { version: 3.4.0 }
       - run: supabase db start
       - run: supabase db lint --level warning --fail-on error
       - run: supabase test db
