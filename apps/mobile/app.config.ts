@@ -20,6 +20,9 @@ const nameSuffix: Record<Variant, string> = {
 };
 const bundleId = `app.tandem.coach${suffix[variant]}`;
 
+/** Projet EAS « tandem » (identifiant public). */
+const EAS_PROJECT_ID = '2d9c127d-98c3-4e29-b0cc-15dd9eedbc32';
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: `Tandem${nameSuffix[variant]}`,
@@ -62,7 +65,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   experiments: { typedRoutes: true, reactCompiler: true },
   extra: {
     variant,
-    eas: { projectId: process.env.EAS_PROJECT_ID },
+    eas: { projectId: EAS_PROJECT_ID },
   },
   runtimeVersion: { policy: 'appVersion' },
+  updates: { url: `https://u.expo.dev/${EAS_PROJECT_ID}` },
 });
