@@ -1,13 +1,28 @@
 import { Card, Chip, ProvenanceBadge, Text } from '@tandem/ui';
-import { View } from 'react-native';
+import { Link } from 'expo-router';
+import { Pressable, View } from 'react-native';
 
 import { Screen } from '@/components/Screen';
+import { useSessionStore } from '@/lib/session';
 
 /** Prototype d'Accueil (validation NativeWind sur iOS, Android et web, spec Phase 1). */
 export default function HomeScreen() {
+  const initial = useSessionStore((s) => s.session?.user.email?.[0]?.toUpperCase() ?? '?');
   return (
     <Screen>
-      <Text variant="label">Aujourd’hui</Text>
+      <View className="flex-row items-center justify-between">
+        <Text variant="label">Aujourd’hui</Text>
+        {/* Accès au profil sur mobile (spec Phase 1 : avatar). */}
+        <Link href="/profil" asChild>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ouvrir mon profil"
+            className="h-[44px] w-[44px] items-center justify-center rounded-pill bg-sport/15 active:opacity-80 md:hidden"
+          >
+            <Text variant="heading">{initial}</Text>
+          </Pressable>
+        </Link>
+      </View>
       <Text variant="title" accessibilityRole="header">
         Qu’est-ce que je fais aujourd’hui ?
       </Text>

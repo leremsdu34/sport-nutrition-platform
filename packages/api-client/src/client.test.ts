@@ -18,3 +18,10 @@ describe('createTandemClient', () => {
     ).toBeDefined();
   });
 });
+
+describe('defined', () => {
+  it('retire seulement les clés undefined', async () => {
+    const { defined } = await import('./profile');
+    expect(defined({ a: 1, b: undefined, c: null })).toEqual({ a: 1, c: null });
+  });
+});
