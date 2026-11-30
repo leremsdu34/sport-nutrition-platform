@@ -1,6 +1,7 @@
 name: Déploiement production
 
 # Manuel uniquement, sur l'environnement GitHub « production » (protégé par une approbation).
+# Un seul job : une seule approbation couvre la base puis le site web, dans cet ordre.
 on:
   workflow_dispatch:
 
@@ -12,29 +13,14 @@ permissions:
   contents: read
 
 jobs:
-  database:
-    name: Migrations + Edge Functions (Supabase production)
+  deploy:
+    name: Supabase puis web (production)
     runs-on: ubuntu-latest
     environment: production
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
-        with: { version: 3.4.0 }
-      - run: |
-          supabase link --project-ref "$PROJECT_REF"
-          supabase db push --remote --yes
-          supabase functions deploy --project-ref "$PROJECT_REF" --yes
-
-  web:
-    name: Web (Vercel production)
-    needs: database
-    runs-on: ubuntu-latest
-    environment: production
-    env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
@@ -43,10 +29,18 @@ jobs:
       APP_VARIANT: production
     steps:
       - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with: { version: 3.4.0 }
+      - name: Migrations + Edge Functions (Supabase)
+        run: |
+          supabase link --project-ref "$PROJECT_REF"
+          supabase db push --remote --yes
+          supabase functions deploy --project-ref "$PROJECT_REF" --yes
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc, cache: pnpm }
-      - run: |
+      - name: Web (Vercel)
+        run: |
           # Build dans la CI avec les réglages du projet Vercel (Root Directory = apps/web),
           # puis envoi du résultat. Les builds déclenchés par Git côté Vercel sont ignorés (ignoreCommand).
           npx vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN"
