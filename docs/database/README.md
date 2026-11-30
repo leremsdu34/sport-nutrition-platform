@@ -60,6 +60,18 @@ le contenu) ; retirer le consentement efface ces données (`health_data.erased`)
 
 Les tables métier (sport, nutrition, corps, coach) arrivent avec leurs phases.
 
+## Intégrations santé (`20261201120000_health_integrations.sql`)
+
+| Table / fonction                          | Accès client                                  | Rôle                                                                                             |
+| ----------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `data_sources` (+2 colonnes)              | complet (soi)                                 | autorisations accordées sur l'appareil, dernière synchronisation                                 |
+| `import_batches`                          | lecture (soi)                                 | historique des imports (compteurs, algorithme)                                                   |
+| `activity_imports`                        | lecture (soi)                                 | lien activité ↔ séance source : identifiant externe, origine, résolution, valeurs d'avant fusion |
+| `sleep_records`                           | lecture, suppression ; **consentement santé** | nuits mesurées (temps endormi, phases)                                                           |
+| `recovery_metrics`, `body_measurements`   | inchangé (+`origin`, +`imported_at`, unicité) | mesures importées à côté des saisies                                                             |
+| `import_health_data(source, lot, fuseau)` | exécution (connecté)                          | seule voie d'écriture des imports : provenance, idempotence, consentements                       |
+| `delete_imported_data(source)`            | exécution (connecté)                          | supprime ce qu'une source a importé, restaure les saisies complétées                             |
+
 ## Schéma (DBML)
 
 ```dbml
@@ -77,5 +89,8 @@ Table user_training_preferences { user_id uuid [pk, ref: - auth.users.id] availa
 Table user_nutrition_preferences { user_id uuid [pk, ref: - auth.users.id] diet text meals_per_day smallint meal_times text[] cooking_time_min smallint budget text habits text[] liked_foods text[] excluded_foods text[] nutrition_focus text[] }
 Table user_constraints { id uuid [pk] user_id uuid [ref: > auth.users.id] category constraint_category is_health bool label text allergen text body_area text severity text }
 Table body_measurements { id uuid [pk] user_id uuid [ref: > auth.users.id] measured_at timestamptz weight_kg numeric source_type source_type data_quality data_quality }
+Table import_batches { id uuid [pk] user_id uuid [ref: > auth.users.id] source_type source_type label text created_count int merged_count int }
+Table activity_imports { id uuid [pk] user_id uuid [ref: > auth.users.id] activity_id uuid batch_id uuid [ref: > import_batches.id] source_type source_type external_id text origin text resolution text previous jsonb }
+Table sleep_records { id uuid [pk] user_id uuid [ref: > auth.users.id] local_date date asleep_min smallint source_type source_type external_id text }
 Table audit_logs { id bigint [pk] user_id uuid [ref: > auth.users.id] actor text action text }
 ```

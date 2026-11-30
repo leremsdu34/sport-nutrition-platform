@@ -46,6 +46,12 @@ export function parseActivityFile(name: string, bytes: Uint8Array): ParsedFile {
   };
   if (bytes.length > MAX_IMPORT_FILE_BYTES) return rejected('fichier trop volumineux (25 Mo max).');
   const format = detectFileFormat(bytes);
+  if (!format && bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    // Garmin Connect livre l'« original » dans une archive .zip.
+    return rejected(
+      'archive .zip : décompresse-la, puis importe le fichier .fit qu’elle contient.',
+    );
+  }
   if (!format) return rejected('format non reconnu (FIT ou TCX attendu).');
   try {
     const batch =

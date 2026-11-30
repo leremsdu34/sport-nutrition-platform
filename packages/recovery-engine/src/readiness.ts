@@ -400,7 +400,8 @@ export function assessReadiness(input: ReadinessInput): EngineResult<Readiness> 
   // Provenance : données du jour utilisées (check-in déclaré, mesures) et signaux émis.
   const sources = new Set<string>(signals.map((s) => s.source));
   if (declaredToday) sources.add('declared');
-  if (today?.sleep_source === 'measured' && today.sleep_duration_min != null) sources.add('measured');
+  if (today?.sleep_source === 'measured' && today.sleep_duration_min != null)
+    sources.add('measured');
   if (metricToday) sources.add(metricSource(metricToday));
   sources.delete('computed');
   const dataQuality =

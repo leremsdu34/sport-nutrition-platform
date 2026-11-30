@@ -227,6 +227,8 @@ describe('fichiers', () => {
     const broken = fit.slice(0, 30);
     expect(parseActivityFile('cassé.fit', broken).batch.rejected[0]!.reason).toMatch(/cassé\.fit/);
     expect(parseActivityFile('ok.fit', fit).batch.activities).toHaveLength(1);
+    const zip = parseActivityFile('export.zip', Uint8Array.from([0x50, 0x4b, 3, 4, 0, 0]));
+    expect(zip.batch.rejected[0]!.reason).toMatch(/décompresse/);
   });
 });
 

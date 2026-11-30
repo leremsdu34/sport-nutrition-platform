@@ -52,5 +52,7 @@ export function applyMeasuredSleep<T extends CheckinLike>(
       measured_only: true,
     });
   }
-  return out.sort((a, b) => (a.local_date < b.local_date ? -1 : a.local_date > b.local_date ? 1 : 0));
+  return out.sort((a, b) =>
+    a.local_date < b.local_date ? -1 : a.local_date > b.local_date ? 1 : 0,
+  );
 }
