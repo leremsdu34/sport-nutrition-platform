@@ -77,8 +77,4 @@ jobs:
           # puis envoi du résultat. Les builds déclenchés par Git côté Vercel sont ignorés (ignoreCommand).
           npx vercel@latest pull --yes --environment=preview --token "$VERCEL_TOKEN"
           npx vercel@latest build --token "$VERCEL_TOKEN"
-          url=$(npx vercel@latest deploy --prebuilt --token "$VERCEL_TOKEN")
-          echo "Déployé : $url"
-          # Adresse staging fixe (utilisée par les liens des e-mails Supabase).
-          npx vercel@latest alias set "$url" tandem-staging-app.vercel.app --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN" \
-            || echo "::warning::Alias staging non appliqué"
+          npx vercel@latest deploy --prebuilt --token "$VERCEL_TOKEN"
