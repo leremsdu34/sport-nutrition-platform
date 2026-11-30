@@ -1,0 +1,22 @@
+{
+  "name": "@tandem/body-composition-engine",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Moteur de calcul déterministe (body-composition-engine). Fonctions pures, sans I/O.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint src",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@tandem/domain": "workspace:*",
+    "@tandem/shared": "workspace:*"
+  }
+}

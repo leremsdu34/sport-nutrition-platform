@@ -1,0 +1,12 @@
+{
+  "name": "@tandem/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Version web : export statique de l'app Expo (mêmes écrans), déployée sur Vercel (région UE).",
+  "scripts": {
+    "build": "pnpm --filter @tandem/mobile build:web && rm -rf dist && cp -r ../mobile/dist dist"
+  },
+  "dependencies": {
+    "@tandem/mobile": "workspace:*"
+  }
+}

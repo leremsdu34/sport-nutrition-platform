@@ -1,0 +1,78 @@
+name: Déploiement staging
+
+# Chaque push sur main déploie automatiquement en staging (critère de sortie Phase 2).
+# Ne s'exécute qu'une fois les secrets de l'environnement GitHub « staging » renseignés.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  database:
+    name: Migrations + Edge Functions (Supabase staging)
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier la configuration
+        id: cfg
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$PROJECT_REF" ]; then
+            echo "::notice::Supabase staging pas encore configuré : déploiement ignoré."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: supabase/setup-cli@v1
+        if: steps.cfg.outputs.ready == 'true'
+        with: { version: latest }
+      - if: steps.cfg.outputs.ready == 'true'
+        run: |
+          supabase link --project-ref "$PROJECT_REF"
+          supabase db push
+          supabase functions deploy --project-ref "$PROJECT_REF"
+
+  web:
+    name: Web (Vercel staging)
+    needs: database
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      APP_VARIANT: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier la configuration
+        id: cfg
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::notice::Vercel pas encore configuré : déploiement ignoré."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@v4
+        if: steps.cfg.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.cfg.outputs.ready == 'true'
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - if: steps.cfg.outputs.ready == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm turbo run build --filter=@tandem/web
+          npx vercel@latest deploy apps/web/dist --token "$VERCEL_TOKEN" --yes

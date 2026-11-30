@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Clés de démonstration du Supabase local (publiques, identiques pour tous)"
+paths = ['''pnpm-lock\.yaml''']

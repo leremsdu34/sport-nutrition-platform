@@ -1,0 +1,23 @@
+{
+  "name": "@tandem/ai-engine",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Prompts versionnés, définitions d'outils, client Anthropic. Serveur uniquement.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint src",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@tandem/domain": "workspace:*",
+    "@tandem/shared": "workspace:*",
+    "@tandem/validation": "workspace:*"
+  }
+}
