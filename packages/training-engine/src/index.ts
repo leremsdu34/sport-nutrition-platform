@@ -1,8 +1,17 @@
 /**
- * @tandem/training-engine — squelette Phase 2.
- * Règle de dépendance : n'importe que @tandem/domain, @tandem/shared et @tandem/validation
- * (vérifié par scripts/check-deps.mjs). Le code métier arrive dans les phases suivantes.
+ * @tandem/training-engine — calculs sportifs déterministes (Phase 4).
+ * Règle de dépendance : n'importe que @tandem/domain et @tandem/shared
+ * (vérifié par scripts/check-deps.mjs). Fonctions pures, sans I/O.
+ * La charge d'entraînement et la récupération arrivent en Phase 5.
  */
 import type { AlgorithmRef } from '@tandem/domain';
+import { TRAINING_ALGORITHMS } from './algorithms';
 
-export const ALGORITHMS: readonly AlgorithmRef[] = [];
+export * from './algorithms';
+export * from './running';
+export * from './heart-rate';
+export * from './strength';
+export * from './records';
+export * from './plan';
+
+export const ALGORITHMS: readonly AlgorithmRef[] = TRAINING_ALGORITHMS;
