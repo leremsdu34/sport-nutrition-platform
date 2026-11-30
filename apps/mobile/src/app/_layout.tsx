@@ -28,6 +28,9 @@ export default function RootLayout() {
     Archivo_600SemiBold,
     Archivo_700Bold,
     Archivo_800ExtraBold,
+    // Archivo étendu (wdth 118) des titres et grands chiffres : instance statique de la
+    // police variable Archivo (OFL), les paquets @expo-google-fonts n'ont pas l'axe de largeur.
+    ArchivoExpanded_800ExtraBold: require('../../assets/fonts/ArchivoExpanded-ExtraBold.ttf'),
   });
   useSessionBootstrap();
   const { session, ready } = useSessionStore();

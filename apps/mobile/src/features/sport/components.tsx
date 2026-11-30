@@ -15,7 +15,7 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { ConfigMissing } from '@/components/ConfigMissing';
-import { Screen } from '@/components/Screen';
+import { Screen, useHasTopBar } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { supabase } from '@/lib/supabase';
 
@@ -41,11 +41,14 @@ export function SportScreen({
   intro?: string;
   children: ReactNode;
 }) {
+  const hasTopBar = useHasTopBar();
   return (
     <Screen>
-      <Text variant="title" accessibilityRole="header">
-        {title}
-      </Text>
+      {hasTopBar ? null : (
+        <Text variant="title" accessibilityRole="header">
+          {title}
+        </Text>
+      )}
       {intro ? <Text variant="secondary">{intro}</Text> : null}
       {supabase ? children : <ConfigMissing />}
     </Screen>
@@ -90,7 +93,7 @@ export function SectionCard({
     <Card className="gap-s12">
       <View className="flex-row items-start justify-between gap-s8">
         <View className="flex-1 gap-s4">
-          <Text variant="heading" accessibilityRole="header">
+          <Text variant="card-title" accessibilityRole="header">
             {title}
           </Text>
           {hint ? <Text variant="caption">{hint}</Text> : null}
@@ -141,21 +144,35 @@ export function WeekStrip({
             accessibilityState={{ selected: isSel }}
             accessibilityLabel={label}
             onPress={() => onSelect(d.date)}
-            className={`min-h-[64px] flex-1 items-center gap-s4 rounded-control py-s8 ${
-              isSel ? 'bg-sport/15' : 'bg-surface'
-            } ${isToday ? 'border-2 border-sport' : 'border border-line'} active:opacity-80`}
+            className={`min-h-[64px] flex-1 items-center gap-[2px] rounded-control py-s8 ${
+              isSel
+                ? 'border border-ink bg-ink'
+                : isToday
+                  ? 'border-2 border-sport bg-surface'
+                  : 'border border-line bg-surface'
+            } active:opacity-80`}
           >
-            <Text variant="label">{dayLabels[wd as keyof typeof dayLabels]}</Text>
-            <Text variant="heading">{d.date.slice(8, 10).replace(/^0/, '')}</Text>
+            {/* Maquettes : jour affiché en encre pleine, chiffres en gras. */}
+            <Text variant="caption" className={`text-[12px] ${isSel ? 'text-bg' : 'text-ink'}`}>
+              {dayLabels[wd as keyof typeof dayLabels]}
+            </Text>
+            <Text
+              className={`font-bold text-[17px] leading-[22px] ${isSel ? 'text-bg' : 'text-ink'}`}
+            >
+              {d.date.slice(8, 10).replace(/^0/, '')}
+            </Text>
             <View className="h-[8px] flex-row gap-[3px]">
               {d.done.slice(0, 3).map((a) => (
-                <View key={a.id} className="h-[8px] w-[8px] rounded-pill bg-sport" />
+                <View
+                  key={a.id}
+                  className={`h-[8px] w-[8px] rounded-pill ${isSel ? 'bg-bg' : 'bg-sport'}`}
+                />
               ))}
               {open.slice(0, 3).map((p) => (
                 <View
                   key={p.id}
                   className={`h-[8px] w-[8px] rounded-pill border-2 ${
-                    d.missed.includes(p) ? 'border-warn' : 'border-sport'
+                    d.missed.includes(p) ? 'border-warn' : isSel ? 'border-bg' : 'border-sport'
                   }`}
                 />
               ))}
@@ -231,7 +248,7 @@ export function ActivityItem({
           {sportLabels[a.sport]} · {parts.join(' · ')}
         </Text>
       </View>
-      {a.planned_session_id ? <Chip label="Prévue, réalisée" variant="sport" /> : null}
+      {a.planned_session_id ? <Chip label="Prévue, réalisée" variant="nutrition" /> : null}
       <Text variant="heading" className="text-ink-2" accessibilityElementsHidden>
         ›
       </Text>
@@ -277,7 +294,7 @@ export function PlannedItem({
           {parts.length ? ` · ${parts.join(' · ')}` : ''}
         </Text>
       </View>
-      <Chip label={status} variant={p.status === 'completed' ? 'sport' : 'neutral'} />
+      <Chip label={status} variant={p.status === 'completed' ? 'nutrition' : 'neutral'} />
     </Pressable>
   );
 }
@@ -296,8 +313,8 @@ export function Stat({
 }) {
   return (
     <View className="min-w-[140px] flex-1 gap-s4 rounded-control bg-surface-2 p-s12">
-      <Text variant="label">{label}</Text>
-      <Text variant="heading">{value}</Text>
+      <Text variant="caption">{label}</Text>
+      <Text className="font-display text-[22px] leading-[26px]">{value}</Text>
       {provenance ? <ProvenanceBadge kind={provenance} {...(source ? { source } : {})} /> : null}
     </View>
   );

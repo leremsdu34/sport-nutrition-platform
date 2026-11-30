@@ -1,17 +1,20 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, Text } from '@tandem/ui';
+import { Button, TandemMark, Text, semantic } from '@tandem/ui';
 import { signInSchema, type SignInInput } from '@tandem/validation';
 import { Link } from 'expo-router';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
+import { View } from 'react-native';
 
 import { ConfigMissing } from '@/components/ConfigMissing';
 import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
+import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { supabase } from '@/lib/supabase';
 
 export default function SignInScreen() {
   const [formError, setFormError] = useState<string | null>(null);
+  const scheme = useThemeScheme();
   const { control, handleSubmit, formState } = useForm<SignInInput>({
     resolver: zodResolver(signInSchema),
     defaultValues: { email: '', password: '' },
@@ -26,7 +29,10 @@ export default function SignInScreen() {
 
   return (
     <Screen>
-      <Text variant="display">Tandem</Text>
+      <View className="flex-row items-center gap-s12 pt-s24">
+        <TandemMark width={52} left={semantic.sport[scheme]} right={semantic.nutrition[scheme]} />
+        <Text variant="display">Tandem</Text>
+      </View>
       <Text variant="secondary">Ton coach sportif et ton coach alimentaire, ensemble.</Text>
       {!supabase ? (
         <ConfigMissing />

@@ -9,3 +9,4 @@ export * from './components/States';
 export * from './components/ChoiceChip';
 export * from './components/ListRow';
 export * from './components/Toggle';
+export * from './components/Icon';

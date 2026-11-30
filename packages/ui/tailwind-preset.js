@@ -1,6 +1,6 @@
 // Preset NativeWind/Tailwind généré depuis src/tokens.ts (seule source de vérité).
 // Chargé par Tailwind via jiti, qui sait importer le TypeScript.
-const { semantic, macros, spacing, radii, fonts } = require('./src/tokens.ts');
+const { semantic, macros, spacing, radii, fonts, typography } = require('./src/tokens.ts');
 
 const cssVar = (name) => `rgb(var(--color-${name}) / <alpha-value>)`;
 
@@ -20,15 +20,14 @@ module.exports = {
         semibold: [fonts.semibold],
         bold: [fonts.bold],
         extrabold: [fonts.extrabold],
+        display: [fonts.display],
       },
-      fontSize: {
-        display: ['36px', { lineHeight: '38px' }],
-        title: ['24px', { lineHeight: '26px' }],
-        heading: ['16px', { lineHeight: '21px' }],
-        body: ['16px', { lineHeight: '24px' }],
-        caption: ['13px', { lineHeight: '18px' }],
-        label: ['11.5px', { lineHeight: '14px' }],
-      },
+      fontSize: Object.fromEntries(
+        Object.entries(typography).map(([k, t]) => [
+          k,
+          [`${t.size}px`, { lineHeight: `${Math.round(t.size * t.lineHeight)}px` }],
+        ]),
+      ),
       minHeight: { touch: '44px' },
       minWidth: { touch: '44px' },
     },

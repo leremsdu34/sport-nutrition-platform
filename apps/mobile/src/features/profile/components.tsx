@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { ConfigMissing } from '@/components/ConfigMissing';
-import { Screen } from '@/components/Screen';
+import { Screen, useHasTopBar } from '@/components/Screen';
 import { supabase } from '@/lib/supabase';
 
 import { useProfile } from './hooks';
@@ -20,11 +20,14 @@ export function ProfileLoader({
   children: (bundle: ProfileBundle) => ReactNode;
 }) {
   const query = useProfile();
+  const hasTopBar = useHasTopBar();
   return (
     <Screen>
-      <Text variant="title" accessibilityRole="header">
-        {title}
-      </Text>
+      {hasTopBar ? null : (
+        <Text variant="title" accessibilityRole="header">
+          {title}
+        </Text>
+      )}
       {intro ? <Text variant="secondary">{intro}</Text> : null}
       {!supabase ? (
         <ConfigMissing />
@@ -56,7 +59,7 @@ export function Section({
   return (
     <Card className="gap-s12">
       <View className="gap-s4">
-        <Text variant="heading" accessibilityRole="header">
+        <Text variant="card-title" accessibilityRole="header">
           {title}
         </Text>
         {hint ? <Text variant="caption">{hint}</Text> : null}

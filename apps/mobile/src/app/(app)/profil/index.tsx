@@ -11,6 +11,16 @@ import { supabase } from '@/lib/supabase';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+const initialsOf = (name: string | null, email: string | undefined) =>
+  name?.trim()
+    ? name
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase())
+        .join('')
+    : (email?.[0]?.toUpperCase() ?? '?');
+
 export default function ProfileHome() {
   const router = useRouter();
   const email = useSessionStore((s) => s.session?.user.email);
@@ -62,9 +72,22 @@ function ProfileHomeContent({
 
   return (
     <>
-      <Card className="gap-s8">
-        <Text variant="caption">{email}</Text>
-        <Text variant="heading">{b.profile.display_name ?? 'Ton profil'}</Text>
+      <Card className="gap-s12">
+        <View className="flex-row items-center gap-s12">
+          <View className="h-[56px] w-[56px] items-center justify-center rounded-pill bg-recovery">
+            <Text className="font-bold text-[20px] leading-[24px] text-surface">
+              {initialsOf(b.profile.display_name, email)}
+            </Text>
+          </View>
+          <View className="flex-1 gap-[2px]">
+            <Text className="font-display text-[22px] leading-[26px]" numberOfLines={1}>
+              {b.profile.display_name ?? 'Ton profil'}
+            </Text>
+            <Text variant="secondary" className="text-[14px]" numberOfLines={1}>
+              {general.length ? general.join(' · ') : email}
+            </Text>
+          </View>
+        </View>
         <View
           className="h-[8px] overflow-hidden rounded-pill bg-surface-2"
           accessibilityRole="progressbar"

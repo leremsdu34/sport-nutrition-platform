@@ -24,8 +24,12 @@ export const semantic = {
   recovery: brand.lavande,
   /** Balle : fond uniquement, jamais du texte sur fond clair. */
   accent: brand.balle,
+  /** Texte posé sur la Balle : encre foncée dans les deux schémas. */
+  'on-accent': { light: '#0E1116', dark: '#0E1116' },
   ok: { light: '#1E7B34', dark: '#4CC26A' },
   warn: { light: '#9A6400', dark: '#E0A93A' },
+  /** Voile derrière une feuille modale (utilisé avec opacité). */
+  scrim: { light: '#0E1116', dark: '#000000' },
   /** Réservé aux erreurs système et actions destructrices. */
   error: { light: '#B3261E', dark: '#F2B8B5' },
 } as const;
@@ -53,9 +57,19 @@ export const radii = { badge: 8, control: 12, card: 16, sheet: 24, pill: 999 } a
 /** Points de rupture sur la largeur de la zone de contenu. */
 export const breakpoints = { twoColumns: 560, sidebar: 720, threeColumns: 860 } as const;
 
+/**
+ * Échelle typographique (planche du design system). Affichage, titres et grands chiffres
+ * utilisent Archivo étendu (axe wdth à 118), le reste Archivo normal.
+ */
 export const typography = {
-  display: { size: 36, lineHeight: 1.05, weight: '800' },
+  display: { size: 40, lineHeight: 1.05, weight: '800' },
+  /** Grand chiffre d'une carte (kcal restantes, poids moyen…). */
+  figure: { size: 34, lineHeight: 1, weight: '800' },
   title: { size: 24, lineHeight: 1.1, weight: '800' },
+  /** Titre d'écran dans la barre du haut à partir de 720 px. */
+  'title-wide': { size: 30, lineHeight: 1.1, weight: '800' },
+  /** Titre d'une carte (« Séance prévue »). */
+  'card-title': { size: 15, lineHeight: 1.3, weight: '700' },
   heading: { size: 16, lineHeight: 1.3, weight: '700' },
   body: { size: 16, lineHeight: 1.5, weight: '400' },
   caption: { size: 13, lineHeight: 1.4, weight: '500' },
@@ -64,8 +78,18 @@ export const typography = {
 
 export const motion = { state: 150, sheet: 250 } as const;
 
-/** Familles chargées par @expo-google-fonts/archivo (web : Google Fonts). */
+/** Ombres (style boxShadow, iOS, Android et web). Neutres : aucune couleur de marque. */
+export const shadows = {
+  card: '0px 1px 2px rgba(0, 0, 0, 0.06), 0px 4px 16px rgba(0, 0, 0, 0.05)',
+  floating: '0px 6px 20px rgba(0, 0, 0, 0.18)',
+} as const;
+
+/**
+ * Familles chargées par @expo-google-fonts/archivo, plus Archivo étendu (instance statique
+ * wdth 118 / wght 800 de la police variable, OFL, dans apps/mobile/assets/fonts).
+ */
 export const fonts = {
+  display: 'ArchivoExpanded_800ExtraBold',
   regular: 'Archivo_400Regular',
   medium: 'Archivo_500Medium',
   semibold: 'Archivo_600SemiBold',

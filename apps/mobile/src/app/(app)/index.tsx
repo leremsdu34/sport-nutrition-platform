@@ -1,4 +1,4 @@
-import { Card, Chip, ProvenanceBadge, Text } from '@tandem/ui';
+import { Card, CardHeader, Chip, ProvenanceBadge, Text } from '@tandem/ui';
 import { Link } from 'expo-router';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
@@ -7,37 +7,26 @@ import { ReadinessCard } from '@/features/recovery/components';
 import { useRecoveryAnalysis } from '@/features/recovery/hooks';
 import { sessionTypeLabel } from '@/features/sport/components';
 import { useActivities, usePlanned, useSportContext } from '@/features/sport/hooks';
-import { sportLabels } from '@/features/sport/labels';
-import { useSessionStore } from '@/lib/session';
+import { longDate, sportLabels } from '@/features/sport/labels';
 
 /** Prototype d'Accueil (validation NativeWind sur iOS, Android et web, spec Phase 1). */
 export default function HomeScreen() {
-  const initial = useSessionStore((s) => s.session?.user.email?.[0]?.toUpperCase() ?? '?');
+  const { today } = useSportContext();
+  const date = longDate(today);
   return (
     <Screen>
-      <View className="flex-row items-center justify-between">
-        <Text variant="label">Aujourd’hui</Text>
-        {/* Accès au profil sur mobile (spec Phase 1 : avatar). */}
-        <Link href="/profil" asChild>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Ouvrir mon profil"
-            className="h-[44px] w-[44px] items-center justify-center rounded-pill bg-sport/15 active:opacity-80 md:hidden"
-          >
-            <Text variant="heading">{initial}</Text>
-          </Pressable>
-        </Link>
-      </View>
-      <Text variant="title" accessibilityRole="header">
-        Qu’est-ce que je fais aujourd’hui ?
+      {/* Titre « Accueil », saisie rapide et avatar : barre du haut (Screen). */}
+      <Text variant="secondary" className="text-[14px]">
+        {date.charAt(0).toUpperCase() + date.slice(1)}
       </Text>
       <View className="gap-s12 md:flex-row">
         <TodaySportCard />
-        <Card className="flex-1 gap-s8">
-          <Chip label="Nutrition" variant="nutrition" />
-          <Text variant="heading">Apports restants</Text>
-          <Text variant="display">—</Text>
-          <ProvenanceBadge kind="computed" source="moteur à venir" />
+        <Card className="gap-s8 md:flex-1">
+          <CardHeader title="Apports du jour" right={<ProvenanceBadge kind="computed" />} />
+          <Text variant="figure">—</Text>
+          <Text variant="secondary" className="text-[14px]">
+            kcal restantes : le moteur nutritionnel arrive avec le journal alimentaire.
+          </Text>
         </Card>
         <TodayRecoveryCard />
       </View>
@@ -54,19 +43,35 @@ function TodaySportCard() {
   const first = open[0];
   return (
     <Link href="/sport" asChild>
-      <Pressable accessibilityRole="button" className="flex-1 active:opacity-80">
-        <Card variant="featured" className="flex-1 gap-s8">
-          <Chip label="Sport" variant="sport" />
-          <Text variant="heading">Séance prévue</Text>
+      <Pressable accessibilityRole="button" className="active:opacity-80 md:flex-1">
+        <Card className="gap-s8 md:flex-1">
+          <CardHeader
+            title="Séance prévue"
+            right={
+              first?.start_time ? (
+                <Chip label={first.start_time.slice(0, 5)} variant="accent" />
+              ) : (
+                <Chip label="Sport" variant="sport" />
+              )
+            }
+          />
           {planned.isPending ? (
             <Text variant="secondary">…</Text>
           ) : first ? (
-            <Text variant="secondary">
-              {first.title ?? sessionTypeLabel(first) ?? sportLabels[first.sport]}
-              {first.start_time ? ` à ${first.start_time.slice(0, 5)}` : ''}
-              {first.planned_duration_min ? ` · ${first.planned_duration_min} min` : ''}
-              {open.length > 1 ? ` (+${open.length - 1})` : ''}
-            </Text>
+            <>
+              <Text className="font-display text-[22px] leading-[26px]">
+                {first.title ?? sessionTypeLabel(first) ?? sportLabels[first.sport]}
+              </Text>
+              <Text variant="secondary" className="text-[14px]">
+                {[
+                  sportLabels[first.sport],
+                  first.planned_duration_min ? `${first.planned_duration_min} min` : null,
+                  open.length > 1 ? `+${open.length - 1} autre${open.length > 2 ? 's' : ''}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </>
           ) : (
             <Text variant="secondary">Rien au programme aujourd’hui.</Text>
           )}

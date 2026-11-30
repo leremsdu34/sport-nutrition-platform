@@ -1,16 +1,9 @@
 import { Text as RNText, type TextProps } from 'react-native';
 
-const variants = {
-  display: 'font-extrabold text-display text-ink',
-  title: 'font-extrabold text-title text-ink',
-  heading: 'font-bold text-heading text-ink',
-  body: 'font-sans text-body text-ink',
-  secondary: 'font-sans text-body text-ink-2',
-  caption: 'font-medium text-caption text-ink-2',
-  label: 'font-semibold text-label text-ink-2',
-} as const;
+import { textClasses, type TextVariant } from './text-classes';
 
-export type TextVariant = keyof typeof variants;
+export type { TextVariant };
+export { textClasses };
 
 export function Text({
   variant = 'body',
@@ -21,8 +14,11 @@ export function Text({
   return (
     <RNText
       {...props}
-      className={`${variants[variant]} ${className}`}
-      style={[{ fontVariant: ['tabular-nums'] }, style]}
+      // Pas de tableau de styles ici : NativeWind (web) ajoute ses classes dans le tableau
+      // existant, et le React Compiler le conserve d'un rendu à l'autre, d'où des classes
+      // qui s'accumulent (onglet resté bleu, puce gardant son ancienne couleur).
+      className={`tabular-nums ${textClasses(variant, className)}`}
+      style={style}
     />
   );
 }
