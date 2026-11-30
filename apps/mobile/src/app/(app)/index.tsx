@@ -1,8 +1,9 @@
-import { Card, CardHeader, Chip, ProvenanceBadge, Text } from '@tandem/ui';
+import { Card, CardHeader, Chip, Text } from '@tandem/ui';
 import { Link } from 'expo-router';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { Screen } from '@/components/Screen';
+import { TodayNutritionCard } from '@/features/nutrition/TodayCard';
 import { ReadinessCard } from '@/features/recovery/components';
 import { useRecoveryAnalysis } from '@/features/recovery/hooks';
 import { sessionTypeLabel } from '@/features/sport/components';
@@ -21,13 +22,7 @@ export default function HomeScreen() {
       </Text>
       <View className="gap-s12 md:flex-row">
         <TodaySportCard />
-        <Card className="gap-s8 md:flex-1">
-          <CardHeader title="Apports du jour" right={<ProvenanceBadge kind="computed" />} />
-          <Text variant="figure">—</Text>
-          <Text variant="secondary" className="text-[14px]">
-            kcal restantes : le moteur nutritionnel arrive avec le journal alimentaire.
-          </Text>
-        </Card>
+        <TodayNutritionCard />
         <TodayRecoveryCard />
       </View>
     </Screen>
