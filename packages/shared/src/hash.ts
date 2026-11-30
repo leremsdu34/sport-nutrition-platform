@@ -52,7 +52,11 @@ function utf8(text: string): Uint8Array {
 
 /** SHA-256 hexadécimal d'une chaîne (UTF-8). */
 export function sha256Hex(text: string): string {
-  const msg = utf8(text);
+  return sha256BytesHex(utf8(text));
+}
+
+/** SHA-256 hexadécimal d'un contenu binaire (empreinte d'un fichier importé). */
+export function sha256BytesHex(msg: Uint8Array): string {
   const bitLen = msg.length * 8;
   const padded = new Uint8Array(Math.ceil((msg.length + 9) / 64) * 64);
   padded.set(msg);
