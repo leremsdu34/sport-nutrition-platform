@@ -26,8 +26,8 @@ jobs:
         with: { version: 3.4.0 }
       - run: |
           supabase link --project-ref "$PROJECT_REF"
-          supabase db push --remote
-          supabase functions deploy --project-ref "$PROJECT_REF"
+          supabase db push --remote --yes
+          supabase functions deploy --project-ref "$PROJECT_REF" --yes
 
   web:
     name: Web (Vercel production)
