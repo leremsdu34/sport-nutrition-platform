@@ -50,6 +50,9 @@ importers:
       '@tandem/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@tandem/coach-coordination':
+        specifier: workspace:*
+        version: link:../../packages/coach-coordination
       '@tandem/domain':
         specifier: workspace:*
         version: link:../../packages/domain

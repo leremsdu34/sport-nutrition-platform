@@ -1,6 +1,8 @@
 import { breakpoints, semantic } from '@tandem/ui';
 import { Tabs } from 'expo-router';
-import { useColorScheme, useWindowDimensions } from 'react-native';
+import { useWindowDimensions } from 'react-native';
+
+import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 
 /**
  * Navigation (spec Phase 1) : 5 onglets en bas sur mobile ; barre latérale à 7 entrées
@@ -8,8 +10,11 @@ import { useColorScheme, useWindowDimensions } from 'react-native';
  */
 export default function AppLayout() {
   const wide = useWindowDimensions().width >= breakpoints.sidebar;
-  const s = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const s = useThemeScheme();
   const wideOnly = wide ? {} : { href: null };
+  // Profil : hors onglets sur mobile mais joignable (avatar de l'Accueil), d'où un bouton masqué
+  // plutôt que href: null, qui rendrait la route inaccessible.
+  const hiddenOnMobile = wide ? {} : { tabBarButton: () => null };
 
   return (
     <Tabs
@@ -30,7 +35,7 @@ export default function AppLayout() {
       <Tabs.Screen name="recuperation" options={{ title: 'Récupération' }} />
       <Tabs.Screen name="progression" options={{ title: 'Progression' }} />
       <Tabs.Screen name="coach" options={{ title: 'Coach IA', ...wideOnly }} />
-      <Tabs.Screen name="profil" options={{ title: 'Profil', ...wideOnly }} />
+      <Tabs.Screen name="profil" options={{ title: 'Profil', ...hiddenOnMobile }} />
     </Tabs>
   );
 }
