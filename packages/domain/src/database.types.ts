@@ -1,5 +1,5 @@
 // Fichier généré par `pnpm db:types` (supabase gen types) à partir des migrations.
-// Écrit à la main pour les migrations 0001 et 0002 ; à régénérer dès que Supabase local tourne.
+// Écrit à la main pour les migrations 0001 à 0003 ; à régénérer dès que Supabase local tourne.
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 type SourceType = 'manual' | 'healthkit' | 'health_connect' | 'garmin' | 'strava' | 'file_import' | 'ai_estimate' | 'computed';
@@ -7,6 +7,11 @@ type GoalType = 'fat_loss' | 'muscle_gain' | 'recomposition' | 'maintenance' | '
 type SportType = 'running' | 'strength_training' | 'tennis' | 'cycling' | 'swimming' | 'hiking' | 'team_sports' | 'yoga_mobility' | 'other';
 type SportLevel = 'beginner' | 'intermediate' | 'advanced' | 'competitive';
 type ConstraintCategory = 'injury' | 'medical' | 'allergy' | 'intolerance' | 'schedule' | 'other';
+type RunningType = 'easy' | 'repetitions' | 'intervals' | 'threshold' | 'long_run' | 'recovery' | 'free_run' | 'run_walk';
+type StrengthFormat = 'traditional' | 'circuit' | 'hiit' | 'hirt';
+type TennisType = 'match' | 'training' | 'technique' | 'physical';
+type PlannedStatus = 'planned' | 'completed' | 'cancelled' | 'replaced';
+type DataQuality = 'measured' | 'estimated' | 'declared';
 type ConsentType = 'terms' | 'privacy_policy' | 'health_data' | 'ai_coach' | 'photos' | 'integration_healthkit' | 'integration_health_connect' | 'integration_garmin' | 'integration_strava';
 
 export interface Database {
@@ -72,6 +77,36 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      exercises: {
+        Row: { id: string; user_id: string | null; slug: string | null; name: string; muscle_group: string; secondary_muscles: string[]; required_equipment: string[]; level: SportLevel; measure: 'reps' | 'time'; description: string | null; instructions: string | null; default_sets: number | null; default_reps: number | null; default_rest_s: number | null; created_at: string; updated_at: string };
+        Insert: { name: string; muscle_group: string; secondary_muscles?: string[]; required_equipment?: string[]; level?: SportLevel; measure?: 'reps' | 'time'; description?: string | null; instructions?: string | null; default_sets?: number | null; default_reps?: number | null; default_rest_s?: number | null };
+        Update: { name?: string; muscle_group?: string; secondary_muscles?: string[]; required_equipment?: string[]; level?: SportLevel; measure?: 'reps' | 'time'; description?: string | null; instructions?: string | null; default_sets?: number | null; default_reps?: number | null; default_rest_s?: number | null };
+        Relationships: [];
+      };
+      planned_sessions: {
+        Row: { id: string; user_id: string; sport: SportType; title: string | null; scheduled_on: string; start_time: string | null; planned_duration_min: number | null; planned_distance_m: number | null; target_rpe: number | null; running_type: RunningType | null; strength_format: StrengthFormat | null; tennis_type: TennisType | null; structure: Json; notes: string | null; status: PlannedStatus; replaced_by_id: string | null; series_id: string | null; created_at: string; updated_at: string };
+        Insert: { id?: string; sport: SportType; title?: string | null; scheduled_on: string; start_time?: string | null; planned_duration_min?: number | null; planned_distance_m?: number | null; target_rpe?: number | null; running_type?: RunningType | null; strength_format?: StrengthFormat | null; tennis_type?: TennisType | null; structure?: Json; notes?: string | null; series_id?: string | null };
+        Update: { sport?: SportType; title?: string | null; scheduled_on?: string; start_time?: string | null; planned_duration_min?: number | null; planned_distance_m?: number | null; target_rpe?: number | null; running_type?: RunningType | null; strength_format?: StrengthFormat | null; tennis_type?: TennisType | null; structure?: Json; notes?: string | null; status?: PlannedStatus; replaced_by_id?: string | null; series_id?: string | null };
+        Relationships: [];
+      };
+      activities: {
+        Row: { id: string; user_id: string; sport: SportType; title: string | null; started_at: string; timezone: string; local_date: string; duration_s: number; distance_m: number | null; elevation_gain_m: number | null; avg_cadence_spm: number | null; rpe: number | null; fatigue_after: number | null; energy_kcal: number | null; energy_quality: DataQuality | null; running_type: RunningType | null; strength_format: StrengthFormat | null; tennis_type: TennisType | null; notes: string | null; planned_session_id: string | null; source_type: SourceType; data_quality: DataQuality; external_id: string | null; imported_at: string | null; created_at: string; updated_at: string };
+        Insert: { sport: SportType; title?: string | null; started_at: string; timezone?: string; duration_s: number; distance_m?: number | null; elevation_gain_m?: number | null; avg_cadence_spm?: number | null; rpe?: number | null; fatigue_after?: number | null; energy_kcal?: number | null; energy_quality?: DataQuality | null; running_type?: RunningType | null; strength_format?: StrengthFormat | null; tennis_type?: TennisType | null; notes?: string | null; planned_session_id?: string | null };
+        Update: { sport?: SportType; title?: string | null; started_at?: string; timezone?: string; duration_s?: number; distance_m?: number | null; elevation_gain_m?: number | null; avg_cadence_spm?: number | null; rpe?: number | null; fatigue_after?: number | null; energy_kcal?: number | null; energy_quality?: DataQuality | null; running_type?: RunningType | null; strength_format?: StrengthFormat | null; tennis_type?: TennisType | null; notes?: string | null; planned_session_id?: string | null };
+        Relationships: [];
+      };
+      exercise_sets: {
+        Row: { id: string; user_id: string; activity_id: string; exercise_id: string; position: number; set_number: number; reps: number | null; load_kg: number | null; duration_s: number | null; rest_s: number | null; tempo: string | null; is_warmup: boolean; round: number | null; created_at: string };
+        Insert: { activity_id: string; exercise_id: string; position: number; set_number: number; reps?: number | null; load_kg?: number | null; duration_s?: number | null; rest_s?: number | null; tempo?: string | null; is_warmup?: boolean; round?: number | null };
+        Update: never;
+        Relationships: [];
+      };
+      activity_health: {
+        Row: { activity_id: string; user_id: string; avg_hr: number | null; max_hr: number | null; discomfort_area: string | null; discomfort_level: number | null; discomfort_note: string | null; source_type: SourceType; data_quality: DataQuality; created_at: string; updated_at: string };
+        Insert: { activity_id: string; avg_hr?: number | null; max_hr?: number | null; discomfort_area?: string | null; discomfort_level?: number | null; discomfort_note?: string | null };
+        Update: { avg_hr?: number | null; max_hr?: number | null; discomfort_area?: string | null; discomfort_level?: number | null; discomfort_note?: string | null };
+        Relationships: [];
+      };
       algorithm_versions: {
         Row: { algorithm_id: string; version: string; description: string; released_at: string; deprecated_at: string | null };
         Insert: never;
@@ -93,6 +128,11 @@ export interface Database {
     };
     Functions: {
       has_consent: { Args: { p_type: ConsentType }; Returns: boolean };
+      save_activity: {
+        Args: { p_activity: Json; p_sets?: Json; p_health?: Json | null; p_id?: string | null };
+        Returns: string;
+      };
+      replace_planned_session: { Args: { p_id: string; p_session: Json }; Returns: string };
       set_user_goals: {
         Args: { p_goals: GoalType[] };
         Returns: { id: string; user_id: string; goal_type: GoalType; priority: number; created_at: string; updated_at: string }[];
@@ -107,6 +147,10 @@ export interface Database {
       sport_type: SportType;
       sport_level: SportLevel;
       constraint_category: ConstraintCategory;
+      running_session_type: RunningType;
+      strength_format: StrengthFormat;
+      tennis_session_type: TennisType;
+      planned_session_status: PlannedStatus;
     };
     CompositeTypes: { [_ in never]: never };
   };

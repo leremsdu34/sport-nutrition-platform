@@ -3,6 +3,9 @@ import { Link } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
 import { Screen } from '@/components/Screen';
+import { sessionTypeLabel } from '@/features/sport/components';
+import { useActivities, usePlanned, useSportContext } from '@/features/sport/hooks';
+import { sportLabels } from '@/features/sport/labels';
 import { useSessionStore } from '@/lib/session';
 
 /** Prototype d'Accueil (validation NativeWind sur iOS, Android et web, spec Phase 1). */
@@ -27,11 +30,7 @@ export default function HomeScreen() {
         Qu’est-ce que je fais aujourd’hui ?
       </Text>
       <View className="gap-s12 md:flex-row">
-        <Card variant="featured" className="flex-1 gap-s8">
-          <Chip label="Sport" variant="sport" />
-          <Text variant="heading">Séance prévue</Text>
-          <Text variant="secondary">Le calendrier arrive en Phase 4.</Text>
-        </Card>
+        <TodaySportCard />
         <Card className="flex-1 gap-s8">
           <Chip label="Nutrition" variant="nutrition" />
           <Text variant="heading">Apports restants</Text>
@@ -45,5 +44,42 @@ export default function HomeScreen() {
         </Card>
       </View>
     </Screen>
+  );
+}
+
+/** Séance du jour (calendrier sportif, Phase 4). */
+function TodaySportCard() {
+  const ctx = useSportContext();
+  const planned = usePlanned(ctx.today, ctx.today);
+  const done = useActivities({ from: ctx.today, to: ctx.today });
+  const open = (planned.data ?? []).filter((p) => p.status === 'planned');
+  const first = open[0];
+  return (
+    <Link href="/sport" asChild>
+      <Pressable accessibilityRole="button" className="flex-1 active:opacity-80">
+        <Card variant="featured" className="flex-1 gap-s8">
+          <Chip label="Sport" variant="sport" />
+          <Text variant="heading">Séance prévue</Text>
+          {planned.isPending ? (
+            <Text variant="secondary">…</Text>
+          ) : first ? (
+            <Text variant="secondary">
+              {first.title ?? sessionTypeLabel(first) ?? sportLabels[first.sport]}
+              {first.start_time ? ` à ${first.start_time.slice(0, 5)}` : ''}
+              {first.planned_duration_min ? ` · ${first.planned_duration_min} min` : ''}
+              {open.length > 1 ? ` (+${open.length - 1})` : ''}
+            </Text>
+          ) : (
+            <Text variant="secondary">Rien au programme aujourd’hui.</Text>
+          )}
+          {done.data?.length ? (
+            <Text variant="caption">
+              {done.data.length} activité{done.data.length > 1 ? 's' : ''} enregistrée
+              {done.data.length > 1 ? 's' : ''} aujourd’hui.
+            </Text>
+          ) : null}
+        </Card>
+      </Pressable>
+    </Link>
   );
 }
