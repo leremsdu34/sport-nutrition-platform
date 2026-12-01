@@ -4783,6 +4783,22 @@ function isOutcome(v) {
   return typeof v === "object" && v !== null && "isError" in v && "content" in v && typeof v.content === "string";
 }
 
+// packages/ai-engine/src/nutrition-coach/origins.ts
+function parseAllowedOrigins(raw) {
+  return (raw ?? "http://localhost:8081").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
+}
+var escape = (s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+function originAllowed(origin, allowed) {
+  if (!origin) return false;
+  return allowed.some(
+    (p) => p.includes("*") ? new RegExp(`^${p.split("*").map(escape).join("[a-z0-9-]+")}$`, "i").test(origin) : p === origin
+  );
+}
+function allowOriginHeader(origin, allowed) {
+  if (originAllowed(origin, allowed)) return origin;
+  return allowed.find((p) => !p.includes("*")) ?? "";
+}
+
 // packages/ai-engine/src/nutrition-coach/handler.ts
 var COACH_DEFAULT_LIMITS = {
   dailyMessages: 40,
@@ -4804,7 +4820,7 @@ function envFrom(get) {
     disabled: get("COACH_DISABLED") === "true",
     dailyMessageLimit: int("COACH_DAILY_MESSAGES", COACH_DEFAULT_LIMITS.dailyMessages),
     monthlyTokenLimit: int("COACH_MONTHLY_TOKENS", COACH_DEFAULT_LIMITS.monthlyTokens),
-    allowedOrigins: (get("ALLOWED_ORIGINS") ?? "http://localhost:8081").split(",")
+    allowedOrigins: parseAllowedOrigins(get("ALLOWED_ORIGINS"))
   };
 }
 var MESSAGES = {
@@ -4874,7 +4890,7 @@ function createCoachHandler(deps, spec) {
   const cors = (req) => {
     const origin = req.headers.get("origin") ?? "";
     return {
-      "Access-Control-Allow-Origin": env.allowedOrigins.includes(origin) ? origin : env.allowedOrigins[0] ?? "",
+      "Access-Control-Allow-Origin": allowOriginHeader(origin, env.allowedOrigins),
       "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       Vary: "Origin"
