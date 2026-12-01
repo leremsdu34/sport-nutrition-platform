@@ -1,11 +1,21 @@
 /**
  * @tandem/coach-coordination — moteur central.
- * Règle de dépendance : n'importe que @tandem/domain, @tandem/shared et @tandem/validation
- * (vérifié par scripts/check-deps.mjs).
+ * Règle de dépendance : n'importe que @tandem/domain, @tandem/shared, @tandem/validation et
+ * les moteurs (nutrition, entraînement, récupération) (vérifié par scripts/check-deps.mjs). Il contrôle les propositions
+ * des coachs IA avec les résultats des moteurs ; il ne parle jamais au modèle.
  */
 import type { AlgorithmRef } from '@tandem/domain';
+import { FOOD_SAFETY_ALGORITHM } from './food-safety';
 import { GOAL_COHERENCE_ALGORITHM } from './goals';
+import { TRAINING_VALIDATION_ALGORITHM } from './training-proposals';
 
 export * from './goals';
+export * from './food-safety';
+export * from './nutrition-proposals';
+export * from './training-proposals';
 
-export const ALGORITHMS: readonly AlgorithmRef[] = [GOAL_COHERENCE_ALGORITHM];
+export const ALGORITHMS: readonly AlgorithmRef[] = [
+  GOAL_COHERENCE_ALGORITHM,
+  FOOD_SAFETY_ALGORITHM,
+  TRAINING_VALIDATION_ALGORITHM,
+];

@@ -14,7 +14,9 @@ import {
 } from './nutrition';
 
 const sql = readFileSync(
-  fileURLToPath(new URL('../../../supabase/migrations/20261201090000_nutrition.sql', import.meta.url)),
+  fileURLToPath(
+    new URL('../../../supabase/migrations/20261201090000_nutrition.sql', import.meta.url),
+  ),
   'utf8',
 );
 const quoted = (s: string) => [...s.matchAll(/'([^']+)'/g)].map((x) => x[1] as string);
@@ -32,7 +34,19 @@ describe('listes contrôlées ↔ migration 0005', () => {
   it('base des valeurs', () => expect(checkValues('basis')).toEqual([...FOOD_BASES]));
   it('fournisseurs', () => expect(checkValues('code')).toEqual([...FOOD_SOURCE_CODES]));
   it('modèles', () => expect(checkValues('kind')).toEqual([...TEMPLATE_KINDS]));
-  it('origine des objectifs', () => expect(checkValues('origin')).toEqual([...TARGET_ORIGINS]));
+});
+
+describe('origine des objectifs ↔ migration du coach (Phase 7)', () => {
+  const coachSql = readFileSync(
+    fileURLToPath(
+      new URL('../../../supabase/migrations/20261202090000_nutrition_coach.sql', import.meta.url),
+    ),
+    'utf8',
+  );
+  it('manual, engine, coach', () => {
+    const m = /check \(origin in \(([^)]*)/i.exec(coachSql);
+    expect(quoted(m?.[1] ?? '')).toEqual([...TARGET_ORIGINS]);
+  });
 });
 
 describe('nutrientsOf', () => {

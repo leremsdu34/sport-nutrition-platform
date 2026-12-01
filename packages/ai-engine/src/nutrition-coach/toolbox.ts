@@ -1,0 +1,548 @@
+import type { DayTypeRow, FoodItemRow } from '@tandem/api-client';
+import {
+  computeProposalLines,
+  validateDayTemplateProposal,
+  validateMealProposal,
+  validateMemoryProposal,
+  validateTargetChange,
+  type CatalogFood,
+  type ProposalCheck,
+  type ProposalContext,
+} from '@tandem/coach-coordination';
+import {
+  COACH_TOOL_LABELS,
+  type ProposalComputed,
+  type ProposalKind,
+  type ProposalLine,
+  type ValidationLevel,
+} from '@tandem/domain';
+import {
+  algorithmTag,
+  DAY_TOTALS_ALGORITHM,
+  dayTotals,
+  nutritionReview,
+  progressAgainstTargets,
+  REVIEW_ALGORITHM,
+  suggestDayType,
+  totalsByMeal,
+  type NutrientTotals,
+  type ReviewDayInput,
+} from '@tandem/nutrition-engine';
+import { coachToolInputSchemas, type CoachToolInput, type CoachToolName } from '@tandem/validation';
+import {
+  asFood,
+  dayTypeFor,
+  dayTypeInfo,
+  recipeCatalog,
+  safetyProfile,
+  sessionsOf,
+  targetsOf,
+  type CoachData,
+} from './data';
+
+/**
+ * Exécution des outils du coach. Chaque résultat est un JSON compact dont les chiffres sortent
+ * des moteurs (ou de la base pour les valeurs saisies) : c'est la seule source de chiffres du
+ * modèle, et l'ensemble de référence du contrôle des chiffres de la réponse.
+ */
+export interface NewProposal {
+  kind: ProposalKind;
+  title: string;
+  rationale: string;
+  payload: unknown;
+  computed: ProposalComputed;
+  validationLevel: ValidationLevel;
+  algorithms: string[];
+}
+
+export interface ToolboxOptions {
+  data: CoachData;
+  /** Date locale de l'utilisateur (AAAA-MM-JJ). */
+  today: string;
+  /** Enregistre une proposition (serveur) et renvoie son identifiant. */
+  saveProposal(p: NewProposal): Promise<string>;
+}
+
+export interface ToolOutcome {
+  /** Contenu du tool_result (JSON ou message d'erreur). */
+  content: string;
+  isError: boolean;
+  proposal?: { id: string; kind: ProposalKind };
+}
+
+const r0 = (v: number | null | undefined) => (v === null || v === undefined ? null : Math.round(v));
+const r1 = (v: number | null | undefined) =>
+  v === null || v === undefined ? null : Math.round(v * 10) / 10;
+
+function totalsJson(t: NutrientTotals) {
+  return {
+    energy_kcal: r0(t.energy_kcal),
+    protein_g: r1(t.protein_g),
+    carbs_g: r1(t.carbs_g),
+    fat_g: r1(t.fat_g),
+    fiber_g: r1(t.fiber_g),
+    sugars_g: r1(t.sugars_g),
+    ...(t.incomplete.length ? { incomplete: t.incomplete } : {}),
+  };
+}
+
+function per100(f: FoodItemRow) {
+  return {
+    energy_kcal: r0(f.energy_kcal),
+    protein_g: r1(f.protein_g),
+    carbs_g: r1(f.carbs_g),
+    fat_g: r1(f.fat_g),
+    fiber_g: r1(f.fiber_g),
+  };
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function datesBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to && out.length < 62; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+const targetsJson = (t: DayTypeRow) => ({
+  energy_kcal: t.energy_kcal,
+  protein_g: t.protein_g,
+  carbs_g: t.carbs_g,
+  fat_g: t.fat_g,
+  fiber_g: t.fiber_g,
+  water_ml: t.water_ml,
+});
+
+export function createToolbox(opts: ToolboxOptions) {
+  const { data, today } = opts;
+  const memo = new Map<string, Promise<unknown>>();
+  const once = <T>(key: string, f: () => Promise<T>): Promise<T> => {
+    if (!memo.has(key)) memo.set(key, f());
+    return memo.get(key) as Promise<T>;
+  };
+  const profile = () => once('profile', () => data.profile());
+  const constraints = () => once('constraints', () => data.constraints());
+  const dayTypes = () => once('dayTypes', () => data.dayTypes());
+  const memory = () => once('memory', () => data.memory());
+  const recipes = () =>
+    once('recipes', async () => {
+      const list = await data.recipes();
+      const foods = await data.foods([
+        ...new Set(list.flatMap((r) => r.ingredients.map((i) => i.food_item_id))),
+      ]);
+      return recipeCatalog(list, new Map(foods.map((f) => [f.id, f])));
+    });
+  /** Aliments vus pendant le tour (recherche ou lecture) : ceux que Claude peut proposer. */
+  const seenFoods = new Map<string, FoodItemRow>();
+
+  async function proposalContext(
+    lines: readonly ProposalLine[],
+    date?: string,
+  ): Promise<ProposalContext> {
+    const missing = lines
+      .map((l) => l.food_item_id)
+      .filter((id): id is string => !!id && !seenFoods.has(id));
+    if (missing.length) for (const f of await data.foods(missing)) seenFoods.set(f.id, f);
+    const [p, c, types, book] = await Promise.all([
+      profile(),
+      constraints(),
+      dayTypes(),
+      recipes(),
+    ]);
+    let dayTargets = null;
+    if (date) {
+      const plan = await data.plan(date, date);
+      dayTargets = targetsOf(dayTypeFor(plan[0]?.day.day_type_id, types).type);
+    }
+    const foods = new Map<string, CatalogFood>();
+    for (const l of lines) {
+      const f = l.food_item_id ? seenFoods.get(l.food_item_id) : undefined;
+      if (f) foods.set(f.id, { food: asFood(f), source: f.source_code });
+    }
+    return {
+      today,
+      foods,
+      recipes: book,
+      safety: safetyProfile(p, c),
+      dayTypes: types.map(dayTypeInfo),
+      dayTargets,
+    };
+  }
+
+  async function finishProposal<P>(
+    kind: ProposalKind,
+    meta: { title: string; rationale: string },
+    check: ProposalCheck<P>,
+  ): Promise<ToolOutcome> {
+    if (!check.ok) {
+      return {
+        isError: true,
+        content: `Proposition refusée par le contrôle : ${check.errors.join(' ')}`,
+      };
+    }
+    const id = await opts.saveProposal({
+      kind,
+      title: meta.title,
+      rationale: meta.rationale,
+      payload: check.payload,
+      computed: check.computed,
+      validationLevel: check.validationLevel,
+      algorithms: check.algorithms,
+    });
+    return {
+      isError: false,
+      proposal: { id, kind },
+      content: JSON.stringify({
+        proposal_id: id,
+        status: 'pending',
+        validation: check.validationLevel,
+        note: 'Carte affichée à l’utilisateur, qui valide ou refuse. Valeurs recalculées par le moteur :',
+        totals: check.computed.totals ?? null,
+        meals:
+          check.computed.meals?.map((m) => ({ meal_slot: m.meal_slot, totals: m.totals })) ??
+          undefined,
+        before: check.computed.before,
+        after: check.computed.after,
+        warnings: check.computed.warnings,
+      }),
+    };
+  }
+
+  const handlers: {
+    [N in CoachToolName]: (input: CoachToolInput<N>) => Promise<ToolOutcome | unknown>;
+  } = {
+    async get_user_profile() {
+      const [p, c] = await Promise.all([profile(), constraints()]);
+      const safety = safetyProfile(p, c);
+      return {
+        display_name: p.profile.display_name,
+        sex: p.profile.biological_sex,
+        birth_date: p.profile.birth_date,
+        sport_level: p.profile.sport_level,
+        goals: p.goals.map((g) => g.goal_type),
+        sports: p.sports.map((s) => ({
+          sport: s.sport,
+          level: s.level,
+          sessions_per_week: s.sessions_per_week,
+          usual_duration_min: s.usual_duration_min,
+        })),
+        nutrition: {
+          diet: p.nutrition.diet,
+          meals_per_day: p.nutrition.meals_per_day,
+          meal_times: p.nutrition.meal_times,
+          cooking_time_min: p.nutrition.cooking_time_min,
+          budget: p.nutrition.budget,
+          habits: p.nutrition.habits,
+          liked_foods: p.nutrition.liked_foods,
+          excluded_foods: p.nutrition.excluded_foods,
+          focus: p.nutrition.nutrition_focus,
+        },
+        allergies_and_intolerances: p.healthConsent
+          ? safety.allergies.map((a) => a.allergen ?? a.label)
+          : 'inconnues : consentement santé non donné (rappelle de vérifier les étiquettes)',
+        schedule_constraints: c
+          .filter((x) => x.is_active && x.category === 'schedule')
+          .map((x) => x.label),
+      };
+    },
+    async get_coach_memory() {
+      const items = await memory();
+      return {
+        items: items.map((m) => ({
+          id: m.id,
+          category: m.category,
+          content: m.content,
+          source: m.source,
+        })),
+      };
+    },
+    async get_nutrition_library() {
+      const [types, book, templates] = await Promise.all([dayTypes(), recipes(), data.templates()]);
+      return {
+        day_types: types.map((t) => ({
+          id: t.id,
+          name: t.name,
+          category: t.category,
+          carb_level: t.carb_level,
+          is_default: t.is_default,
+          origin: t.origin,
+          targets: targetsJson(t),
+        })),
+        recipes: [...book.values()].map((r) => ({
+          id: r.id,
+          name: r.name,
+          servings: r.servings,
+          serving_g: r.nutrition.servingWeightG,
+          per_serving: totalsJson(r.nutrition.perServing),
+          ...(r.missing ? { missing_ingredients: r.missing } : {}),
+        })),
+        templates: templates.map((t) => ({
+          name: t.template.name,
+          kind: t.template.kind,
+          category: t.template.category,
+          meal_slot: t.template.meal_slot,
+          lines: t.items.length,
+        })),
+      };
+    },
+    async get_training_schedule({ from, to }) {
+      const [acts, planned] = await Promise.all([
+        data.activities(from, to),
+        data.planned(from, to),
+      ]);
+      return {
+        done: acts.map((a) => ({
+          date: a.local_date,
+          sport: a.sport,
+          title: a.title,
+          duration_min: Math.round(a.duration_s / 60),
+          distance_km: a.distance_m === null ? null : Math.round(a.distance_m / 100) / 10,
+          rpe: a.rpe,
+          energy_kcal: a.energy_kcal,
+          energy_quality: a.energy_quality,
+        })),
+        planned: planned
+          .filter((p) => p.status === 'planned')
+          .map((p) => ({
+            date: p.scheduled_on,
+            sport: p.sport,
+            title: p.title,
+            duration_min: p.planned_duration_min,
+            target_rpe: p.target_rpe,
+            start_time: p.start_time,
+          })),
+      };
+    },
+    async get_nutrition_targets({ date }) {
+      const [types, plan, entries, acts, planned] = await Promise.all([
+        dayTypes(),
+        data.plan(date, date),
+        data.entries(date, date),
+        data.activities(date, date),
+        data.planned(date, date),
+      ]);
+      const { type, fromPlan } = dayTypeFor(plan[0]?.day.day_type_id, types);
+      const totals = dayTotals(entries);
+      const suggestion = types.length
+        ? suggestDayType(sessionsOf(planned, acts), types).value
+        : null;
+      return {
+        date,
+        day_type: type
+          ? { id: type.id, name: type.name, category: type.category, from_plan: fromPlan }
+          : null,
+        targets: type ? targetsJson(type) : null,
+        logged_entries: entries.length,
+        consumed: totalsJson(totals),
+        progress: progressAgainstTargets(totals, targetsOf(type)).map((p) => ({
+          key: p.key,
+          consumed: r1(p.consumed),
+          target: p.target,
+          remaining: r1(p.remaining),
+          ratio_pct: p.ratio === null ? null : Math.round(p.ratio * 100),
+          incomplete: p.incomplete,
+        })),
+        suggested_day_type: suggestion
+          ? {
+              id: suggestion.dayTypeId,
+              category: suggestion.category,
+              carb_level: suggestion.carbLevel,
+              reasons: suggestion.reasons,
+            }
+          : null,
+        planned_meals: (plan[0]?.items ?? []).map((i) => ({
+          meal_slot: i.meal_slot,
+          grams: i.grams,
+        })),
+        algorithm: algorithmTag(DAY_TOTALS_ALGORITHM),
+      };
+    },
+    async get_food_diary({ from, to }) {
+      const entries = await data.entries(from, to);
+      return {
+        days: datesBetween(from, to).map((date) => {
+          const day = entries.filter((e) => e.local_date === date);
+          return {
+            date,
+            logged: day.length > 0,
+            totals: day.length ? totalsJson(dayTotals(day)) : null,
+            meals: totalsByMeal(day).map((m) => ({
+              meal_slot: m.slot,
+              label: m.label,
+              totals: totalsJson(m.totals),
+              items: day
+                .filter(
+                  (e) => e.meal_slot === m.slot && (e.meal_label ?? null) === (m.label ?? null),
+                )
+                .map((e) => ({
+                  name: e.name,
+                  grams: r0(e.grams),
+                  energy_kcal: r0(e.energy_kcal),
+                  protein_g: r1(e.protein_g),
+                })),
+            })),
+          };
+        }),
+        algorithm: algorithmTag(DAY_TOTALS_ALGORITHM),
+      };
+    },
+    async get_weekly_nutrition_summary({ from, to }) {
+      const [types, plan, entries, water, acts] = await Promise.all([
+        dayTypes(),
+        data.plan(from, to),
+        data.entries(from, to),
+        data.hydration(from, to),
+        data.activities(from, to),
+      ]);
+      const days: ReviewDayInput[] = datesBetween(from, to).map((date) => {
+        const type = dayTypeFor(
+          plan.find((p) => p.day.local_date === date)?.day.day_type_id,
+          types,
+        ).type;
+        const ml = water.filter((w) => w.local_date === date).reduce((s, w) => s + w.volume_ml, 0);
+        return {
+          date,
+          targets: targetsOf(type),
+          carbLevel: type?.carb_level ?? null,
+          trained: acts.some((a) => a.local_date === date),
+          waterMl: ml > 0 ? ml : null,
+        };
+      });
+      const review = nutritionReview(days, entries);
+      const v = review.value;
+      const a = v.average.average;
+      return {
+        from,
+        to,
+        days_in_period: v.average.daysInPeriod,
+        days_logged: v.average.daysLogged,
+        average_per_logged_day: {
+          energy_kcal: r0(a.energy_kcal),
+          protein_g: r1(a.protein_g),
+          carbs_g: r1(a.carbs_g),
+          fat_g: r1(a.fat_g),
+          fiber_g: r1(a.fiber_g),
+        },
+        average_targets: v.averageTargets,
+        days_near_energy_target: v.daysNearEnergyTarget,
+        days_with_energy_target: v.daysWithEnergyTarget,
+        days_protein_reached: v.daysProteinReached,
+        days_with_protein_target: v.daysWithProteinTarget,
+        meal_shares_pct: v.mealShares.map((m) => ({
+          slot: m.slot,
+          pct: Math.round(m.share * 100),
+        })),
+        carbs_by_level: v.carbsByLevel,
+        energy_training_vs_rest: v.trainingVsRest,
+        average_water_ml: v.averageWaterMl,
+        highlights: v.highlights,
+        per_day: v.days.map((d) => ({
+          date: d.date,
+          energy_kcal: r0(d.totals?.energy_kcal),
+          protein_g: r1(d.totals?.protein_g),
+          energy_pct_of_target: d.energyRatio === null ? null : Math.round(d.energyRatio * 100),
+          trained: d.trained,
+        })),
+        warnings: review.warnings.map((w) => w.message),
+        algorithm: algorithmTag(REVIEW_ALGORITHM),
+      };
+    },
+    async search_foods({ query, limit }) {
+      const rows = await data.searchFoods(query, limit ?? 8);
+      for (const f of rows) seenFoods.set(f.id, f);
+      return {
+        results: rows.map((f) => ({
+          id: f.id,
+          name: f.name,
+          brand: f.brand,
+          source: f.source_code,
+          basis: f.basis === 'ml' ? 'pour 100 ml' : 'pour 100 g',
+          per_100: per100(f),
+        })),
+      };
+    },
+    async calculate_nutrition_summary({ items }) {
+      const ctx = await proposalContext(items);
+      const r = computeProposalLines(items, ctx);
+      const unknown = r.errors.filter((e) => /inconnu|poids/.test(e));
+      if (unknown.length)
+        return { isError: true, content: unknown.join(' ') } satisfies ToolOutcome;
+      return {
+        lines: r.lines.map((l) => ({
+          name: l.name,
+          grams: l.grams,
+          energy_kcal: r0(l.energy_kcal),
+          protein_g: r1(l.protein_g),
+        })),
+        totals: r.totals,
+        safety_issues: r.errors,
+        warnings: r.warnings,
+        algorithm: 'nutrition.portion@1.0.0',
+      };
+    },
+    async create_meal_proposal(input) {
+      const ctx = await proposalContext(input.items, input.date);
+      return finishProposal('meal', input, validateMealProposal(input, ctx));
+    },
+    async create_day_template_proposal(input) {
+      const ctx = await proposalContext(input.meals.flatMap((m) => m.items));
+      return finishProposal('day_template', input, validateDayTemplateProposal(input, ctx));
+    },
+    async propose_target_change(input) {
+      const ctx = await proposalContext([]);
+      return finishProposal('target_change', input, validateTargetChange(input, ctx));
+    },
+    async propose_memory_update(input) {
+      const ids = new Set((await memory()).map((m) => m.id));
+      return finishProposal(
+        'memory',
+        { title: 'Mémoire du coach', rationale: input.content },
+        validateMemoryProposal(input, ids),
+      );
+    },
+  };
+
+  return {
+    label: (name: string) => COACH_TOOL_LABELS[name] ?? name,
+    async run(name: string, rawInput: unknown): Promise<ToolOutcome> {
+      if (!(name in coachToolInputSchemas))
+        return { isError: true, content: `Outil inconnu : ${name}.` };
+      const tool = name as CoachToolName;
+      const parsed = coachToolInputSchemas[tool].safeParse(rawInput);
+      if (!parsed.success) {
+        const msg = parsed.error.issues
+          .map((i) => `${i.path.join('.') || 'entrée'} : ${i.message}`)
+          .join(' ; ');
+        return { isError: true, content: `Entrée invalide. ${msg}` };
+      }
+      try {
+        const handler = handlers[tool] as (i: unknown) => Promise<unknown>;
+        const out = await handler(parsed.data);
+        if (isOutcome(out)) return out;
+        return { isError: false, content: JSON.stringify(out) };
+      } catch (e) {
+        console.error('coach tool error', tool, e);
+        return {
+          isError: true,
+          content:
+            'Lecture impossible pour le moment. Dis-le à l’utilisateur sans inventer de données.',
+        };
+      }
+    },
+  };
+}
+
+export type Toolbox = ReturnType<typeof createToolbox>;
+
+export function isOutcome(v: unknown): v is ToolOutcome {
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    'isError' in v &&
+    'content' in v &&
+    typeof (v as ToolOutcome).content === 'string'
+  );
+}

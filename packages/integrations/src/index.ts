@@ -14,6 +14,7 @@ export * from './open-food-facts';
 export * from './algorithms';
 export * from './fit/decoder';
 export * from './fit/activity';
+export * from './fit/workout';
 export * from './tcx';
 export * from './files';
 export * from './health-connect';

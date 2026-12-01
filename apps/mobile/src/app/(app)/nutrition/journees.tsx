@@ -23,7 +23,16 @@ import {
   type EnergyDirection,
   type TargetsProposal,
 } from '@tandem/nutrition-engine';
-import { Button, Card, CardHeader, ChoiceChip, EmptyState, ProvenanceBadge, Text, Toggle } from '@tandem/ui';
+import {
+  Button,
+  Card,
+  CardHeader,
+  ChoiceChip,
+  EmptyState,
+  ProvenanceBadge,
+  Text,
+  Toggle,
+} from '@tandem/ui';
 import { dayTypeInputSchema, type DayTypeInput } from '@tandem/validation';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -78,11 +87,19 @@ export default function DayTypesScreen() {
               <Button
                 label="Créer un type de journée"
                 variant="nutrition"
-                onPress={() => setEditing({ id: null, init: { is_default: !types.some((t) => t.is_default) } })}
+                onPress={() =>
+                  setEditing({ id: null, init: { is_default: !types.some((t) => t.is_default) } })
+                }
               />
             )}
             {types.length ? (
-              types.map((t) => <DayTypeCard key={t.id} t={t} onEdit={() => setEditing({ id: t.id, init: fromRow(t) })} />)
+              types.map((t) => (
+                <DayTypeCard
+                  key={t.id}
+                  t={t}
+                  onEdit={() => setEditing({ id: t.id, init: fromRow(t) })}
+                />
+              ))
             ) : editing ? null : (
               <EmptyState
                 title="Aucun type de journée"
@@ -109,7 +126,8 @@ function fromRow(t: DayTypeRow): Partial<DayTypeInput> {
     fat_g: t.fat_g,
     fiber_g: t.fiber_g,
     water_ml: t.water_ml,
-    origin: t.origin,
+    // Une modification à la main fait de l'objectif un objectif « fixé par toi ».
+    origin: t.origin === 'coach' ? 'manual' : t.origin,
     algorithm_version: t.algorithm_version,
     rationale: t.rationale,
     is_default: t.is_default,
@@ -120,21 +138,36 @@ function DayTypeCard({ t, onEdit }: { t: DayTypeRow; onEdit: () => void }) {
   const remove = useNutritionMutation((s, id: string) => s.deleteDayType(id));
   return (
     <Card className="gap-s8">
-      <CardHeader title={t.name} right={<LevelChip level={t.carb_level ? carbLevelShort[t.carb_level] : null} />} />
+      <CardHeader
+        title={t.name}
+        right={<LevelChip level={t.carb_level ? carbLevelShort[t.carb_level] : null} />}
+      />
       <Text variant="caption">
         {dayCategoryLabels[t.category]}
         {t.is_default ? ' · par défaut' : ''}
       </Text>
       <Text variant="body">
-        {t.energy_kcal ?? '—'} kcal · P {t.protein_g ?? '—'} g · G {t.carbs_g ?? '—'} g · L {t.fat_g ?? '—'} g
-        {t.fiber_g ? ` · fibres ${t.fiber_g} g` : ''}
+        {t.energy_kcal ?? '—'} kcal · P {t.protein_g ?? '—'} g · G {t.carbs_g ?? '—'} g · L{' '}
+        {t.fat_g ?? '—'} g{t.fiber_g ? ` · fibres ${t.fiber_g} g` : ''}
       </Text>
       <ProvenanceBadge
-        kind={t.origin === 'engine' ? 'computed' : 'declared'}
-        source={t.origin === 'engine' ? `proposé par ${t.algorithm_version ?? 'le moteur'}, validé` : 'fixé par toi'}
+        kind={t.origin === 'manual' ? 'declared' : 'computed'}
+        source={
+          t.origin === 'engine'
+            ? `proposé par ${t.algorithm_version ?? 'le moteur'}, validé`
+            : t.origin === 'coach'
+              ? 'proposé par le coach, vérifié par le moteur, validé'
+              : 'fixé par toi'
+        }
       />
       <View className="flex-row flex-wrap gap-s8">
-        <Button label="Modifier" variant="outline" size={36} accessibilityLabel={`Modifier ${t.name}`} onPress={onEdit} />
+        <Button
+          label="Modifier"
+          variant="outline"
+          size={36}
+          accessibilityLabel={`Modifier ${t.name}`}
+          onPress={onEdit}
+        />
         <Button
           label="Supprimer"
           variant="outline"
@@ -212,37 +245,83 @@ function DayTypeForm({
   return (
     <Card className="gap-s12">
       <CardHeader title={id ? 'Modifier le type' : 'Nouveau type de journée'} />
-      <TextField label="Nom" value={name} onChangeText={setName} maxLength={40} placeholder="Sortie longue" />
+      <TextField
+        label="Nom"
+        value={name}
+        onChangeText={setName}
+        maxLength={40}
+        placeholder="Sortie longue"
+      />
       <Text variant="caption">Catégorie</Text>
-      <ChipGroup options={DAY_CATEGORIES} labels={dayCategoryLabels} selected={[category]} onToggle={setCategory} />
+      <ChipGroup
+        options={DAY_CATEGORIES}
+        labels={dayCategoryLabels}
+        selected={[category]}
+        onToggle={setCategory}
+      />
       <Text variant="caption">Niveau de glucides (facultatif, carb cycling)</Text>
       <View className="flex-row flex-wrap gap-s8">
         {CARB_LEVELS.map((l) => (
-          <ChoiceChip key={l} label={carbLevelLabels[l]} selected={level === l} onPress={() => setLevel(level === l ? null : l)} />
+          <ChoiceChip
+            key={l}
+            label={carbLevelLabels[l]}
+            selected={level === l}
+            onPress={() => setLevel(level === l ? null : l)}
+          />
         ))}
       </View>
       <View className="gap-s12 md:flex-row">
         <View className="flex-1">
-          <TextField label="Énergie (kcal)" value={energy} onChangeText={edit(setEnergy)} keyboardType="number-pad" />
+          <TextField
+            label="Énergie (kcal)"
+            value={energy}
+            onChangeText={edit(setEnergy)}
+            keyboardType="number-pad"
+          />
         </View>
         <View className="flex-1">
-          <TextField label="Protéines (g)" value={protein} onChangeText={edit(setProtein)} keyboardType="decimal-pad" />
+          <TextField
+            label="Protéines (g)"
+            value={protein}
+            onChangeText={edit(setProtein)}
+            keyboardType="decimal-pad"
+          />
         </View>
       </View>
       <View className="gap-s12 md:flex-row">
         <View className="flex-1">
-          <TextField label="Glucides (g)" value={carbs} onChangeText={edit(setCarbs)} keyboardType="decimal-pad" />
+          <TextField
+            label="Glucides (g)"
+            value={carbs}
+            onChangeText={edit(setCarbs)}
+            keyboardType="decimal-pad"
+          />
         </View>
         <View className="flex-1">
-          <TextField label="Lipides (g)" value={fat} onChangeText={edit(setFat)} keyboardType="decimal-pad" />
+          <TextField
+            label="Lipides (g)"
+            value={fat}
+            onChangeText={edit(setFat)}
+            keyboardType="decimal-pad"
+          />
         </View>
       </View>
       <View className="gap-s12 md:flex-row">
         <View className="flex-1">
-          <TextField label="Fibres (g, facultatif)" value={fiber} onChangeText={setFiber} keyboardType="decimal-pad" />
+          <TextField
+            label="Fibres (g, facultatif)"
+            value={fiber}
+            onChangeText={setFiber}
+            keyboardType="decimal-pad"
+          />
         </View>
         <View className="flex-1">
-          <TextField label="Eau (ml, facultatif)" value={water} onChangeText={setWater} keyboardType="number-pad" />
+          <TextField
+            label="Eau (ml, facultatif)"
+            value={water}
+            onChangeText={setWater}
+            keyboardType="number-pad"
+          />
         </View>
       </View>
       {consistency ? (
@@ -251,7 +330,11 @@ function DayTypeForm({
         </Text>
       ) : null}
       <Toggle
-        label={hasDefault && !init.is_default ? 'Type par défaut (remplace le type par défaut actuel)' : 'Type par défaut'}
+        label={
+          hasDefault && !init.is_default
+            ? 'Type par défaut (remplace le type par défaut actuel)'
+            : 'Type par défaut'
+        }
         value={isDefault}
         onValueChange={setDefault}
       />
@@ -295,7 +378,8 @@ function Calculator({ onUse }: { onUse: (init: Partial<DayTypeInput>) => void })
       <Card className="gap-s8">
         <CardHeader title="Estimer mes besoins" right={<ProvenanceBadge kind="estimated" />} />
         <Text variant="secondary">
-          Le moteur estime ta dépense et propose des objectifs, avec ses raisons. Tu valides ou tu ajustes.
+          Le moteur estime ta dépense et propose des objectifs, avec ses raisons. Tu valides ou tu
+          ajustes.
         </Text>
         <Button label="Ouvrir le calculateur" variant="secondary" onPress={() => setOpen(true)} />
       </Card>
@@ -307,13 +391,29 @@ function Calculator({ onUse }: { onUse: (init: Partial<DayTypeInput>) => void })
   let proposal: { value: TargetsProposal; warnings: string[]; bmr: number } | null = null;
   let problem: string | null = null;
   if (!kg || !Number.isFinite(kg)) problem = 'Indique ton poids.';
-  else if (!heightCm || age === null) problem = 'Renseigne ta taille et ta date de naissance dans ton profil.';
+  else if (!heightCm || age === null)
+    problem = 'Renseigne ta taille et ta date de naissance dans ton profil.';
   else {
     try {
-      const bmr = estimateBmr('mifflin_st_jeor', { weightKg: kg, heightCm, age, sex: p?.profile.biological_sex ?? null });
+      const bmr = estimateBmr('mifflin_st_jeor', {
+        weightKg: kg,
+        heightCm,
+        age,
+        sex: p?.profile.biological_sex ?? null,
+      });
       const sport = categorySport[category];
-      const exp = dailyExpenditure(bmr.kcal, level, sport && minutes ? [{ sport, durationMin: minutes }] : [], kg);
-      const r = proposeTargets({ expenditureKcal: exp.totalKcal, bmrKcal: bmr.kcal, bodyMassKg: kg, direction });
+      const exp = dailyExpenditure(
+        bmr.kcal,
+        level,
+        sport && minutes ? [{ sport, durationMin: minutes }] : [],
+        kg,
+      );
+      const r = proposeTargets({
+        expenditureKcal: exp.totalKcal,
+        bmrKcal: bmr.kcal,
+        bodyMassKg: kg,
+        direction,
+      });
       proposal = {
         value: r.value,
         bmr: bmr.kcal,
@@ -345,15 +445,35 @@ function Calculator({ onUse }: { onUse: (init: Partial<DayTypeInput>) => void })
         placeholder={weight.data ? toInput(Number(weight.data.weight_kg), 1) : '70'}
       />
       <Text variant="caption">Activité hors sport</Text>
-      <ChipGroup options={ACTIVITY_LEVELS} labels={activityLevelLabels} selected={[level]} onToggle={setLevel} />
+      <ChipGroup
+        options={ACTIVITY_LEVELS}
+        labels={activityLevelLabels}
+        selected={[level]}
+        onToggle={setLevel}
+      />
       <Text variant="caption">Direction</Text>
-      <ChipGroup options={ENERGY_DIRECTIONS} labels={directionLabels} selected={[direction]} onToggle={setDirection} />
+      <ChipGroup
+        options={ENERGY_DIRECTIONS}
+        labels={directionLabels}
+        selected={[direction]}
+        onToggle={setDirection}
+      />
       <Text variant="caption">Journée de</Text>
-      <ChipGroup options={DAY_CATEGORIES} labels={dayCategoryLabels} selected={[category]} onToggle={setCategory} />
+      <ChipGroup
+        options={DAY_CATEGORIES}
+        labels={dayCategoryLabels}
+        selected={[category]}
+        onToggle={setCategory}
+      />
       {categorySport[category] ? (
         <View className="flex-row flex-wrap gap-s8">
           {SESSION_PRESETS.map((m) => (
-            <ChoiceChip key={m} label={m ? `${m} min` : 'sans séance'} selected={minutes === m} onPress={() => setMinutes(m)} />
+            <ChoiceChip
+              key={m}
+              label={m ? `${m} min` : 'sans séance'}
+              selected={minutes === m}
+              onPress={() => setMinutes(m)}
+            />
           ))}
         </View>
       ) : null}
@@ -361,8 +481,8 @@ function Calculator({ onUse }: { onUse: (init: Partial<DayTypeInput>) => void })
       {proposal ? (
         <View className="gap-s8 rounded-control bg-surface-2 p-s12">
           <Text variant="heading">
-            {proposal.value.energy_kcal} kcal · P {proposal.value.protein_g} g · G {proposal.value.carbs_g} g · L{' '}
-            {proposal.value.fat_g} g
+            {proposal.value.energy_kcal} kcal · P {proposal.value.protein_g} g · G{' '}
+            {proposal.value.carbs_g} g · L {proposal.value.fat_g} g
           </Text>
           {proposal.value.rationale.map((r) => (
             <Text key={r} variant="caption">
@@ -374,7 +494,10 @@ function Calculator({ onUse }: { onUse: (init: Partial<DayTypeInput>) => void })
               {w}
             </Text>
           ))}
-          <ProvenanceBadge kind="estimated" source={`${TARGETS_ALGORITHM.id} v${TARGETS_ALGORITHM.version}`} />
+          <ProvenanceBadge
+            kind="estimated"
+            source={`${TARGETS_ALGORITHM.id} v${TARGETS_ALGORITHM.version}`}
+          />
           <Button
             label="Créer un type avec ces objectifs"
             variant="nutrition"
@@ -400,8 +523,8 @@ function Calculator({ onUse }: { onUse: (init: Partial<DayTypeInput>) => void })
         <View className="gap-s8">
           <Text variant="heading">Carb cycling</Text>
           <Text variant="caption">
-            Protéines et lipides constants, glucides selon le niveau. Tu choisis le niveau de chaque jour ; un jour
-            sans séance n’est jamais abaissé d’office.
+            Protéines et lipides constants, glucides selon le niveau. Tu choisis le niveau de chaque
+            jour ; un jour sans séance n’est jamais abaissé d’office.
           </Text>
           {cycling.value.map((d) => (
             <Text key={d.level} variant="body">

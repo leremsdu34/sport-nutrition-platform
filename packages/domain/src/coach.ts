@@ -1,0 +1,227 @@
+/**
+ * Coachs IA (cahier § 9, § 10 et § 16 ; dossier Phase 0 § 12 et § 13 ; migration du coach).
+ * Types partagés par l'app (affichage) et le serveur (Edge Function, ai-engine).
+ * Les listes contrôlées par CHECK en base sont vérifiées par test (coach.test.ts).
+ */
+import type { MealSlot } from './nutrition';
+import type { SportType } from './profile';
+import type { ReadinessLevel } from './recovery';
+import type {
+  RunningSessionType,
+  StrengthFormat,
+  StructureItem,
+  TennisSessionType,
+} from './training';
+
+export const COACH_KINDS = ['nutrition', 'sport'] as const;
+export type CoachKind = (typeof COACH_KINDS)[number];
+
+export const PROPOSAL_KINDS = [
+  'meal',
+  'day_template',
+  'target_change',
+  'memory',
+  'training_change',
+] as const;
+export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
+
+export const PROPOSAL_STATUSES = ['pending', 'accepted', 'rejected', 'expired'] as const;
+export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
+
+/**
+ * Politique de validation (Phase 0 § 12.1) : `confirm` pour une journée ou un repas,
+ * `confirm_explicit` pour un objectif. Rien de significatif n'est appliqué automatiquement.
+ */
+export const VALIDATION_LEVELS = ['confirm', 'confirm_explicit'] as const;
+export type ValidationLevel = (typeof VALIDATION_LEVELS)[number];
+
+export const MEMORY_CATEGORIES = [
+  'goals',
+  'preferences',
+  'constraints',
+  'habits',
+  'decisions',
+  'communication',
+] as const;
+export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
+
+/** Une ligne d'aliment ou de recette, quantité résolue en grammes. */
+export interface ProposalLine {
+  food_item_id: string | null;
+  recipe_id: string | null;
+  grams: number;
+}
+
+/** Totaux affichés sur une carte de proposition : calculés par le moteur nutritionnel. */
+export interface ProposalTotals {
+  energy_kcal: number | null;
+  protein_g: number | null;
+  carbs_g: number | null;
+  fat_g: number | null;
+  fiber_g: number | null;
+  /** Nutriments dont une ligne est inconnue : la valeur est un minimum. */
+  incomplete: string[];
+}
+
+export interface ComputedLine extends ProposalLine {
+  name: string;
+  source: string;
+  energy_kcal: number | null;
+  protein_g: number | null;
+}
+
+export interface MealProposalPayload {
+  date: string;
+  meal_slot: MealSlot;
+  meal_label: string | null;
+  items: ProposalLine[];
+}
+
+export interface DayTemplateProposalPayload {
+  name: string;
+  category: 'rest' | 'running' | 'strength' | 'tennis' | 'recovery' | 'custom';
+  notes: string | null;
+  meals: { meal_slot: MealSlot; meal_label: string | null; items: ProposalLine[] }[];
+}
+
+export type TargetField = 'energy_kcal' | 'protein_g' | 'carbs_g' | 'fat_g' | 'fiber_g';
+
+export interface TargetChangeProposalPayload {
+  day_type_id: string;
+  targets: Partial<Record<TargetField, number>>;
+  /** Date de dernière modification du type de journée lue par le serveur (pas d'écrasement). */
+  base_updated_at: string;
+  algorithm_version: string;
+}
+
+export interface MemoryProposalPayload {
+  category: MemoryCategory;
+  content: string;
+  replaces_id: string | null;
+}
+
+/** Séance prévue proposée par le coach sportif (colonnes de planned_sessions). */
+export interface SessionDraft {
+  sport: SportType;
+  title: string | null;
+  scheduled_on: string;
+  start_time: string | null;
+  planned_duration_min: number | null;
+  planned_distance_m: number | null;
+  target_rpe: number | null;
+  running_type: RunningSessionType | null;
+  strength_format: StrengthFormat | null;
+  tennis_type: TennisSessionType | null;
+  structure: StructureItem[];
+  notes: string | null;
+}
+
+/**
+ * Modification du programme (coach sportif) : créations, modifications (dont déplacement) et
+ * annulations de séances prévues, appliquées ensemble ou pas du tout. Les séances modifiées
+ * portent leur date de mise à jour lue par le serveur : une séance changée depuis n'est pas
+ * réécrite.
+ */
+export interface TrainingChangePayload {
+  creates: SessionDraft[];
+  updates: { id: string; base_updated_at: string; changes: Partial<SessionDraft> }[];
+  cancels: { id: string; base_updated_at: string }[];
+  /** Les créations forment un bloc (series_id commun), par exemple un cycle de plusieurs semaines. */
+  block: boolean;
+}
+
+export type TrainingOperationKind = 'create' | 'update' | 'cancel';
+
+/** Ligne affichée sur la carte d'une modification du programme. */
+export interface TrainingOperationView {
+  op: TrainingOperationKind;
+  sport: SportType;
+  title: string;
+  date: string;
+  /** Date avant déplacement. */
+  previous_date: string | null;
+  duration_min: number | null;
+  target_rpe: number | null;
+  /** Charge prévue (durée × effort, méthode sRPE) ; null si durée ou effort manquant. */
+  load: number | null;
+  /** Résumé de la séance structurée (étapes, exercices). */
+  summary: string | null;
+}
+
+export interface TrainingComputed {
+  operations: TrainingOperationView[];
+  /** Charge prévue par semaine concernée, avant et après la modification (sRPE). */
+  weeks: { week_start: string; before: number; after: number; unknown_sessions: number }[];
+  /** Charge réalisée moyenne des 4 dernières semaines (sRPE), null sans historique. */
+  recent_weekly_load: number | null;
+  readiness: ReadinessLevel | null;
+}
+
+/** Ce que la carte affiche, calculé par le moteur au moment de la proposition. */
+export interface ProposalComputed {
+  lines?: ComputedLine[];
+  meals?: {
+    meal_slot: MealSlot;
+    meal_label: string | null;
+    totals: ProposalTotals;
+    lines: ComputedLine[];
+  }[];
+  totals?: ProposalTotals;
+  /** Objectifs du jour (type de journée) et reste après ce repas, quand ils sont connus. */
+  dayTargets?: Partial<Record<TargetField, number | null>> | null;
+  /** Avant / après pour un changement d'objectif. */
+  before?: Partial<Record<TargetField, number | null>>;
+  after?: Partial<Record<TargetField, number | null>>;
+  dayTypeName?: string;
+  /** Modification du programme sportif. */
+  training?: TrainingComputed;
+  /** Contrôles appliqués (texte court, affiché sous « Pourquoi ? »). */
+  checks: string[];
+  warnings: string[];
+}
+
+/** Événements envoyés par les Edge Functions des coachs (Server-Sent Events). */
+export type CoachStreamEvent =
+  | { type: 'conversation'; conversationId: string }
+  | { type: 'status'; tool: string; label: string }
+  | { type: 'text'; delta: string }
+  /** Le texte déjà reçu est remplacé (contrôle des chiffres : réponse reformulée). */
+  | { type: 'reset' }
+  | { type: 'proposal'; proposalId: string; kind: ProposalKind }
+  | { type: 'done'; messageId: string; toolsUsed: string[] }
+  | { type: 'error'; code: CoachErrorCode; message: string };
+
+export const COACH_ERROR_CODES = [
+  'UNAUTHENTICATED',
+  'CONSENT_REQUIRED',
+  'COACH_UNAVAILABLE',
+  'DAILY_LIMIT',
+  'MONTHLY_LIMIT',
+  'VALIDATION_ERROR',
+  'REFUSED',
+  'UPSTREAM_ERROR',
+  'INTERNAL_ERROR',
+] as const;
+export type CoachErrorCode = (typeof COACH_ERROR_CODES)[number];
+
+/** Libellé lisible de l'outil consulté, affiché pendant la réponse et sous « Pourquoi ? ». */
+export const COACH_TOOL_LABELS: Record<string, string> = {
+  get_user_profile: 'ton profil et tes préférences',
+  get_training_schedule: 'ton calendrier sportif',
+  get_nutrition_targets: 'tes objectifs du jour',
+  get_food_diary: 'ton journal alimentaire',
+  get_weekly_nutrition_summary: 'ton bilan nutritionnel',
+  search_foods: 'la base alimentaire',
+  get_nutrition_library: 'tes recettes et journées types',
+  calculate_nutrition_summary: 'le moteur nutritionnel',
+  get_coach_memory: 'la mémoire du coach',
+  create_meal_proposal: 'une proposition de repas',
+  create_day_template_proposal: 'une proposition de journée type',
+  propose_target_change: 'une proposition d’objectif',
+  propose_memory_update: 'une proposition de mémoire',
+  get_training_status: 'ta charge et ta récupération',
+  get_training_history: 'ton historique d’entraînement',
+  get_exercise_library: 'la bibliothèque d’exercices',
+  get_training_calendar: 'ton calendrier sportif',
+  propose_training_change: 'une proposition de programme',
+};

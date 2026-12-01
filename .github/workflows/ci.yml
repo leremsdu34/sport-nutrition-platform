@@ -34,6 +34,7 @@ jobs:
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm check-deps
+      - run: pnpm check:edge
       - run: pnpm turbo run lint typecheck test
       - run: pnpm turbo run build --filter=@tandem/web
         env:

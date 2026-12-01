@@ -17,7 +17,10 @@
   },
   "dependencies": {
     "@tandem/domain": "workspace:*",
+    "@tandem/nutrition-engine": "workspace:*",
+    "@tandem/recovery-engine": "workspace:*",
     "@tandem/shared": "workspace:*",
+    "@tandem/training-engine": "workspace:*",
     "@tandem/validation": "workspace:*"
   }
 }

@@ -20,6 +20,7 @@ import {
   sessionTypeLabel,
 } from '@/features/sport/components';
 import { distanceText, loadText } from '@/features/sport/format';
+import { exportPlannedToGarmin } from '@/features/sport/garmin';
 import {
   useExercises,
   usePlannedOne,
@@ -83,6 +84,17 @@ function Detail({
   const ctx = useSportContext();
   const router = useRouter();
   const [confirm, setConfirm] = useState<'delete' | 'series' | null>(null);
+  const [fit, setFit] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
+  const exportFit = async () => {
+    setFit('busy');
+    try {
+      await exportPlannedToGarmin(p, exercises);
+      setFit('done');
+    } catch (e) {
+      console.warn('fit', e instanceof Error ? e.message : e);
+      setFit('error');
+    }
+  };
   const byId = new Map(exercises.map((e) => [e.id, e]));
   const items = (Array.isArray(p.structure) ? p.structure : []) as unknown as StructureItem[];
   const type = sessionTypeLabel(p);
@@ -156,6 +168,32 @@ function Detail({
       {p.notes ? (
         <SectionCard title="Notes">
           <Text variant="body">{p.notes}</Text>
+        </SectionCard>
+      ) : null}
+
+      {open ? (
+        <SectionCard title="Montre Garmin">
+          <Text variant="body">
+            Récupère la séance en fichier FIT, puis branche ta montre en USB et copie le fichier
+            dans le dossier GARMIN/NewFiles : elle apparaît dans tes entraînements.
+          </Text>
+          <Button
+            label="Envoyer vers ma montre (fichier FIT)"
+            variant="secondary"
+            loading={fit === 'busy'}
+            onPress={() => void exportFit()}
+          />
+          {fit === 'done' ? (
+            <Text variant="caption" accessibilityLiveRegion="polite">
+              Fichier prêt. Les allures et les répétitions de la séance sont reprises sur la montre.
+            </Text>
+          ) : null}
+          <ErrorText message={fit === 'error' ? 'Le fichier n’a pas pu être créé.' : null} />
+          <Button
+            label="Demander au coach sportif"
+            variant="outline"
+            onPress={() => router.push({ pathname: '/coach', params: { coach: 'sport' } })}
+          />
         </SectionCard>
       ) : null}
 

@@ -39,7 +39,8 @@ type Route =
   | '/profil/alimentation'
   | '/profil/sante'
   | '/profil/sources'
-  | '/profil/parametres';
+  | '/profil/parametres'
+  | '/profil/memoire';
 
 function ProfileHomeContent({
   bundle: b,
@@ -152,6 +153,11 @@ function ProfileHomeContent({
           }
           status="Facultatif"
           onPress={() => onOpen('/profil/sante')}
+        />
+        <ListRow
+          title="Mémoire du coach"
+          summary="Ce que le coach retient sur toi, modifiable à tout moment"
+          onPress={() => onOpen('/profil/memoire')}
         />
         <ListRow
           title="Sources de données"

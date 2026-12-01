@@ -1,8 +1,28 @@
 /**
- * @tandem/ai-engine — squelette Phase 2. SERVEUR UNIQUEMENT : jamais importé par les apps.
- * Règle de dépendance : n'importe que @tandem/domain, @tandem/shared et @tandem/validation
- * (vérifié par scripts/check-deps.mjs). Le code métier arrive dans les phases suivantes.
+ * @tandem/ai-engine — coachs IA. SERVEUR UNIQUEMENT : jamais importé par les apps
+ * (vérifié par scripts/check-deps.mjs). Prompts versionnés, définitions d'outils, boucle
+ * du modèle (Gemini ou Claude, interchangeables), contrôle des chiffres ; les calculs restent dans les moteurs, les contrôles des
+ * propositions dans @tandem/coach-coordination.
  */
 import type { AlgorithmRef } from '@tandem/domain';
+import { NUMBER_CHECK } from './nutrition-coach/number-guard';
+import { NUTRITION_PROMPT } from './nutrition-coach/prompt';
+import { SPORT_PROMPT } from './sport-coach/prompt';
 
-export const ALGORITHMS: readonly AlgorithmRef[] = [];
+export * from './nutrition-coach/prompt';
+export * from './nutrition-coach/tools';
+export * from './nutrition-coach/number-guard';
+export * from './nutrition-coach/data';
+export * from './nutrition-coach/toolbox';
+export * from './nutrition-coach/loop';
+export * from './nutrition-coach/anthropic';
+export * from './nutrition-coach/gemini';
+export * from './nutrition-coach/provider';
+export * from './nutrition-coach/handler';
+export * from './sport-coach/prompt';
+export * from './sport-coach/tools';
+export * from './sport-coach/data';
+export * from './sport-coach/toolbox';
+export * from './sport-coach/handler';
+
+export const ALGORITHMS: readonly AlgorithmRef[] = [NUTRITION_PROMPT, SPORT_PROMPT, NUMBER_CHECK];

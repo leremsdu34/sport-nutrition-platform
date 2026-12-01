@@ -1,0 +1,194 @@
+import { DAY_CATEGORIES, MEAL_SLOTS, MEMORY_CATEGORIES } from '@tandem/domain';
+import type { CoachToolName, SportToolName } from '@tandem/validation';
+
+/**
+ * Définitions des outils du coach alimentaire, envoyées à l'API avec `strict: true` (le modèle
+ * ne peut pas produire une entrée hors schéma). Les bornes numériques et les règles croisées ne
+ * sont pas exprimables en mode strict : elles sont décrites ici et revérifiées par les schémas
+ * Zod de @tandem/validation (coachToolInputSchemas), un test garantit que les clés concordent.
+ */
+export interface ToolDefinition {
+  name: CoachToolName | SportToolName;
+  description: string;
+  input_schema: {
+    type: 'object';
+    properties: Record<string, unknown>;
+    required: string[];
+    additionalProperties: false;
+  };
+  strict: true;
+}
+
+export const date = (description: string) => ({ type: 'string', format: 'date', description });
+export const nullable = (type: 'number' | 'integer' | 'string', description: string) => ({
+  type: [type, 'null'],
+  description,
+});
+export const obj = (properties: Record<string, unknown>) => ({
+  type: 'object' as const,
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false as const,
+});
+
+const line = obj({
+  food_item_id: {
+    type: ['string', 'null'],
+    format: 'uuid',
+    description: 'Identifiant d’aliment renvoyé par search_foods (null si recette).',
+  },
+  recipe_id: {
+    type: ['string', 'null'],
+    format: 'uuid',
+    description: 'Identifiant de recette renvoyé par get_nutrition_library (null si aliment).',
+  },
+  grams: { type: 'number', description: 'Quantité en grammes, de 1 à 1500.' },
+});
+const lines = (max: number) => ({
+  type: 'array',
+  items: line,
+  description: `De 1 à ${max} lignes ; chaque ligne a soit food_item_id soit recipe_id.`,
+});
+export const title = {
+  type: 'string',
+  description: 'Titre court de la carte (120 caractères au plus).',
+};
+export const rationale = {
+  type: 'string',
+  description: 'Pourquoi cette proposition, en 2 à 4 phrases, en citant les données consultées.',
+};
+const mealSlot = { type: 'string', enum: [...MEAL_SLOTS] };
+const mealLabel = nullable('string', 'Nom du repas si meal_slot vaut custom, sinon null.');
+export const range = (maxDays: number) =>
+  obj({
+    from: date('Premier jour (AAAA-MM-JJ).'),
+    to: date(`Dernier jour inclus (AAAA-MM-JJ), ${maxDays} jours au plus.`),
+  });
+
+export const tool = (
+  name: CoachToolName | SportToolName,
+  description: string,
+  input_schema: ToolDefinition['input_schema'],
+): ToolDefinition => ({
+  name,
+  description,
+  input_schema,
+  strict: true,
+});
+
+export const NUTRITION_COACH_TOOLS: readonly ToolDefinition[] = [
+  tool(
+    'get_user_profile',
+    'Profil de l’utilisateur : objectifs, sports pratiqués, préférences alimentaires (régime, repas par jour, temps de cuisine, aliments aimés et exclus), allergies et intolérances déclarées (si le consentement santé est donné). À lire avant toute proposition.',
+    obj({}),
+  ),
+  tool(
+    'get_coach_memory',
+    'Éléments que l’utilisateur a accepté de garder en mémoire (préférences, habitudes, décisions), avec leur identifiant.',
+    obj({}),
+  ),
+  tool(
+    'get_nutrition_library',
+    'Recettes (valeurs par part et pour 100 g calculées par le moteur), journées et repas types, types de journée avec leurs objectifs.',
+    obj({}),
+  ),
+  tool(
+    'get_training_schedule',
+    'Séances réalisées et prévues sur une période (31 jours au plus) : sport, durée, intensité (RPE), statut.',
+    range(31),
+  ),
+  tool(
+    'get_nutrition_targets',
+    'Objectifs d’une date (type de journée prévu ou par défaut), consommé et reste à ce stade d’après le journal, et type de journée suggéré par le moteur selon les séances du jour.',
+    obj({ date: date('Date (AAAA-MM-JJ).') }),
+  ),
+  tool(
+    'get_food_diary',
+    'Journal alimentaire sur une période (14 jours au plus) : aliments saisis par repas avec leurs valeurs, totaux par repas et par jour calculés par le moteur.',
+    range(14),
+  ),
+  tool(
+    'get_weekly_nutrition_summary',
+    'Bilan calculé par le moteur sur une période (31 jours au plus) : moyennes, jours proches de l’objectif, protéines atteintes, répartition par repas, glucides selon le type de journée, hydratation, faits marquants.',
+    range(31),
+  ),
+  tool(
+    'search_foods',
+    'Recherche dans la base alimentaire (CIQUAL, Open Food Facts, aliments de l’utilisateur). Renvoie l’identifiant et les valeurs pour 100 g. Termes simples en français (« riz basmati », « skyr »).',
+    obj({
+      query: { type: 'string', description: 'Texte recherché, 2 à 80 caractères.' },
+      limit: nullable('integer', 'Nombre de résultats, de 1 à 15 (8 par défaut).'),
+    }),
+  ),
+  tool(
+    'calculate_nutrition_summary',
+    'Calcule avec le moteur nutritionnel les valeurs de lignes (aliments ou recettes, en grammes) et leur total. À utiliser pour tout chiffre que tu veux citer sur un repas ou une journée.',
+    obj({ items: lines(40) }),
+  ),
+  tool(
+    'create_meal_proposal',
+    'Crée une carte « repas proposé » pour une date (de la veille à J+14). Le serveur recalcule les valeurs et vérifie allergies, exclusions et régime. Une fois validé par l’utilisateur, le repas est ajouté au plan de la date (pas au journal).',
+    obj({
+      title,
+      rationale,
+      date: date('Date du repas (AAAA-MM-JJ).'),
+      meal_slot: mealSlot,
+      meal_label: mealLabel,
+      items: lines(15),
+    }),
+  ),
+  tool(
+    'create_day_template_proposal',
+    'Crée une carte « journée type » (2 à 8 repas) que l’utilisateur pourra réutiliser. Le serveur recalcule les valeurs et refuse une journée sous 1200 kcal.',
+    obj({
+      title,
+      rationale,
+      name: { type: 'string', description: 'Nom de la journée type (60 caractères au plus).' },
+      category: { type: 'string', enum: [...DAY_CATEGORIES] },
+      notes: nullable('string', 'Conseils pratiques (préparation, horaires) ou null.'),
+      meals: {
+        type: 'array',
+        description: 'De 2 à 8 repas.',
+        items: obj({ meal_slot: mealSlot, meal_label: mealLabel, items: lines(15) }),
+      },
+    }),
+  ),
+  tool(
+    'propose_target_change',
+    'Propose de modifier les objectifs d’un type de journée (null = inchangé). L’utilisateur doit confirmer explicitement. Le serveur refuse une énergie sous 1200 kcal, une baisse de plus de 10 %, une baisse sur une journée de repos ou de récupération, et des macros incohérentes avec l’énergie (4 kcal/g protéines et glucides, 9 kcal/g lipides, à 2 % près).',
+    obj({
+      title,
+      rationale,
+      day_type_id: {
+        type: 'string',
+        format: 'uuid',
+        description: 'Type de journée (get_nutrition_library).',
+      },
+      energy_kcal: nullable('integer', 'Nouvel objectif d’énergie (kcal) ou null.'),
+      protein_g: nullable('number', 'Nouvel objectif de protéines (g) ou null.'),
+      carbs_g: nullable('number', 'Nouvel objectif de glucides (g) ou null.'),
+      fat_g: nullable('number', 'Nouvel objectif de lipides (g) ou null.'),
+      fiber_g: nullable('number', 'Nouvel objectif de fibres (g) ou null.'),
+    }),
+  ),
+  tool(
+    'propose_memory_update',
+    'Propose d’ajouter (ou de remplacer) un élément de la mémoire du coach : préférence, habitude, contrainte pratique ou décision durable exprimée par l’utilisateur. Jamais d’information médicale.',
+    obj({
+      category: { type: 'string', enum: [...MEMORY_CATEGORIES] },
+      content: { type: 'string', description: 'Une phrase, 300 caractères au plus.' },
+      replaces_id: {
+        type: ['string', 'null'],
+        format: 'uuid',
+        description: 'Élément remplacé (get_coach_memory) ou null.',
+      },
+    }),
+  ),
+];
+
+export const PROPOSAL_TOOLS: readonly CoachToolName[] = [
+  'create_meal_proposal',
+  'create_day_template_proposal',
+  'propose_target_change',
+  'propose_memory_update',
+];

@@ -1,0 +1,77 @@
+import type {
+  CoachKind,
+  MemoryCategory,
+  ProposalKind,
+  TargetField,
+  TrainingOperationKind,
+} from '@tandem/domain';
+
+/** Fournisseur du modèle, nommé dans le consentement (à changer avec COACH_PROVIDER). */
+export const COACH_AI_PROVIDER = 'Gemini (Google)';
+
+export const memoryCategoryLabels: Record<MemoryCategory, string> = {
+  goals: 'Objectifs',
+  preferences: 'Préférences',
+  constraints: 'Contraintes pratiques',
+  habits: 'Habitudes',
+  decisions: 'Décisions',
+  communication: 'Façon d’échanger',
+};
+
+export const proposalKindLabels: Record<ProposalKind, string> = {
+  meal: 'Repas proposé',
+  day_template: 'Journée type proposée',
+  target_change: 'Changement d’objectif',
+  memory: 'À retenir',
+  training_change: 'Programme',
+};
+
+export const coachLabels: Record<CoachKind, string> = {
+  nutrition: 'Alimentation',
+  sport: 'Entraînement',
+};
+
+export const coachIntros: Record<CoachKind, string> = {
+  nutrition:
+    'Ton coach alimentaire lit tes données, calcule avec le moteur de l’app et te propose. Rien ne change sans ta validation.',
+  sport:
+    'Ton coach sportif lit ta charge, ta récupération et ton calendrier, et te propose des séances ou un programme. Rien ne change sans ta validation.',
+};
+
+export const trainingOpLabels: Record<TrainingOperationKind, string> = {
+  create: 'Nouvelle',
+  update: 'Modifiée',
+  cancel: 'Annulée',
+};
+
+export const targetFieldLabels: Record<TargetField, string> = {
+  energy_kcal: 'Énergie',
+  protein_g: 'Protéines',
+  carbs_g: 'Glucides',
+  fat_g: 'Lipides',
+  fiber_g: 'Fibres',
+};
+
+export const targetUnit = (k: TargetField) => (k === 'energy_kcal' ? 'kcal' : 'g');
+
+/** Questions de départ (cahier § 9 : exemples de demandes aux coachs). */
+export const SUGGESTED_PROMPTS: Record<CoachKind, readonly string[]> = {
+  nutrition: [
+    'Que manger ce midi avant ma séance de ce soir ?',
+    'Il me reste combien de protéines pour aujourd’hui ?',
+    'Prépare-moi une journée type pour mes jours de musculation.',
+    'Mon dîner d’hier était-il adapté à ma sortie longue ?',
+  ],
+  sport: [
+    'Ma séance de demain est-elle toujours adaptée ?',
+    'Je ne peux pas m’entraîner jeudi, réorganise ma semaine.',
+    'Prépare-moi un bloc de 4 semaines pour un 10 km.',
+    'Crée-moi une séance de fractionné pour ma montre.',
+  ],
+};
+
+export const DECISION_ERRORS: Record<string, string> = {
+  '40001': 'Tes données ont changé depuis cette proposition : demande au coach de la refaire.',
+  '55000': 'Tu as déjà répondu à cette proposition.',
+  '42501': 'Confirme le changement avant de valider.',
+};

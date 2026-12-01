@@ -137,7 +137,7 @@ export const TEMPLATE_KINDS = ['day', 'meal'] as const;
 export type TemplateKind = (typeof TEMPLATE_KINDS)[number];
 
 /** Origine d'un objectif : saisi à la main ou issu d'une proposition du moteur validée. */
-export const TARGET_ORIGINS = ['manual', 'engine'] as const;
+export const TARGET_ORIGINS = ['manual', 'engine', 'coach'] as const;
 export type TargetOrigin = (typeof TARGET_ORIGINS)[number];
 
 /** Repères de densité énergétique (kcal par gramme, règlement UE 1169/2011, annexe XIV). */
@@ -184,7 +184,9 @@ export function emptyNutrients(): NutrientValues {
 }
 
 /** Extrait les valeurs nutritionnelles (pour 100) d'une ligne d'aliment. */
-export function nutrientsOf(food: Omit<FoodLike, 'id' | 'name' | 'brand' | 'basis' | 'density_g_per_ml'>): NutrientValues {
+export function nutrientsOf(
+  food: Omit<FoodLike, 'id' | 'name' | 'brand' | 'basis' | 'density_g_per_ml'>,
+): NutrientValues {
   const out = emptyNutrients();
   for (const k of CORE_NUTRIENTS) out[k] = toNum(food[k]);
   const micros = food.micros ?? {};
