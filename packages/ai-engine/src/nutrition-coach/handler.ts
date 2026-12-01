@@ -16,6 +16,7 @@ import { NUTRITION_COACH_TOOLS, type ToolDefinition } from './tools';
 import { createModel, resolveProvider, type CoachProvider } from './provider';
 import { createToolbox, type NewProposal } from './toolbox';
 import type { SportCoachData } from '../sport-coach/data';
+import { allowOriginHeader, parseAllowedOrigins } from './origins';
 
 /**
  * Requête HTTP du coach alimentaire (Edge Function coach-nutrition), indépendante de Deno pour
@@ -71,7 +72,7 @@ export function envFrom(get: (k: string) => string | undefined): CoachEnv {
     disabled: get('COACH_DISABLED') === 'true',
     dailyMessageLimit: int('COACH_DAILY_MESSAGES', COACH_DEFAULT_LIMITS.dailyMessages),
     monthlyTokenLimit: int('COACH_MONTHLY_TOKENS', COACH_DEFAULT_LIMITS.monthlyTokens),
-    allowedOrigins: (get('ALLOWED_ORIGINS') ?? 'http://localhost:8081').split(','),
+    allowedOrigins: parseAllowedOrigins(get('ALLOWED_ORIGINS')),
   };
 }
 
@@ -177,9 +178,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
   const cors = (req: Request): Record<string, string> => {
     const origin = req.headers.get('origin') ?? '';
     return {
-      'Access-Control-Allow-Origin': env.allowedOrigins.includes(origin)
-        ? origin
-        : (env.allowedOrigins[0] ?? ''),
+      'Access-Control-Allow-Origin': allowOriginHeader(origin, env.allowedOrigins),
       'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       Vary: 'Origin',

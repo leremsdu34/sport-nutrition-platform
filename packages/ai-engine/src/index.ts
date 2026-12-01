@@ -19,6 +19,7 @@ export * from './nutrition-coach/anthropic';
 export * from './nutrition-coach/gemini';
 export * from './nutrition-coach/provider';
 export * from './nutrition-coach/handler';
+export * from './nutrition-coach/origins';
 export * from './sport-coach/prompt';
 export * from './sport-coach/tools';
 export * from './sport-coach/data';

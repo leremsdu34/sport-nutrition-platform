@@ -89,6 +89,12 @@ sont testés avec un modèle scripté ; l'évaluation réelle se lance avec la c
   de l'offre gratuite peuvent servir à améliorer ses produits et être relues par des personnes :
   à réserver aux tests avec ses propres données, pas à de vrais utilisateurs.
 - `COACH_DISABLED=true` coupe le coach sans redéployer.
+- `ALLOWED_ORIGINS` (CORS) : origines web autorisées à appeler les Edge Functions, séparées par
+  des virgules ; « * » remplace un morceau de nom d'hôte (URL Vercel qui change à chaque build).
+  Staging : `https://sport-nutrition-platform-*-faucon1.vercel.app,http://localhost:8081` par
+  défaut (variable GitHub `ALLOWED_ORIGINS` pour la changer). Sans cette valeur, le navigateur
+  bloque l'appel et l'app affiche « Vérifie ta connexion ». À renseigner aussi en production
+  avec le domaine définitif.
 
 ## Écarts assumés
 
