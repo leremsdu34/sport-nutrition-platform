@@ -1,4 +1,10 @@
-import { HC_READ_RECORD_TYPES, type HcRecords, type HcRecordType } from '@tandem/integrations';
+import {
+  HC_READ_RECORD_TYPES,
+  HC_SESSION_RECORD_TYPES,
+  sessionWindows,
+  type HcRecords,
+  type HcRecordType,
+} from '@tandem/integrations';
 import {
   getGrantedPermissions,
   getSdkStatus,
@@ -20,9 +26,19 @@ const toTypes = (perms: { accessType: string; recordType: string }[]): HcRecordT
     .map((p) => p.recordType as HcRecordType);
 
 let ready: Promise<boolean> | null = null;
-const ensureInit = () => (ready ??= initialize());
+/** Initialise le client Health Connect ; réessaie au prochain appel si l'initialisation échoue. */
+async function ensureInit(): Promise<void> {
+  ready ??= initialize();
+  let ok = false;
+  try {
+    ok = await ready;
+  } finally {
+    if (!ok) ready = null;
+  }
+  if (!ok) throw new Error('Health Connect n’a pas pu être initialisé.');
+}
 
-/** Lit toutes les pages d'un type d'enregistrement. */
+/** Lit toutes les pages d'un type d'enregistrement entre deux instants. */
 async function readAll(type: HcRecordType, fromIso: string, toIso: string): Promise<unknown[]> {
   const out: unknown[] = [];
   let pageToken: string | undefined;
@@ -38,6 +54,8 @@ async function readAll(type: HcRecordType, fromIso: string, toIso: string): Prom
   }
   return out;
 }
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
 
 export const healthConnect: HealthConnectAdapter = {
   async status(): Promise<HealthConnectStatus> {
@@ -65,41 +83,43 @@ export const healthConnect: HealthConnectAdapter = {
   async read(fromIso, toIso, granted) {
     await ensureInit();
     const has = new Set(granted);
-    const get = (t: HcRecordType) =>
-      has.has(t) ? readAll(t, fromIso, toIso) : Promise.resolve([]);
-    const [
-      sessions,
-      heartRate,
-      distance,
-      totalCalories,
-      activeCalories,
-      elevation,
-      rhr,
-      hrv,
-      sleep,
-      weight,
-    ] = await Promise.all([
-      get('ExerciseSession'),
-      get('HeartRate'),
-      get('Distance'),
-      get('TotalCaloriesBurned'),
-      get('ActiveCaloriesBurned'),
-      get('ElevationGained'),
-      get('RestingHeartRate'),
-      get('HeartRateVariabilityRmssd'),
-      get('SleepSession'),
-      get('Weight'),
-    ]);
+    const failures: string[] = [];
+    // Lectures une par une (Health Connect limite les lectures simultanées). Une erreur
+    // sur les séances arrête tout ; sur un autre type, on continue sans ce type.
+    const get = async (t: HcRecordType, from = fromIso, to = toIso, required = false) => {
+      if (!has.has(t)) return [];
+      try {
+        return await readAll(t, from, to);
+      } catch (e) {
+        if (required) throw new Error(`${t} : ${errorText(e)}`);
+        failures.push(`${t} : ${errorText(e)}`);
+        return [];
+      }
+    };
+    const sessions = await get('ExerciseSession', fromIso, toIso, true);
+    // FC, distance, énergie et dénivelé ne servent que pendant les séances : on ne lit
+    // que ces fenêtres (lire la FC de 30 jours d'une montre dépasse le quota).
+    const windows = sessionWindows(sessions as { startTime: string; endTime: string }[]);
+    const perSession: Record<string, unknown[]> = {};
+    for (const t of HC_SESSION_RECORD_TYPES) {
+      perSession[t] = [];
+      for (const w of windows) perSession[t].push(...(await get(t, w.startTime, w.endTime)));
+    }
+    const restingHeartRate = await get('RestingHeartRate');
+    const hrv = await get('HeartRateVariabilityRmssd');
+    const sleep = await get('SleepSession');
+    const weight = await get('Weight');
+    if (failures.length) console.warn('Health Connect, lectures partielles :', failures);
     // Les résultats de la bibliothèque ont la forme décrite par les types Hc* de
     // @tandem/integrations (champs utiles uniquement) ; la normalisation les revalide.
     return {
       sessions,
-      heartRate,
-      distance,
-      totalCalories,
-      activeCalories,
-      elevation,
-      restingHeartRate: rhr,
+      heartRate: perSession.HeartRate,
+      distance: perSession.Distance,
+      totalCalories: perSession.TotalCaloriesBurned,
+      activeCalories: perSession.ActiveCaloriesBurned,
+      elevation: perSession.ElevationGained,
+      restingHeartRate,
       hrv,
       sleep,
       weight,

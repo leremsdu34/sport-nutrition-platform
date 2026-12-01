@@ -138,9 +138,11 @@ function SourcesContent({ bundle: b }: { bundle: ProfileBundle }) {
               normalizeHealthConnect(records, timezone),
               'Synchronisation',
             );
-          } catch {
+          } catch (e) {
+            // Le détail (type d'enregistrement, message d'Android) aide à diagnostiquer.
+            const detail = e instanceof Error ? e.message : String(e);
             flow.fail(
-              'Lecture de Health Connect impossible. Vérifie les autorisations et réessaie.',
+              `Lecture de Health Connect impossible. Vérifie les autorisations et réessaie. (${detail.slice(0, 200)})`,
             );
           }
         }}

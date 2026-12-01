@@ -70,6 +70,41 @@ export interface HcRecords {
   weight: HcWeight[];
 }
 
+/**
+ * Fenêtres de lecture des mesures liées aux séances (FC, distance, énergie, dénivelé) :
+ * les intervalles des séances, élargis d'une marge et fusionnés quand ils se chevauchent.
+ * Health Connect limite le volume lu : lire la FC de toute la période (Garmin, montres)
+ * peut dépasser ce quota, alors que seule la FC pendant les séances sert.
+ */
+export function sessionWindows(
+  sessions: readonly { startTime: string; endTime: string }[],
+  marginMs = 5 * 60 * 1000,
+): { startTime: string; endTime: string }[] {
+  const spans = sessions
+    .map((s) => [Date.parse(s.startTime) - marginMs, Date.parse(s.endTime) + marginMs] as const)
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a)
+    .sort((x, y) => x[0] - y[0]);
+  const out: [number, number][] = [];
+  for (const [a, b] of spans) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out.map(([a, b]) => ({
+    startTime: new Date(a).toISOString(),
+    endTime: new Date(b).toISOString(),
+  }));
+}
+
+/** Types lus seulement pendant les séances (voir sessionWindows). */
+export const HC_SESSION_RECORD_TYPES = [
+  'HeartRate',
+  'Distance',
+  'TotalCaloriesBurned',
+  'ActiveCaloriesBurned',
+  'ElevationGained',
+] as const;
+
 /** Types de lecture demandés à Health Connect (lecture seule : Tandem n'écrit rien). */
 export const HC_READ_RECORD_TYPES = [
   'ExerciseSession',
