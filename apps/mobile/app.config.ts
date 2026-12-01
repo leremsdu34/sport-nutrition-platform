@@ -54,13 +54,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     bundleIdentifier: bundleId,
     supportsTablet: true,
-    icon: './assets/expo.icon',
     config: { usesNonExemptEncryption: false },
   },
   android: {
     package: bundleId,
+    // Icône Tandem (pomme, haltère, mètre ruban) : fond du disque clair #E1F1EE.
     adaptiveIcon: {
-      backgroundColor: '#0E1116',
+      backgroundColor: '#E1F1EE',
       foregroundImage: './assets/images/android-icon-foreground.png',
       backgroundImage: './assets/images/android-icon-background.png',
       monochromeImage: './assets/images/android-icon-monochrome.png',
@@ -92,7 +92,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-build-properties', { android: { minSdkVersion: 26 } }],
     [
       'expo-splash-screen',
-      { backgroundColor: '#0E1116', image: './assets/images/splash-icon.png', imageWidth: 76 },
+      { backgroundColor: '#0E1116', image: './assets/images/splash-icon.png', imageWidth: 200 },
     ],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },
