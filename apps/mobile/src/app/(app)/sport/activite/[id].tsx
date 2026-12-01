@@ -1,5 +1,5 @@
 import type { ActivityDetail, ExerciseRow } from '@tandem/api-client';
-import { ageOn, type MuscleGroup } from '@tandem/domain';
+import { ageOn, IMPORT_SOURCE_LABELS, type MuscleGroup } from '@tandem/domain';
 import {
   estimateMaxHr,
   estimatedOneRepMax,
@@ -13,6 +13,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { ImportProvenance } from '@/features/integrations/components';
 import {
   ErrorText,
   QueryState,
@@ -46,6 +47,10 @@ import {
 } from '@/features/sport/labels';
 
 const SOURCE = 'saisie manuelle';
+const SOURCE_LABELS: Partial<Record<string, string>> = {
+  manual: SOURCE,
+  ...IMPORT_SOURCE_LABELS,
+};
 
 /** Détail d'une activité : indicateurs calculés, séries, provenance de chaque valeur. */
 export default function ActivityDetailScreen() {
@@ -83,6 +88,9 @@ function Detail({ detail, exercises }: { detail: ActivityDetail; exercises: Exer
 
   const positions = [...new Set(sets.map((s) => s.position))].sort((x, y) => x - y);
   const srpe = sessionRpeLoad(a.duration_s, a.rpe);
+  // Mesures d'un appareil (import) ou saisie déclarative : chaque chiffre dit d'où il vient.
+  const measures = a.data_quality === 'measured' ? 'measured' : 'declared';
+  const hrQuality = health?.data_quality === 'measured' ? 'measured' : 'declared';
 
   return (
     <>
@@ -96,18 +104,19 @@ function Detail({ detail, exercises }: { detail: ActivityDetail; exercises: Exer
         <Text variant="secondary">{longDate(a.local_date)}</Text>
         <ProvenanceBadge
           kind={a.data_quality}
-          source={a.source_type === 'manual' ? SOURCE : a.source_type}
+          source={SOURCE_LABELS[a.source_type] ?? a.source_type}
         />
+        <ImportProvenance activityId={a.id} />
       </Card>
 
       <SectionCard title="Indicateurs">
         <View className="flex-row flex-wrap gap-s8">
-          <Stat label="Durée" value={durationText(a.duration_s)} provenance="declared" />
+          <Stat label="Durée" value={durationText(a.duration_s)} provenance={measures} />
           {a.distance_m ? (
             <Stat
               label="Distance"
               value={distanceText(a.distance_m, ctx.units)}
-              provenance="declared"
+              provenance={measures}
             />
           ) : null}
           {pace ? <Stat label="Allure moyenne" value={pace} provenance="computed" /> : null}
@@ -116,11 +125,11 @@ function Detail({ detail, exercises }: { detail: ActivityDetail; exercises: Exer
             <Stat
               label="Dénivelé positif"
               value={elevationText(a.elevation_gain_m, ctx.units)}
-              provenance="declared"
+              provenance={measures}
             />
           ) : null}
           {a.avg_cadence_spm ? (
-            <Stat label="Cadence" value={`${a.avg_cadence_spm} pas/min`} provenance="declared" />
+            <Stat label="Cadence" value={`${a.avg_cadence_spm} pas/min`} provenance={measures} />
           ) : null}
           {a.rpe ? (
             <Stat
@@ -180,10 +189,10 @@ function Detail({ detail, exercises }: { detail: ActivityDetail; exercises: Exer
         <SectionCard title="Fréquence cardiaque et gêne" hint="Données de santé">
           <View className="flex-row flex-wrap gap-s8">
             {health.avg_hr ? (
-              <Stat label="FC moyenne" value={`${health.avg_hr} bpm`} provenance="declared" />
+              <Stat label="FC moyenne" value={`${health.avg_hr} bpm`} provenance={hrQuality} />
             ) : null}
             {health.max_hr ? (
-              <Stat label="FC max" value={`${health.max_hr} bpm`} provenance="declared" />
+              <Stat label="FC max" value={`${health.max_hr} bpm`} provenance={hrQuality} />
             ) : null}
             {zone ? (
               <Stat

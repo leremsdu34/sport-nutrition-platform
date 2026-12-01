@@ -49,9 +49,9 @@ export interface Database {
         Relationships: [];
       };
       data_sources: {
-        Row: { id: string; user_id: string; source_type: SourceType; label: string; metric_priorities: Json; is_active: boolean; created_at: string; updated_at: string };
-        Insert: { user_id?: string; source_type: SourceType; label: string; metric_priorities?: Json; is_active?: boolean };
-        Update: { label?: string; metric_priorities?: Json; is_active?: boolean };
+        Row: { id: string; user_id: string; source_type: SourceType; label: string; metric_priorities: Json; is_active: boolean; granted_scopes: string[]; last_synced_at: string | null; created_at: string; updated_at: string };
+        Insert: { user_id?: string; source_type: SourceType; label: string; metric_priorities?: Json; is_active?: boolean; granted_scopes?: string[]; last_synced_at?: string | null };
+        Update: { label?: string; metric_priorities?: Json; is_active?: boolean; granted_scopes?: string[]; last_synced_at?: string | null };
         Relationships: [];
       };
       user_goals: {
@@ -85,7 +85,7 @@ export interface Database {
         Relationships: [];
       };
       body_measurements: {
-        Row: { id: string; user_id: string; measured_at: string; weight_kg: number; source_type: SourceType; data_quality: 'measured' | 'estimated' | 'declared'; external_id: string | null; created_at: string };
+        Row: { id: string; user_id: string; measured_at: string; weight_kg: number; source_type: SourceType; data_quality: 'measured' | 'estimated' | 'declared'; external_id: string | null; origin: string | null; imported_at: string | null; created_at: string };
         Insert: { measured_at?: string; weight_kg: number };
         Update: never;
         Relationships: [];
@@ -127,9 +127,27 @@ export interface Database {
         Relationships: [];
       };
       recovery_metrics: {
-        Row: { id: string; user_id: string; local_date: string; resting_hr: number | null; hrv_rmssd_ms: number | null; pain_area: string | null; pain_level: number | null; source_type: SourceType; data_quality: DataQuality; external_id: string | null; imported_at: string | null; created_at: string; updated_at: string };
+        Row: { id: string; user_id: string; local_date: string; resting_hr: number | null; hrv_rmssd_ms: number | null; pain_area: string | null; pain_level: number | null; source_type: SourceType; data_quality: DataQuality; external_id: string | null; origin: string | null; imported_at: string | null; created_at: string; updated_at: string };
         Insert: { local_date: string; resting_hr?: number | null; hrv_rmssd_ms?: number | null; pain_area?: string | null; pain_level?: number | null };
         Update: { resting_hr?: number | null; hrv_rmssd_ms?: number | null; pain_area?: string | null; pain_level?: number | null };
+        Relationships: [];
+      };
+      import_batches: {
+        Row: { id: string; user_id: string; source_type: SourceType; label: string | null; algorithm: string; created_count: number; merged_count: number; ignored_count: number; known_count: number; sleep_count: number; daily_count: number; weight_count: number; skipped_health: number; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      activity_imports: {
+        Row: { id: string; user_id: string; activity_id: string | null; batch_id: string | null; source_type: SourceType; external_id: string; origin: string | null; source_sport: string | null; started_at: string; duration_s: number; resolution: 'created' | 'merged' | 'ignored'; fill_only: boolean; previous: Json | null; imported_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      sleep_records: {
+        Row: { id: string; user_id: string; local_date: string; started_at: string; ended_at: string; asleep_min: number; awake_min: number | null; deep_min: number | null; light_min: number | null; rem_min: number | null; source_type: SourceType; data_quality: DataQuality; external_id: string; origin: string | null; imported_at: string; created_at: string; updated_at: string };
+        Insert: never;
+        Update: never;
         Relationships: [];
       };
       algorithm_versions: {
@@ -244,6 +262,11 @@ export interface Database {
         Returns: number;
       };
       has_consent: { Args: { p_type: ConsentType }; Returns: boolean };
+      import_health_data: {
+        Args: { p_source: SourceType; p_payload: Json; p_timezone?: string; p_label?: string | null };
+        Returns: Json;
+      };
+      delete_imported_data: { Args: { p_source: SourceType }; Returns: Json };
       save_activity: {
         Args: { p_activity: Json; p_sets?: Json; p_health?: Json | null; p_id?: string | null };
         Returns: string;

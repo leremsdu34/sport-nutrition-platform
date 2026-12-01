@@ -24,3 +24,20 @@
   dépendent ; les exclusions alimentaires par goût sont séparées des allergies.
 - Chiffrement : au repos par Supabase (disque). Un chiffrement par colonne (Vault/pgsodium) reste à
   décider avec l'AIPD avant le lancement public.
+
+## Intégrations santé (Health Connect, Apple Santé, fichiers)
+
+- Lecture seule des hubs santé ; rien n'est écrit dans Health Connect ni Apple Santé.
+- Double accord pour les sources synchronisées : consentement d'intégration de la source et
+  consentement santé, contrôlés par la base (`import_health_data`), pas seulement par l'écran.
+- Une seule voie d'écriture des données importées : la RPC `security definer`, qui filtre toutes
+  ses requêtes sur `auth.uid()`, vérifie que l'activité à compléter appartient à l'appelant et
+  pose elle-même la provenance. Le client ne peut toujours pas déclarer une mesure.
+- Journal : `integration.import` et `integration.data_deleted` (compteurs seulement), écritures
+  de santé journalisées comme les autres (`health_data.write`).
+- Révocation : retrait du consentement d'intégration (imports refusés), autorisations Android
+  révoquées, suppression des données importées au choix ; retrait du consentement santé =
+  effacement du sommeil mesuré, de la FC des séances et des mesures.
+- Fichiers : lus sur l'appareil, jamais envoyés ni stockés ; seuls les résumés normalisés partent
+  vers la base. Taille limitée à 25 Mo, fichier corrompu refusé en entier (CRC).
+- Play Store : la publication exigera la déclaration des accès Health Connect dans la Play Console.

@@ -44,6 +44,10 @@ export interface CheckinLike {
   fatigue: number | null;
   stress: number | null;
   soreness: number | null;
+  /** Provenance de la durée de sommeil : déclarée au check-in, ou mesurée par un appareil. */
+  sleep_source?: 'declared' | 'measured';
+  /** Ligne sans check-in : seulement la nuit mesurée par un appareil. */
+  measured_only?: boolean;
 }
 
 /**

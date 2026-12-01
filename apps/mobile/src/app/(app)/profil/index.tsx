@@ -38,6 +38,7 @@ type Route =
   | '/profil/sport'
   | '/profil/alimentation'
   | '/profil/sante'
+  | '/profil/sources'
   | '/profil/parametres';
 
 function ProfileHomeContent({
@@ -151,6 +152,11 @@ function ProfileHomeContent({
           }
           status="Facultatif"
           onPress={() => onOpen('/profil/sante')}
+        />
+        <ListRow
+          title="Sources de données"
+          summary="Health Connect, Apple Santé, fichiers FIT / TCX de ta montre"
+          onPress={() => onOpen('/profil/sources')}
         />
         <ListRow
           title="Paramètres"

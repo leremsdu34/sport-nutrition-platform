@@ -1,0 +1,326 @@
+import {
+  emptyBatch,
+  utcToZoned,
+  type NormalizedActivity,
+  type NormalizedBatch,
+  type SportType,
+} from '@tandem/domain';
+import { median } from './normalize';
+
+/**
+ * Android Health Connect → lot normalisé. Fonctions pures : l'app lit les enregistrements
+ * avec react-native-health-connect et les passe ici. Les types ci-dessous reprennent la
+ * forme des résultats de lecture de la bibliothèque (champs utiles uniquement).
+ */
+
+export interface HcMetadata {
+  id?: string;
+  dataOrigin?: string;
+  lastModifiedTime?: string;
+  device?: { manufacturer?: string; model?: string };
+}
+interface HcInterval {
+  startTime: string;
+  endTime: string;
+  metadata?: HcMetadata;
+}
+interface HcInstant {
+  time: string;
+  metadata?: HcMetadata;
+}
+export interface HcExerciseSession extends HcInterval {
+  exerciseType: number;
+  title?: string;
+}
+export interface HcHeartRate extends HcInterval {
+  samples: { time: string; beatsPerMinute: number }[];
+}
+export interface HcDistance extends HcInterval {
+  distance: { inMeters: number };
+}
+export interface HcEnergy extends HcInterval {
+  energy: { inKilocalories: number };
+}
+export interface HcElevation extends HcInterval {
+  elevation: { inMeters: number };
+}
+export interface HcRestingHeartRate extends HcInstant {
+  beatsPerMinute: number;
+}
+export interface HcHrvRmssd extends HcInstant {
+  heartRateVariabilityMillis: number;
+}
+export interface HcSleepSession extends HcInterval {
+  stages?: { startTime: string; endTime: string; stage: number }[];
+}
+export interface HcWeight extends HcInstant {
+  weight: { inKilograms: number };
+}
+
+export interface HcRecords {
+  sessions: HcExerciseSession[];
+  heartRate: HcHeartRate[];
+  distance: HcDistance[];
+  totalCalories: HcEnergy[];
+  activeCalories: HcEnergy[];
+  elevation: HcElevation[];
+  restingHeartRate: HcRestingHeartRate[];
+  hrv: HcHrvRmssd[];
+  sleep: HcSleepSession[];
+  weight: HcWeight[];
+}
+
+/** Types de lecture demandés à Health Connect (lecture seule : Tandem n'écrit rien). */
+export const HC_READ_RECORD_TYPES = [
+  'ExerciseSession',
+  'HeartRate',
+  'Distance',
+  'TotalCaloriesBurned',
+  'ActiveCaloriesBurned',
+  'ElevationGained',
+  'RestingHeartRate',
+  'HeartRateVariabilityRmssd',
+  'SleepSession',
+  'Weight',
+] as const;
+export type HcRecordType = (typeof HC_READ_RECORD_TYPES)[number];
+
+/** Libellé de chaque autorisation, pour l'écran des sources. */
+export const HC_RECORD_LABELS: Record<HcRecordType, string> = {
+  ExerciseSession: 'Séances d’exercice',
+  HeartRate: 'Fréquence cardiaque',
+  Distance: 'Distance',
+  TotalCaloriesBurned: 'Calories totales',
+  ActiveCaloriesBurned: 'Calories actives',
+  ElevationGained: 'Dénivelé',
+  RestingHeartRate: 'FC de repos',
+  HeartRateVariabilityRmssd: 'Variabilité cardiaque',
+  SleepSession: 'Sommeil',
+  Weight: 'Poids',
+};
+
+/** Les autorisations sans lesquelles la synchronisation n'a pas de sens. */
+export const HC_REQUIRED_RECORD_TYPES: readonly HcRecordType[] = ['ExerciseSession'];
+
+/** Type d'exercice Health Connect (ExerciseType) → sport Tandem. */
+export function hcExerciseToSport(type: number): SportType {
+  switch (type) {
+    case 56: // RUNNING
+    case 57: // RUNNING_TREADMILL
+      return 'running';
+    case 8: // BIKING
+    case 9: // BIKING_STATIONARY
+      return 'cycling';
+    case 73: // SWIMMING_OPEN_WATER
+    case 74: // SWIMMING_POOL
+      return 'swimming';
+    case 76: // TENNIS
+      return 'tennis';
+    case 70: // STRENGTH_TRAINING
+    case 81: // WEIGHTLIFTING
+    case 13: // CALISTHENICS
+    case 1: // BACK_EXTENSION
+    case 3: // BARBELL_SHOULDER_PRESS
+    case 6: // BENCH_PRESS
+    case 17: // DEADLIFT
+    case 42: // LAT_PULL_DOWN
+    case 43: // LUNGE
+    case 67: // SQUAT
+      return 'strength_training';
+    case 37: // HIKING
+    case 63: // SNOWSHOEING
+      return 'hiking';
+    case 83: // YOGA
+    case 48: // PILATES
+    case 71: // STRETCHING
+      return 'yoga_mobility';
+    case 4: // BASEBALL
+    case 5: // BASKETBALL
+    case 14: // CRICKET
+    case 28: // FOOTBALL_AMERICAN
+    case 29: // FOOTBALL_AUSTRALIAN
+    case 35: // HANDBALL
+    case 38: // ICE_HOCKEY
+    case 52: // ROLLER_HOCKEY
+    case 55: // RUGBY
+    case 64: // SOCCER
+    case 65: // SOFTBALL
+    case 78: // VOLLEYBALL
+    case 80: // WATER_POLO
+      return 'team_sports';
+    default:
+      return 'other';
+  }
+}
+
+const HC_DEFAULT_TITLES: Record<number, string> = {
+  79: 'Marche',
+  25: 'Elliptique',
+  54: 'Rameur',
+  53: 'Aviron',
+  36: 'HIIT',
+  61: 'Ski',
+};
+
+const ms = (iso: string) => Date.parse(iso);
+const within = (r: HcInterval | HcInstant, start: number, end: number) => {
+  const t = 'time' in r ? ms(r.time) : (ms(r.startTime) + ms(r.endTime)) / 2;
+  return t >= start && t <= end;
+};
+const sameOrigin = (a: HcMetadata | undefined, b: HcMetadata | undefined) =>
+  (a?.dataOrigin ?? null) === (b?.dataOrigin ?? null);
+
+/**
+ * Enregistrements d'une même famille rattachés à une séance : ceux de la même application
+ * d'origine si elle en a écrit (pas de double comptage entre applications), sinon tous.
+ */
+function forSession<T extends HcInterval>(list: readonly T[], s: HcExerciseSession): T[] {
+  const start = ms(s.startTime);
+  const end = ms(s.endTime);
+  const inside = list.filter((r) => within(r, start, end));
+  const own = inside.filter((r) => sameOrigin(r.metadata, s.metadata));
+  return own.length ? own : inside;
+}
+const sum = <T>(list: readonly T[], f: (x: T) => number) =>
+  list.length ? list.reduce((a, x) => a + f(x), 0) : null;
+
+export function originLabel(m: HcMetadata | undefined): string | null {
+  const device = [m?.device?.manufacturer, m?.device?.model].filter(Boolean).join(' ');
+  const origin = [m?.dataOrigin, device || null].filter(Boolean).join(' · ');
+  return origin ? origin.slice(0, 120) : null;
+}
+
+export function normalizeHealthConnect(records: HcRecords, timeZone: string): NormalizedBatch {
+  const batch = emptyBatch();
+
+  for (const s of records.sessions) {
+    const externalId = `hc:${s.metadata?.id ?? `${s.startTime}`}`;
+    const start = ms(s.startTime);
+    const end = ms(s.endTime);
+    const durationS = Math.round((end - start) / 1000);
+    if (!Number.isFinite(durationS) || durationS < 60 || durationS > 86400) {
+      batch.rejected.push({
+        kind: 'activity',
+        externalId,
+        reason: durationS < 60 ? 'Séance de moins d’une minute.' : 'Durée invalide.',
+      });
+      continue;
+    }
+    const samples = forSession(records.heartRate, s)
+      .flatMap((h) => h.samples)
+      .filter((x) => {
+        const t = ms(x.time);
+        return t >= start && t <= end && x.beatsPerMinute >= 30 && x.beatsPerMinute <= 240;
+      });
+    const bpm = samples.map((x) => x.beatsPerMinute);
+    const distance = sum(forSession(records.distance, s), (d) => d.distance.inMeters);
+    const total = sum(forSession(records.totalCalories, s), (e) => e.energy.inKilocalories);
+    const active = sum(forSession(records.activeCalories, s), (e) => e.energy.inKilocalories);
+    const elevation = sum(forSession(records.elevation, s), (e) => e.elevation.inMeters);
+    const sport = hcExerciseToSport(s.exerciseType);
+    const energy = total ?? active;
+    const activity: NormalizedActivity = {
+      source: 'health_connect',
+      externalId: externalId.slice(0, 128),
+      origin: originLabel(s.metadata),
+      sport,
+      sourceSport: `hc:${s.exerciseType}`,
+      title: (s.title?.trim() || HC_DEFAULT_TITLES[s.exerciseType] || null)?.slice(0, 80) ?? null,
+      startedAt: new Date(start).toISOString(),
+      durationS,
+      distanceM: distance !== null && distance > 0 ? Math.round(distance * 10) / 10 : null,
+      elevationGainM: elevation !== null ? Math.round(elevation) : null,
+      avgCadenceSpm: null,
+      energyKcal: energy !== null ? Math.round(energy) : null,
+      avgHr: bpm.length ? Math.round(bpm.reduce((a, b) => a + b, 0) / bpm.length) : null,
+      maxHr: bpm.length ? Math.max(...bpm) : null,
+    };
+    batch.activities.push(activity);
+  }
+
+  // Sommeil : temps endormi = phases de sommeil (léger, profond, paradoxal, non précisé).
+  for (const s of records.sleep) {
+    const externalId = `hc:${s.metadata?.id ?? s.startTime}`.slice(0, 128);
+    const start = ms(s.startTime);
+    const end = ms(s.endTime);
+    const totalMin = (end - start) / 60000;
+    if (!(totalMin >= 30 && totalMin <= 1080)) {
+      batch.rejected.push({ kind: 'sleep', externalId, reason: 'Durée de sommeil invalide.' });
+      continue;
+    }
+    const minutes = (stage: number[]) =>
+      (s.stages ?? [])
+        .filter((x) => stage.includes(x.stage))
+        .reduce((a, x) => a + (ms(x.endTime) - ms(x.startTime)) / 60000, 0);
+    const hasStages = (s.stages ?? []).length > 0;
+    const asleep = hasStages ? minutes([2, 4, 5, 6]) : totalMin;
+    const detailed = (s.stages ?? []).some((x) => [4, 5, 6].includes(x.stage));
+    batch.sleep.push({
+      source: 'health_connect',
+      externalId,
+      origin: originLabel(s.metadata),
+      localDate: utcToZoned(new Date(end).toISOString(), timeZone).date,
+      startedAt: new Date(start).toISOString(),
+      endedAt: new Date(end).toISOString(),
+      asleepMin: Math.round(asleep),
+      awakeMin: hasStages ? Math.round(minutes([1, 3])) : null,
+      deepMin: detailed ? Math.round(minutes([5])) : null,
+      lightMin: detailed ? Math.round(minutes([4])) : null,
+      remMin: detailed ? Math.round(minutes([6])) : null,
+    });
+  }
+
+  // FC de repos et VFC : une valeur par jour (médiane des mesures du jour).
+  const days = new Map<
+    string,
+    { rhr: number[]; hrv: number[]; ids: string[]; origin: string | null }
+  >();
+  const day = (iso: string) => {
+    const d = utcToZoned(iso, timeZone).date;
+    if (!days.has(d)) days.set(d, { rhr: [], hrv: [], ids: [], origin: null });
+    return days.get(d)!;
+  };
+  for (const r of records.restingHeartRate) {
+    if (r.beatsPerMinute < 25 || r.beatsPerMinute > 150) continue;
+    const d = day(r.time);
+    d.rhr.push(r.beatsPerMinute);
+    d.ids.push(r.metadata?.id ?? r.time);
+    d.origin ??= originLabel(r.metadata);
+  }
+  for (const r of records.hrv) {
+    if (!(r.heartRateVariabilityMillis > 0 && r.heartRateVariabilityMillis <= 500)) continue;
+    const d = day(r.time);
+    d.hrv.push(r.heartRateVariabilityMillis);
+    d.ids.push(r.metadata?.id ?? r.time);
+    d.origin ??= originLabel(r.metadata);
+  }
+  for (const [localDate, d] of [...days.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const rhr = median(d.rhr);
+    const hrv = median(d.hrv);
+    batch.daily.push({
+      source: 'health_connect',
+      localDate,
+      origin: d.origin,
+      restingHr: rhr === null ? null : Math.round(rhr),
+      hrvRmssdMs: hrv === null ? null : Math.round(hrv * 10) / 10,
+      externalId: `hc:${d.ids[0] ?? localDate}`.slice(0, 128),
+    });
+  }
+
+  for (const w of records.weight) {
+    const externalId = `hc:${w.metadata?.id ?? w.time}`.slice(0, 128);
+    const kg = w.weight.inKilograms;
+    if (!(kg >= 20 && kg <= 400)) {
+      batch.rejected.push({ kind: 'weight', externalId, reason: 'Poids hors limites.' });
+      continue;
+    }
+    batch.weights.push({
+      source: 'health_connect',
+      externalId,
+      origin: originLabel(w.metadata),
+      measuredAt: new Date(ms(w.time)).toISOString(),
+      weightKg: Math.round(kg * 100) / 100,
+    });
+  }
+  return batch;
+}

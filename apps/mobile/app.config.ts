@@ -23,11 +23,30 @@ const bundleId = `app.tandem.coach${suffix[variant]}`;
 /** Projet EAS « tandem » (identifiant public). */
 const EAS_PROJECT_ID = '2d9c127d-98c3-4e29-b0cc-15dd9eedbc32';
 
+/**
+ * Lecture Health Connect (Android) : une autorisation par type de donnée, lecture seule.
+ * Miroir de HC_READ_RECORD_TYPES (@tandem/integrations). Tandem n'écrit rien.
+ */
+const HEALTH_CONNECT_READ_PERMISSIONS = [
+  'READ_EXERCISE',
+  'READ_HEART_RATE',
+  'READ_DISTANCE',
+  'READ_TOTAL_CALORIES_BURNED',
+  'READ_ACTIVE_CALORIES_BURNED',
+  'READ_ELEVATION_GAINED',
+  'READ_RESTING_HEART_RATE',
+  'READ_HEART_RATE_VARIABILITY',
+  'READ_SLEEP',
+  'READ_WEIGHT',
+].map((p) => `android.permission.health.${p}`);
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: `Tandem${nameSuffix[variant]}`,
   slug: 'tandem',
-  version: '0.1.0',
+  // 0.2.0 : modules natifs ajoutés (Health Connect, sélecteur de fichiers). La version d'exécution
+  // suit la version de l'app : une mise à jour OTA ne cible jamais un build sans ces modules.
+  version: '0.2.0',
   orientation: 'default',
   icon: './assets/images/icon.png',
   scheme: variant === 'production' ? 'tandem' : `tandem-${variant}`,
@@ -47,6 +66,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
+    permissions: HEALTH_CONNECT_READ_PERMISSIONS,
   },
   web: {
     output: 'single',
@@ -66,6 +86,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         recordAudioAndroid: false,
       },
     ],
+    // Health Connect : écran de justification des autorisations (lien « politique de
+    // confidentialité » de la fenêtre Android) ; le module exige Android 8 (API 26).
+    'react-native-health-connect',
+    ['expo-build-properties', { android: { minSdkVersion: 26 } }],
     [
       'expo-splash-screen',
       { backgroundColor: '#0E1116', image: './assets/images/splash-icon.png', imageWidth: 76 },

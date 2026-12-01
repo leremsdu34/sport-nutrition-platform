@@ -11,5 +11,6 @@ export * from './load-metrics';
 export * from './baselines';
 export * from './readiness';
 export * from './review';
+export * from './sleep';
 
 export const ALGORITHMS: readonly AlgorithmRef[] = RECOVERY_ALGORITHMS;

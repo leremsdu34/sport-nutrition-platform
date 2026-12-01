@@ -16,6 +16,7 @@ import {
   type RecoveryMetricLike,
 } from '@tandem/domain';
 import {
+  applyMeasuredSleep,
   assessReadiness,
   loadMetrics,
   mergeMetricsByDay,
@@ -26,6 +27,7 @@ import { estimateMaxHr, sessionLoads, sessionsMissingRpe } from '@tandem/trainin
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
+import { useSleepRecords } from '@/features/integrations/hooks';
 import { useProfile } from '@/features/profile/hooks';
 import {
   sportKeys,
@@ -168,13 +170,15 @@ export function useRecoveryAnalysis() {
   const health = useActivityHealth(ctx.healthConsent);
   const checkins = useCheckins(from, ctx.today);
   const metrics = useRecoveryMetrics(from, ctx.today, ctx.healthConsent);
+  // Nuits mesurées par un appareil (intégrations santé) : elles priment sur la durée déclarée.
+  const sleeps = useSleepRecords(from, ctx.today, ctx.healthConsent);
 
   const pending =
     !ctx.ready ||
     activities.isPending ||
     sets.isPending ||
     checkins.isPending ||
-    (ctx.healthConsent && (health.isPending || metrics.isPending));
+    (ctx.healthConsent && (health.isPending || metrics.isPending || sleeps.isPending));
   const isError = activities.isError || sets.isError || checkins.isError || metrics.isError;
 
   const data = useMemo<RecoveryAnalysis | undefined>(() => {
@@ -204,7 +208,7 @@ export function useRecoveryAnalysis() {
     const missingRpe = sessionsMissingRpe(last7);
     const readiness = assessReadiness({
       date: ctx.today,
-      checkins: checkins.data,
+      checkins: applyMeasuredSleep(checkins.data, ctx.healthConsent ? (sleeps.data ?? []) : []),
       metrics: merged,
       srpe,
       missingRpe: missingRpe.length,
@@ -233,6 +237,7 @@ export function useRecoveryAnalysis() {
     health.data,
     checkins.data,
     metrics.data,
+    sleeps.data,
     profile.data,
     ctx.today,
     ctx.birthDate,
@@ -250,6 +255,7 @@ export function useRecoveryAnalysis() {
       if (ctx.healthConsent) {
         void health.refetch();
         void metrics.refetch();
+        void sleeps.refetch();
       }
     },
   };
