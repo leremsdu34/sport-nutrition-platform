@@ -1,5 +1,5 @@
 import type { CoachStreamEvent } from '@tandem/domain';
-import { coachToolInputSchemas } from '@tandem/validation';
+import { coachToolInputSchemas, type CoachToolName } from '@tandem/validation';
 import { describe, expect, it } from 'vitest';
 import { createFixtureData, FIX } from '../testing/fixtures';
 import { scriptedModel } from '../testing/scripted-model';
@@ -31,7 +31,7 @@ describe('définitions des outils', () => {
       Object.keys(coachToolInputSchemas).sort(),
     );
     for (const t of NUTRITION_COACH_TOOLS) {
-      const schema = coachToolInputSchemas[t.name] as unknown as {
+      const schema = coachToolInputSchemas[t.name as CoachToolName] as unknown as {
         shape?: Record<string, unknown>;
         def?: { in?: { shape?: Record<string, unknown> } };
       };

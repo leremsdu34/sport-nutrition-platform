@@ -140,6 +140,7 @@ describe('Edge Function coach-nutrition', () => {
     db.rows('coach_conversations').push({
       id: CONV,
       user_id: USER,
+      coach: 'nutrition',
       last_message_at: '2026-12-01T08:00:00Z',
     });
     db.rows('coach_messages').push(

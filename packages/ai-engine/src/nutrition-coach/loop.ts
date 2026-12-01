@@ -6,7 +6,7 @@ import {
   type NumberCheckResult,
 } from './number-guard';
 import { NUTRITION_COACH_SYSTEM } from './prompt';
-import type { Toolbox } from './toolbox';
+import type { ToolOutcome } from './toolbox';
 import { NUTRITION_COACH_TOOLS, type ToolDefinition } from './tools';
 
 /**
@@ -81,9 +81,18 @@ export class ModelError extends Error {
   }
 }
 
+/** Outils d'un coach : libellé affiché et exécution contrôlée. */
+export interface CoachToolbox {
+  label(name: string): string;
+  run(name: string, input: unknown): Promise<ToolOutcome>;
+}
+
 export interface TurnInput {
   model: ModelCall;
-  toolbox: Toolbox;
+  toolbox: CoachToolbox;
+  /** Prompt système et outils du coach (alimentaire par défaut). */
+  system?: string;
+  tools?: readonly ToolDefinition[];
   /** Messages précédents de la conversation (texte seul, du plus ancien au plus récent). */
   history: readonly { role: 'user' | 'assistant'; content: string }[];
   userMessage: string;
@@ -135,9 +144,9 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
   const call = async () => {
     const res = await input.model(
       {
-        system: NUTRITION_COACH_SYSTEM,
+        system: input.system ?? NUTRITION_COACH_SYSTEM,
         messages,
-        tools: NUTRITION_COACH_TOOLS,
+        tools: input.tools ?? NUTRITION_COACH_TOOLS,
         effort: input.effort,
         maxTokens: MAX_TOKENS[input.effort],
       },

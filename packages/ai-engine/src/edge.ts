@@ -3,3 +3,4 @@
  * dont les fonctions ont besoin.
  */
 export { createNutritionCoachHandler, envFrom } from './nutrition-coach/handler';
+export { createSportCoachHandler } from './sport-coach/handler';

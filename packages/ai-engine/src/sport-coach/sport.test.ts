@@ -1,0 +1,382 @@
+import type { CoachStreamEvent, TrainingChangePayload } from '@tandem/domain';
+import { sportToolInputSchemas, type SportToolName } from '@tandem/validation';
+import { describe, expect, it } from 'vitest';
+import type { CoachEnv } from '../nutrition-coach/handler';
+import { toGeminiSchema } from '../nutrition-coach/gemini';
+import type { NewProposal } from '../nutrition-coach/toolbox';
+import { FakeDb, fakeClient } from '../testing/fake-supabase';
+import { scriptedModel, type ScriptStep } from '../testing/scripted-model';
+import {
+  createSportFixtureData,
+  SPORT_FIX,
+  type SportFixtureOptions,
+} from '../testing/sport-fixtures';
+import { createSportCoachHandler } from './handler';
+import { createSportToolbox } from './toolbox';
+import { SPORT_COACH_TOOLS } from './tools';
+
+function toolbox(opts: SportFixtureOptions = {}) {
+  const data = createSportFixtureData(opts);
+  const saved: NewProposal[] = [];
+  const tb = createSportToolbox({
+    data,
+    today: SPORT_FIX.today,
+    saveProposal: (p) => {
+      saved.push(p);
+      return Promise.resolve(`prop-${saved.length}`);
+    },
+  });
+  return { tb, saved, data };
+}
+
+const nullStep = {
+  duration_s: null,
+  distance_m: null,
+  pace_min_s_per_km: null,
+  pace_max_s_per_km: null,
+  note: null,
+  times: null,
+  steps: null,
+  exercise_id: null,
+  sets: null,
+  reps: null,
+  load_kg: null,
+  rest_s: null,
+};
+const session = (over: Record<string, unknown>) => ({
+  sport: 'running',
+  title: 'Footing',
+  scheduled_on: '2026-12-04',
+  start_time: '18:00',
+  planned_duration_min: 40,
+  planned_distance_m: null,
+  target_rpe: 4,
+  session_type: 'easy',
+  steps: [],
+  notes: null,
+  ...over,
+});
+const moveFractionne = {
+  planned_session_id: SPORT_FIX.ids.fractionne,
+  sport: null,
+  title: null,
+  scheduled_on: '2026-12-04',
+  start_time: null,
+  planned_duration_min: null,
+  planned_distance_m: null,
+  target_rpe: null,
+  session_type: null,
+  steps: null,
+  notes: null,
+};
+
+describe('définitions des outils du coach sportif', () => {
+  it('mêmes outils et mêmes clés que les schémas Zod', () => {
+    expect(SPORT_COACH_TOOLS.map((t) => t.name).sort()).toEqual(
+      Object.keys(sportToolInputSchemas).sort(),
+    );
+    for (const t of SPORT_COACH_TOOLS) {
+      const schema = sportToolInputSchemas[t.name as SportToolName] as unknown as {
+        shape?: Record<string, unknown>;
+        def?: { in?: { shape?: Record<string, unknown> } };
+      };
+      const shape = schema.shape ?? schema.def?.in?.shape;
+      if (shape)
+        expect(Object.keys(t.input_schema.properties).sort(), t.name).toEqual(
+          Object.keys(shape).sort(),
+        );
+      expect(t.strict).toBe(true);
+    }
+  });
+
+  it('se traduisent pour Gemini (enum nullable sans null)', () => {
+    const t = SPORT_COACH_TOOLS.find((x) => x.name === 'propose_training_change')!;
+    const g = toGeminiSchema(t.input_schema) as {
+      properties: { creates: { items: { properties: Record<string, Record<string, unknown>> } } };
+    };
+    const type = g.properties.creates.items.properties.session_type!;
+    expect(type.nullable).toBe(true);
+    expect(type.enum).not.toContain(null);
+    expect(type.type).toBe('STRING');
+  });
+});
+
+describe('outils de lecture', () => {
+  it('état d’entraînement calculé par les moteurs', async () => {
+    const { tb } = toolbox();
+    const out = await tb.run('get_training_status', {});
+    expect(out.isError).toBe(false);
+    const v = JSON.parse(out.content);
+    expect(v.recent_weekly_load_4w).toBeGreaterThan(0);
+    expect(v.weekly_loads).toHaveLength(6);
+    expect(v.srpe.ratio).not.toBeNull();
+    expect(v.readiness.signals.map((s: { code: string }) => s.code)).toContain('checkin_missing');
+    expect(v.algorithms).toEqual(['recovery.load_metrics@1.0.0', 'recovery.readiness@1.1.0']);
+  });
+
+  it('calendrier avec id et structure lisible', async () => {
+    const { tb } = toolbox();
+    const v = JSON.parse(
+      (await tb.run('get_training_calendar', { from: '2026-11-30', to: '2026-12-06' })).content,
+    );
+    const f = v.planned.find((p: { id: string }) => p.id === SPORT_FIX.ids.fractionne);
+    expect(f.structure).toBe(
+      'échauffement 15 min, 6 × (800 m à 4:15-4:25/km + 2 min), retour au calme 10 min',
+    );
+    expect(v.done).toHaveLength(1); // lundi 30 : musculation
+  });
+
+  it('historique : volume, allure moyenne, volume par groupe musculaire', async () => {
+    const { tb } = toolbox();
+    const v = JSON.parse(
+      (await tb.run('get_training_history', { from: '2026-11-02', to: '2026-11-29' })).content,
+    );
+    expect(v.sessions).toBe(20);
+    expect(v.running.runs).toBe(12);
+    expect(v.running.avg_pace).toMatch(/^\d:\d\d\/km$/);
+    expect(v.strength_volume[0]).toMatchObject({ group: 'quadriceps', working_sets: 24 });
+  });
+
+  it('refuse une période trop longue', async () => {
+    const { tb } = toolbox();
+    const out = await tb.run('get_training_calendar', { from: '2026-12-01', to: '2027-03-01' });
+    expect(out.isError).toBe(true);
+  });
+});
+
+describe('proposition de programme', () => {
+  it('déplace le fractionné et ajoute un footing : contrôlé, carte calculée par le moteur', async () => {
+    const { tb, saved } = toolbox();
+    const out = await tb.run('propose_training_change', {
+      title: 'Fractionné vendredi',
+      rationale: 'Tu as signalé une réunion jeudi soir.',
+      block: false,
+      creates: [session({ scheduled_on: '2026-12-02' })],
+      updates: [moveFractionne],
+      cancels: [],
+    });
+    expect(out.isError, out.content).toBe(false);
+    expect(out.proposal?.kind).toBe('training_change');
+    const p = saved[0]!;
+    expect(p.validationLevel).toBe('confirm');
+    const payload = p.payload as TrainingChangePayload;
+    expect(payload.updates).toEqual([
+      {
+        id: SPORT_FIX.ids.fractionne,
+        base_updated_at: '2026-11-01T08:00:00.000000+00:00',
+        changes: { scheduled_on: '2026-12-04' },
+      },
+    ]);
+    expect(payload.creates[0]).toMatchObject({ running_type: 'easy', structure: [] });
+    expect(p.computed.training?.operations.map((o) => o.op)).toEqual(['create', 'update']);
+    expect(p.algorithms).toEqual(['coach.training_validation@1.0.0']);
+  });
+
+  it('séance structurée : étapes rangées au format de l’app', async () => {
+    const { tb, saved } = toolbox();
+    const out = await tb.run('propose_training_change', {
+      title: 'Seuil',
+      rationale: 'Travail au seuil.',
+      block: false,
+      creates: [
+        session({
+          scheduled_on: '2026-12-05',
+          session_type: 'threshold',
+          target_rpe: 6,
+          planned_duration_min: 50,
+          steps: [
+            { ...nullStep, kind: 'warmup', duration_s: 900 },
+            {
+              ...nullStep,
+              kind: 'repeat',
+              times: 3,
+              steps: [
+                {
+                  kind: 'run',
+                  duration_s: 480,
+                  distance_m: null,
+                  pace_min_s_per_km: 275,
+                  pace_max_s_per_km: 285,
+                  note: null,
+                },
+                {
+                  kind: 'recovery',
+                  duration_s: 120,
+                  distance_m: null,
+                  pace_min_s_per_km: null,
+                  pace_max_s_per_km: null,
+                  note: null,
+                },
+              ],
+            },
+            { ...nullStep, kind: 'cooldown', duration_s: 600 },
+          ],
+        }),
+      ],
+      updates: [],
+      cancels: [],
+    });
+    expect(out.isError, out.content).toBe(false);
+    const draft = (saved[0]!.payload as TrainingChangePayload).creates[0]!;
+    expect(draft.structure[1]).toEqual({
+      kind: 'repeat',
+      times: 3,
+      steps: [
+        { kind: 'run', duration_s: 480, pace_min_s_per_km: 275, pace_max_s_per_km: 285 },
+        { kind: 'recovery', duration_s: 120 },
+      ],
+    });
+  });
+
+  it('état « à ménager » : la séance intense de demain est refusée, avec la raison', async () => {
+    const { tb, saved } = toolbox({ fatigueToday: 5 });
+    const out = await tb.run('propose_training_change', {
+      title: 'Fractionné demain',
+      rationale: 'Avancer le fractionné.',
+      block: false,
+      creates: [],
+      updates: [{ ...moveFractionne, scheduled_on: '2026-12-02' }],
+      cancels: [],
+    });
+    expect(out.isError).toBe(true);
+    expect(out.content).toMatch(/à ménager/);
+    expect(saved).toHaveLength(0);
+  });
+
+  it('hausse brutale de charge refusée', async () => {
+    const { tb } = toolbox();
+    const out = await tb.run('propose_training_change', {
+      title: 'Grosse semaine',
+      rationale: 'Plus de volume.',
+      block: false,
+      creates: ['2026-12-02', '2026-12-04', '2026-12-05'].map((d) =>
+        session({
+          scheduled_on: d,
+          planned_duration_min: 120,
+          target_rpe: 7,
+          session_type: 'long_run',
+        }),
+      ),
+      updates: [],
+      cancels: [],
+    });
+    expect(out.isError).toBe(true);
+    expect(out.content).toMatch(/trop brutale/);
+  });
+
+  it('un exercice inconnu est refusé', async () => {
+    const { tb } = toolbox();
+    const out = await tb.run('propose_training_change', {
+      title: 'Renfo',
+      rationale: 'Gainage.',
+      block: false,
+      creates: [
+        session({
+          sport: 'strength_training',
+          session_type: 'circuit',
+          steps: [
+            {
+              ...nullStep,
+              kind: 'exercise',
+              exercise_id: '99999999-0000-4000-8000-000000000000',
+              sets: 3,
+              reps: 10,
+            },
+          ],
+        }),
+      ],
+      updates: [],
+      cancels: [],
+    });
+    expect(out.isError).toBe(true);
+    expect(out.content).toMatch(/exercice inconnu/);
+  });
+});
+
+// ---------- Edge Function ----------
+const env: CoachEnv = {
+  supabaseUrl: 'http://localhost',
+  anonKey: 'anon',
+  serviceRoleKey: 'service',
+  provider: 'gemini',
+  apiKey: 'test-key',
+  model: null,
+  disabled: false,
+  dailyMessageLimit: 10,
+  monthlyTokenLimit: 100_000,
+  allowedOrigins: ['http://localhost:8081'],
+};
+const USER = 'aaaaaaaa-0000-4000-8000-00000000000a';
+
+async function events(res: Response): Promise<CoachStreamEvent[]> {
+  return (await res.text())
+    .split('\n\n')
+    .filter((l) => l.startsWith('data: '))
+    .map((l) => JSON.parse(l.slice(6)) as CoachStreamEvent);
+}
+
+describe('Edge Function coach-sport', () => {
+  it('lit la charge, propose un changement de programme et trace le coach sportif', async () => {
+    const db = new FakeDb();
+    db.rpc.has_consent = true;
+    db.rows('user_profiles').push({ user_id: USER, timezone: 'Europe/Paris' });
+    const steps: ScriptStep[] = [
+      {
+        tools: [
+          { name: 'get_training_status', input: {} },
+          { name: 'get_training_calendar', input: { from: '2026-11-30', to: '2026-12-06' } },
+        ],
+      },
+      {
+        tools: [
+          {
+            name: 'propose_training_change',
+            input: {
+              title: 'Fractionné vendredi',
+              rationale: 'Réunion jeudi.',
+              block: false,
+              creates: [],
+              updates: [moveFractionne],
+              cancels: [],
+            },
+          },
+        ],
+      },
+      {
+        text: (r) =>
+          `Ta charge récente est de ${JSON.parse(r[0] as string).recent_weekly_load_4w} par semaine. Je te propose de décaler le fractionné à vendredi.`,
+      },
+    ];
+    const model = scriptedModel(steps);
+    const handler = createSportCoachHandler({
+      env,
+      createUserClient: () => fakeClient(db, USER) as never,
+      createServiceClient: () => fakeClient(db, null) as never,
+      createSportData: () => createSportFixtureData(),
+      createModel: () => model,
+      now: () => new Date('2026-12-01T09:00:00Z'),
+    });
+    const ev = await events(
+      await handler(
+        new Request('http://localhost/functions/v1/coach-sport', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer jwt' },
+          body: JSON.stringify({ message: 'Je ne peux pas jeudi soir, on décale ?' }),
+        }),
+      ),
+    );
+    expect(ev.map((e) => e.type)).toContain('proposal');
+    expect(ev.at(-1)?.type).toBe('done');
+    expect(model.requests[0]?.system).toMatch(/coach sportif de Tandem/);
+    expect(model.requests[0]?.tools.map((t) => t.name)).toContain('propose_training_change');
+    expect(db.rows('coach_conversations')[0]).toMatchObject({ coach: 'sport' });
+    expect(db.rows('coach_proposals')[0]).toMatchObject({
+      coach: 'sport',
+      kind: 'training_change',
+    });
+    expect(db.rows('ai_usage')[0]).toMatchObject({ coach: 'sport', prompt_version: '1.0.0' });
+    expect(db.rows('audit_logs')[0]).toMatchObject({ actor: 'coach.sport' });
+    const answer = db.rows('coach_messages').find((m) => m.role === 'assistant');
+    expect(answer?.number_check).toMatchObject({ ok: true });
+  });
+});

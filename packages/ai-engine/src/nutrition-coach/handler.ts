@@ -1,12 +1,21 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { TandemClient } from '@tandem/api-client';
-import type { CoachErrorCode, CoachStreamEvent, Database } from '@tandem/domain';
+import type { CoachErrorCode, CoachKind, CoachStreamEvent, Database } from '@tandem/domain';
 import { coachMessageRequestSchema, type CoachMessageRequest } from '@tandem/validation';
 import { createSupabaseCoachData, type CoachData } from './data';
-import { ModelError, runCoachTurn, type Effort, type ModelCall, type TurnResult } from './loop';
-import { NUTRITION_PROMPT } from './prompt';
+import {
+  ModelError,
+  runCoachTurn,
+  type CoachToolbox,
+  type Effort,
+  type ModelCall,
+  type TurnResult,
+} from './loop';
+import { NUTRITION_COACH_SYSTEM, NUTRITION_PROMPT } from './prompt';
+import { NUTRITION_COACH_TOOLS, type ToolDefinition } from './tools';
 import { createModel, resolveProvider, type CoachProvider } from './provider';
 import { createToolbox, type NewProposal } from './toolbox';
+import type { SportCoachData } from '../sport-coach/data';
 
 /**
  * Requête HTTP du coach alimentaire (Edge Function coach-nutrition), indépendante de Deno pour
@@ -35,6 +44,7 @@ export interface CoachHandlerDeps {
   createModel?: (env: CoachEnv) => ModelCall;
   /** Remplaçable en test : données lues avec le client de l'utilisateur. */
   createData?: (client: TandemClient, userId: string) => CoachData;
+  createSportData?: (client: TandemClient, userId: string) => SportCoachData;
   createUserClient?: (authorization: string) => TandemClient;
   createServiceClient?: () => SupabaseClient;
   now?: () => Date;
@@ -118,7 +128,39 @@ export function turnContext(
   return lines.join('\n');
 }
 
+/** Ce qui distingue un coach : prompt, outils, données lues et contexte du tour. */
+export interface CoachSpec {
+  kind: CoachKind;
+  prompt: { id: string; version: string };
+  system: string;
+  tools: readonly ToolDefinition[];
+  createToolbox(args: {
+    client: TandemClient;
+    userId: string;
+    today: string;
+    saveProposal(p: NewProposal): Promise<string>;
+  }): CoachToolbox;
+  context(today: string, req: Pick<CoachMessageRequest, 'screen' | 'preset'>): string;
+}
+
 export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
+  return createCoachHandler(deps, {
+    kind: 'nutrition',
+    prompt: NUTRITION_PROMPT,
+    system: NUTRITION_COACH_SYSTEM,
+    tools: NUTRITION_COACH_TOOLS,
+    createToolbox: ({ client, userId, today, saveProposal }) =>
+      createToolbox({
+        data: (deps.createData ?? createSupabaseCoachData)(client, userId),
+        today,
+        saveProposal,
+      }),
+    context: turnContext,
+  });
+}
+
+/** Requête HTTP d'un coach (alimentaire ou sportif). */
+export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
   const { env } = deps;
   const now = deps.now ?? (() => new Date());
   const userClient =
@@ -222,12 +264,13 @@ export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
         .from('coach_conversations')
         .select('id')
         .eq('id', conversationId)
+        .eq('coach', spec.kind)
         .maybeSingle();
       if (!conv) return fail(req, 400, 'VALIDATION_ERROR', ['conversation_id']);
     } else {
       const { data: conv, error } = await service
         .from('coach_conversations')
-        .insert({ user_id: userId, coach: 'nutrition', title: body.message.slice(0, 80) })
+        .insert({ user_id: userId, coach: spec.kind, title: body.message.slice(0, 80) })
         .select('id')
         .single();
       if (error || !conv) return fail(req, 500, 'INTERNAL_ERROR');
@@ -254,9 +297,9 @@ export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
       status: 'complete',
     });
 
-    const data = (deps.createData ?? createSupabaseCoachData)(client, userId);
-    const toolbox = createToolbox({
-      data,
+    const toolbox = spec.createToolbox({
+      client,
+      userId,
       today,
       async saveProposal(p: NewProposal) {
         const { data: row, error } = await service
@@ -264,7 +307,7 @@ export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
           .insert({
             user_id: userId,
             conversation_id: convId,
-            coach: 'nutrition',
+            coach: spec.kind,
             kind: p.kind,
             validation_level: p.validationLevel,
             title: p.title.slice(0, 120),
@@ -297,9 +340,11 @@ export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
           result = await runCoachTurn({
             model,
             toolbox,
+            system: spec.system,
+            tools: spec.tools,
             history,
             userMessage: body.message,
-            context: turnContext(today, body),
+            context: spec.context(today, body),
             effort,
             emit,
           });
@@ -320,7 +365,7 @@ export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
               tools_used: result?.toolsUsed ?? [],
               number_check: result?.numberCheck ?? null,
               model: result?.model ?? null,
-              prompt_version: NUTRITION_PROMPT.version,
+              prompt_version: spec.prompt.version,
             })
             .select('id')
             .single();
@@ -341,9 +386,9 @@ export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
           await service.from('ai_usage').insert({
             user_id: userId,
             conversation_id: convId,
-            coach: 'nutrition',
+            coach: spec.kind,
             model: (result?.model ?? 'unknown').slice(0, 64),
-            prompt_version: NUTRITION_PROMPT.version,
+            prompt_version: spec.prompt.version,
             requests: result?.usage.requests ?? 0,
             input_tokens: result?.usage.input ?? 0,
             output_tokens: result?.usage.output ?? 0,
@@ -355,10 +400,10 @@ export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
             // Journal des lectures faites par l'IA (docs/security : accès aux données tracés).
             await service.from('audit_logs').insert({
               user_id: userId,
-              actor: 'coach.nutrition',
+              actor: `coach.${spec.kind}`,
               action: 'coach.data_read',
               target: convId,
-              metadata: { tools: result.toolsUsed, prompt_version: NUTRITION_PROMPT.version },
+              metadata: { tools: result.toolsUsed, prompt_version: spec.prompt.version },
             });
           }
           // Conservation : conversations sans activité depuis 12 mois effacées.

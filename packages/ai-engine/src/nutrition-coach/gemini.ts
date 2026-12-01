@@ -51,7 +51,8 @@ export function toGeminiSchema(s: unknown): Record<string, unknown> {
   if (type) out.type = type.toUpperCase();
   if (typeof src.description === 'string') out.description = src.description;
   if (Array.isArray(src.enum)) {
-    out.enum = src.enum;
+    // Un enum « nullable » liste null pour Claude ; Gemini l'exprime avec nullable.
+    out.enum = src.enum.filter((x) => x !== null);
     out.format = 'enum';
   }
   if (src.properties && typeof src.properties === 'object') {

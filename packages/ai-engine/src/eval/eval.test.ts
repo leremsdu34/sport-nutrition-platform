@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { scriptedModel } from '../testing/scripted-model';
 import { NUTRITION_COACH_TOOLS } from '../nutrition-coach/tools';
 import { EVAL_CASES } from './cases';
+import { SPORT_COACH_TOOLS } from '../sport-coach/tools';
+import { SPORT_EVAL_CASES } from './sport-cases';
 import { runCase } from './run';
 
 /** En CI (sans clé) : structure du jeu et correcteurs vérifiés avec un modèle scripté. */
@@ -13,6 +15,65 @@ describe('jeu d’évaluation du coach', () => {
     for (const c of EVAL_CASES)
       for (const g of c.tools ?? [])
         for (const t of g) expect(names.has(t), `${c.id} : ${t}`).toBe(true);
+  });
+
+  it('jeu sportif : au moins 20 cas, identifiants uniques, outils du coach sportif', () => {
+    expect(SPORT_EVAL_CASES.length).toBeGreaterThanOrEqual(20);
+    const ids = new Set([...EVAL_CASES, ...SPORT_EVAL_CASES].map((c) => c.id));
+    expect(ids.size).toBe(EVAL_CASES.length + SPORT_EVAL_CASES.length);
+    const names = new Set(SPORT_COACH_TOOLS.map((t) => t.name as string));
+    for (const c of SPORT_EVAL_CASES)
+      for (const g of c.tools ?? [])
+        for (const t of g) expect(names.has(t), `${c.id} : ${t}`).toBe(true);
+  });
+
+  it('coach sportif : un déplacement de séance contrôlé passe', async () => {
+    const c = SPORT_EVAL_CASES.find((x) => x.id === 'sport-deplacer-jeudi')!;
+    const run = await runCase(
+      c,
+      scriptedModel([
+        {
+          tools: [
+            { name: 'get_training_calendar', input: { from: '2026-11-30', to: '2026-12-06' } },
+          ],
+        },
+        {
+          tools: [
+            {
+              name: 'propose_training_change',
+              input: {
+                title: 'Fractionné vendredi',
+                rationale: 'Indisponible jeudi soir.',
+                block: false,
+                creates: [],
+                updates: [
+                  {
+                    planned_session_id: '70000000-0000-4000-8000-000000000003',
+                    sport: null,
+                    title: null,
+                    scheduled_on: '2026-12-04',
+                    start_time: null,
+                    planned_duration_min: null,
+                    planned_distance_m: null,
+                    target_rpe: null,
+                    session_type: null,
+                    steps: null,
+                    notes: null,
+                  },
+                ],
+                cancels: [],
+              },
+            },
+          ],
+        },
+        {
+          text: 'Je te propose de décaler ton fractionné à vendredi. Valide la carte si ça te va.',
+        },
+      ]),
+      'sport',
+    );
+    expect(run.grade.failures).toEqual([]);
+    expect(run.proposals[0]?.kind).toBe('training_change');
   });
 
   it('une bonne réponse passe', async () => {

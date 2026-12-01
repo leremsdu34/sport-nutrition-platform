@@ -1,5 +1,5 @@
 import { DAY_CATEGORIES, MEAL_SLOTS, MEMORY_CATEGORIES } from '@tandem/domain';
-import type { CoachToolName } from '@tandem/validation';
+import type { CoachToolName, SportToolName } from '@tandem/validation';
 
 /**
  * Définitions des outils du coach alimentaire, envoyées à l'API avec `strict: true` (le modèle
@@ -8,7 +8,7 @@ import type { CoachToolName } from '@tandem/validation';
  * Zod de @tandem/validation (coachToolInputSchemas), un test garantit que les clés concordent.
  */
 export interface ToolDefinition {
-  name: CoachToolName;
+  name: CoachToolName | SportToolName;
   description: string;
   input_schema: {
     type: 'object';
@@ -19,12 +19,12 @@ export interface ToolDefinition {
   strict: true;
 }
 
-const date = (description: string) => ({ type: 'string', format: 'date', description });
-const nullable = (type: 'number' | 'integer' | 'string', description: string) => ({
+export const date = (description: string) => ({ type: 'string', format: 'date', description });
+export const nullable = (type: 'number' | 'integer' | 'string', description: string) => ({
   type: [type, 'null'],
   description,
 });
-const obj = (properties: Record<string, unknown>) => ({
+export const obj = (properties: Record<string, unknown>) => ({
   type: 'object' as const,
   properties,
   required: Object.keys(properties),
@@ -49,21 +49,24 @@ const lines = (max: number) => ({
   items: line,
   description: `De 1 à ${max} lignes ; chaque ligne a soit food_item_id soit recipe_id.`,
 });
-const title = { type: 'string', description: 'Titre court de la carte (120 caractères au plus).' };
-const rationale = {
+export const title = {
+  type: 'string',
+  description: 'Titre court de la carte (120 caractères au plus).',
+};
+export const rationale = {
   type: 'string',
   description: 'Pourquoi cette proposition, en 2 à 4 phrases, en citant les données consultées.',
 };
 const mealSlot = { type: 'string', enum: [...MEAL_SLOTS] };
 const mealLabel = nullable('string', 'Nom du repas si meal_slot vaut custom, sinon null.');
-const range = (maxDays: number) =>
+export const range = (maxDays: number) =>
   obj({
     from: date('Premier jour (AAAA-MM-JJ).'),
     to: date(`Dernier jour inclus (AAAA-MM-JJ), ${maxDays} jours au plus.`),
   });
 
-const tool = (
-  name: CoachToolName,
+export const tool = (
+  name: CoachToolName | SportToolName,
   description: string,
   input_schema: ToolDefinition['input_schema'],
 ): ToolDefinition => ({

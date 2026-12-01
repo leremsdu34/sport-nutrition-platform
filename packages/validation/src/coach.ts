@@ -1,4 +1,12 @@
-import { DAY_CATEGORIES, MEAL_SLOTS, MEMORY_CATEGORIES } from '@tandem/domain';
+import {
+  DAY_CATEGORIES,
+  MEAL_SLOTS,
+  MEMORY_CATEGORIES,
+  RUNNING_SESSION_TYPES,
+  SPORT_TYPES,
+  STRENGTH_FORMATS,
+  TENNIS_SESSION_TYPES,
+} from '@tandem/domain';
 import { z } from 'zod';
 
 /**
@@ -13,6 +21,8 @@ const text = (min: number, max: number) => z.string().trim().min(min).max(max);
 // ---------- Requête de l'app ----------
 export const COACH_PRESETS = ['daily_review', 'weekly_review'] as const;
 export type CoachPreset = (typeof COACH_PRESETS)[number];
+
+export const COACH_ENDPOINTS = { nutrition: 'coach-nutrition', sport: 'coach-sport' } as const;
 
 export const coachMessageRequestSchema = z.object({
   conversation_id: uuid.nullable().optional(),
@@ -125,3 +135,100 @@ export const coachToolInputSchemas = {
 export type CoachToolName = keyof typeof coachToolInputSchemas;
 export type CoachToolInput<N extends CoachToolName> = z.infer<(typeof coachToolInputSchemas)[N]>;
 export type ProposalLineInput = z.infer<typeof proposalLineSchema>;
+
+// ---------- Coach sportif ----------
+/** Type de séance unique pour le modèle ; le serveur le range selon le sport. */
+export const SESSION_TYPES = [
+  ...RUNNING_SESSION_TYPES,
+  ...STRENGTH_FORMATS,
+  ...TENNIS_SESSION_TYPES,
+] as const;
+export const STEP_KINDS = ['warmup', 'run', 'recovery', 'cooldown', 'repeat', 'exercise'] as const;
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Heure HH:MM');
+const nInt = (min: number, max: number) => z.number().int().min(min).max(max).nullable();
+
+/** Étape « à plat » (sans union) : plus simple pour le modèle, rangée par le serveur. */
+const stepFields = {
+  duration_s: nInt(10, 14400),
+  distance_m: z.number().positive().max(100_000).nullable(),
+  pace_min_s_per_km: nInt(120, 1200),
+  pace_max_s_per_km: nInt(120, 1200),
+  note: text(1, 120).nullable(),
+};
+export const subStepSchema = z
+  .object({ kind: z.enum(['warmup', 'run', 'recovery', 'cooldown']), ...stepFields })
+  .strict();
+export const stepSchema = z
+  .object({
+    kind: z.enum(STEP_KINDS),
+    ...stepFields,
+    times: nInt(2, 50),
+    steps: z.array(subStepSchema).min(1).max(10).nullable(),
+    exercise_id: uuid.nullable(),
+    sets: nInt(1, 20),
+    reps: nInt(1, 1000),
+    load_kg: z.number().min(0).max(1000).nullable(),
+    rest_s: nInt(0, 3600),
+  })
+  .strict();
+export type StepInput = z.infer<typeof stepSchema>;
+
+const sessionFields = {
+  sport: z.enum(SPORT_TYPES),
+  title: text(1, 80).nullable(),
+  scheduled_on: isoDate,
+  start_time: hhmm.nullable(),
+  planned_duration_min: nInt(5, 600),
+  planned_distance_m: z.number().positive().max(1_000_000).nullable(),
+  target_rpe: nInt(1, 10),
+  session_type: z.enum(SESSION_TYPES).nullable(),
+  steps: z.array(stepSchema).max(30),
+  notes: text(1, 1000).nullable(),
+};
+export const sessionSpecSchema = z.object(sessionFields).strict();
+export type SessionSpec = z.infer<typeof sessionSpecSchema>;
+
+export const sessionUpdateSchema = z
+  .object({
+    planned_session_id: uuid,
+    sport: sessionFields.sport.nullable(),
+    title: sessionFields.title,
+    scheduled_on: isoDate.nullable(),
+    start_time: sessionFields.start_time,
+    planned_duration_min: sessionFields.planned_duration_min,
+    planned_distance_m: sessionFields.planned_distance_m,
+    target_rpe: sessionFields.target_rpe,
+    session_type: sessionFields.session_type,
+    steps: sessionFields.steps.nullable(),
+    notes: sessionFields.notes,
+  })
+  .strict();
+export type SessionUpdate = z.infer<typeof sessionUpdateSchema>;
+
+export const trainingChangeInputSchema = z
+  .object({
+    title: text(1, 120),
+    rationale: text(1, 1500),
+    block: z.boolean(),
+    creates: z.array(sessionSpecSchema).max(40),
+    updates: z.array(sessionUpdateSchema).max(20),
+    cancels: z.array(uuid).max(20),
+  })
+  .strict()
+  .refine((v) => v.creates.length + v.updates.length + v.cancels.length > 0, 'aucun changement');
+export type TrainingChangeInput = z.infer<typeof trainingChangeInputSchema>;
+
+export const sportToolInputSchemas = {
+  get_user_profile: z.object({}).strict(),
+  get_coach_memory: z.object({}).strict(),
+  get_exercise_library: z.object({}).strict(),
+  get_training_status: z.object({}).strict(),
+  get_training_calendar: dayRange(62),
+  get_training_history: dayRange(92),
+  propose_training_change: trainingChangeInputSchema,
+  propose_memory_update: coachToolInputSchemas.propose_memory_update,
+} as const;
+
+export type SportToolName = keyof typeof sportToolInputSchemas;
+export type SportToolInput<N extends SportToolName> = z.infer<(typeof sportToolInputSchemas)[N]>;

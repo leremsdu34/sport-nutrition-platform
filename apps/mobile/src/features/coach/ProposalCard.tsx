@@ -1,13 +1,26 @@
 import type { CoachProposalRow } from '@tandem/api-client';
-import type { ComputedLine, ProposalComputed, ProposalTotals, TargetField } from '@tandem/domain';
+import type {
+  ComputedLine,
+  ProposalComputed,
+  ProposalTotals,
+  TargetField,
+  TrainingComputed,
+} from '@tandem/domain';
 import { Button, Card, CardHeader, Chip, ProvenanceBadge, Text, Toggle } from '@tandem/ui';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { mealSlotLabels } from '@/features/nutrition/labels';
+import { sportLabels } from '@/features/sport/labels';
 
 import { useDecideProposal } from './hooks';
-import { DECISION_ERRORS, proposalKindLabels, targetFieldLabels, targetUnit } from './labels';
+import {
+  DECISION_ERRORS,
+  proposalKindLabels,
+  targetFieldLabels,
+  targetUnit,
+  trainingOpLabels,
+} from './labels';
 
 const n0 = (v: number | null | undefined) =>
   v == null ? '—' : Math.round(v).toLocaleString('fr-FR');
@@ -53,6 +66,50 @@ function Lines({ lines }: { lines: ComputedLine[] }) {
   );
 }
 
+const readinessLabels = { favorable: 'favorable', watch: 'à surveiller', ease: 'à ménager' };
+
+function Training({ t }: { t: TrainingComputed }) {
+  return (
+    <View className="gap-s8">
+      {t.operations.map((o, i) => (
+        <View key={`${o.op}-${o.date}-${i}`} className="gap-s4 rounded-control bg-surface-2 p-s8">
+          <View className="flex-row items-center justify-between gap-s8">
+            <Text
+              variant="body"
+              className={`shrink font-semibold ${o.op === 'cancel' ? 'text-ink-2 line-through' : ''}`}
+            >
+              {o.title}
+            </Text>
+            <Chip
+              label={trainingOpLabels[o.op]}
+              variant={o.op === 'cancel' ? 'neutral' : 'sport'}
+            />
+          </View>
+          <Text variant="caption">
+            {o.previous_date ? `${dateText(o.previous_date)} → ` : ''}
+            {dateText(o.date)} · {sportLabels[o.sport]}
+            {o.duration_min ? ` · ${o.duration_min} min` : ''}
+            {o.target_rpe ? ` · effort ${o.target_rpe}/10` : ''}
+          </Text>
+          {o.summary ? <Text variant="caption">{o.summary}</Text> : null}
+        </View>
+      ))}
+      {t.weeks.map((w) => (
+        <Text key={w.week_start} variant="caption">
+          Semaine du {dateText(w.week_start)} : charge prévue {n0(w.before)} →{' '}
+          <Text variant="caption" className="font-bold">
+            {n0(w.after)}
+          </Text>
+          {t.recent_weekly_load ? ` (récente : ${n0(t.recent_weekly_load)})` : ''}
+        </Text>
+      ))}
+      {t.readiness ? (
+        <Text variant="caption">État du jour : {readinessLabels[t.readiness]}</Text>
+      ) : null}
+    </View>
+  );
+}
+
 /**
  * Carte de proposition du coach (Phase 0 § 12) : chiffres recalculés par le moteur, contrôles
  * appliqués sous « Pourquoi ? », et la décision de l'utilisateur. Rien n'est appliqué sans elle.
@@ -64,6 +121,8 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
   const c = (p.computed ?? { checks: [], warnings: [] }) as unknown as ProposalComputed;
   const payload = p.payload as Record<string, unknown>;
   const explicit = p.validation_level === 'confirm_explicit';
+  const sport = p.coach === 'sport';
+  const accent = sport ? 'sport' : 'nutrition';
   const errorCode = (decide.error as { code?: string } | null)?.code;
   const error = decide.error
     ? (DECISION_ERRORS[errorCode ?? ''] ?? 'La décision n’a pas pu être enregistrée.')
@@ -79,7 +138,7 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
         right={
           <Chip
             label={proposalKindLabels[p.kind]}
-            variant={p.kind === 'memory' ? 'neutral' : 'nutrition'}
+            variant={p.kind === 'memory' ? 'neutral' : accent}
           />
         }
       />
@@ -128,6 +187,8 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
 
       {p.kind === 'memory' ? <Text variant="body">« {String(payload.content)} »</Text> : null}
 
+      {p.kind === 'training_change' && c.training ? <Training t={c.training} /> : null}
+
       {c.warnings.map((w) => (
         <Text key={w} variant="caption" className="text-warn">
           {w}
@@ -140,7 +201,7 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
         onPress={() => setWhy((v) => !v)}
         className="min-h-touch justify-center"
       >
-        <Text variant="label" className="text-nutrition">
+        <Text variant="label" className={sport ? 'text-sport' : 'text-nutrition'}>
           {why ? 'Masquer le pourquoi' : 'Pourquoi ?'}
         </Text>
       </Pressable>
@@ -154,7 +215,9 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
           ))}
           <ProvenanceBadge
             kind="computed"
-            source={p.algorithms.join(', ') || 'moteur nutritionnel'}
+            source={
+              p.algorithms.join(', ') || (sport ? 'moteur d’entraînement' : 'moteur nutritionnel')
+            }
           />
         </View>
       ) : null}
@@ -163,8 +226,16 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
         <View className="gap-s8">
           {explicit ? (
             <Toggle
-              label="Je confirme ce changement d’objectif"
-              description="Il remplace l’objectif actuel ; l’ancien reste dans l’historique."
+              label={
+                p.kind === 'training_change'
+                  ? 'Je confirme ce changement de programme'
+                  : 'Je confirme ce changement d’objectif'
+              }
+              description={
+                p.kind === 'training_change'
+                  ? 'Toutes les séances listées seront créées, modifiées ou annulées ensemble.'
+                  : 'Il remplace l’objectif actuel ; l’ancien reste dans l’historique.'
+              }
               value={confirmed}
               onValueChange={setConfirmed}
             />
@@ -172,7 +243,7 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
           <View className="flex-row gap-s8">
             <Button
               label="Valider"
-              variant="nutrition"
+              variant={accent}
               className="flex-1"
               loading={decide.isPending && decide.variables?.decision === 'accept'}
               disabled={decide.isPending || (explicit && !confirmed)}
@@ -203,7 +274,7 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
                 ? 'Refusée'
                 : 'Expirée'
           }
-          variant={p.status === 'accepted' ? 'nutrition' : 'neutral'}
+          variant={p.status === 'accepted' ? accent : 'neutral'}
         />
       )}
     </Card>
@@ -214,5 +285,6 @@ function acceptedLabel(kind: CoachProposalRow['kind']) {
   if (kind === 'meal') return 'Ajouté au plan du jour';
   if (kind === 'day_template') return 'Journée type enregistrée';
   if (kind === 'target_change') return 'Objectif mis à jour';
+  if (kind === 'training_change') return 'Programme mis à jour';
   return 'Gardé en mémoire';
 }

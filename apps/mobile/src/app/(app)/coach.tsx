@@ -1,5 +1,7 @@
 import type { CoachMessageRow, CoachProposalRow } from '@tandem/api-client';
+import type { CoachKind } from '@tandem/domain';
 import { Button, Card, CardHeader, ChoiceChip, EmptyState, Text } from '@tandem/ui';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
 
@@ -12,32 +14,48 @@ import {
   useProposals,
   type PendingTurn,
 } from '@/features/coach/hooks';
-import { COACH_AI_PROVIDER, SUGGESTED_PROMPTS } from '@/features/coach/labels';
+import {
+  COACH_AI_PROVIDER,
+  coachIntros,
+  coachLabels,
+  SUGGESTED_PROMPTS,
+} from '@/features/coach/labels';
 import { SportScreen } from '@/features/sport/components';
 
+const COACHES: readonly CoachKind[] = ['nutrition', 'sport'];
+
 /**
- * Coach IA (Phase 7, coach alimentaire) : conversation, bilans en un geste, propositions à
- * valider. Les chiffres viennent du moteur nutritionnel ; le coach interprète et propose.
+ * Coachs IA : alimentaire et sportif. Conversation, bilans en un geste, propositions à
+ * valider. Les chiffres viennent des moteurs de l'app ; le coach interprète et propose.
  */
 export default function CoachScreen() {
   const consent = useAiConsent();
+  const params = useLocalSearchParams<{ coach?: string }>();
+  const coach: CoachKind = params.coach === 'sport' ? 'sport' : 'nutrition';
   return (
-    <SportScreen
-      title="Coach IA"
-      intro="Ton coach alimentaire lit tes données, calcule avec le moteur de l’app et te propose. Rien ne change sans ta validation."
-    >
+    <SportScreen title="Coach IA" intro={coachIntros[coach]}>
+      <View className="flex-row gap-s8" accessibilityRole="tablist">
+        {COACHES.map((k) => (
+          <ChoiceChip
+            key={k}
+            label={coachLabels[k]}
+            selected={coach === k}
+            onPress={() => router.setParams({ coach: k })}
+          />
+        ))}
+      </View>
       {consent.isPending ? (
         <ActivityIndicator accessibilityLabel="Chargement" />
       ) : consent.granted ? (
-        <Chat />
+        <Chat key={coach} coach={coach} />
       ) : (
         <Card className="gap-s12">
           <CardHeader title="Activer le coach IA" />
           <Text variant="body">
-            Le coach envoie au modèle d’IA {COACH_AI_PROVIDER}, depuis nos serveurs uniquement, ce
-            dont il a besoin pour te répondre : ton profil alimentaire, tes objectifs, ton journal
-            et tes séances. Tes messages sont conservés 12 mois au plus ; tu peux tout effacer en
-            retirant ton accord dans Profil › Paramètres.
+            Les coachs envoient au modèle d’IA {COACH_AI_PROVIDER}, depuis nos serveurs uniquement,
+            ce dont ils ont besoin pour te répondre : ton profil, tes objectifs, ton journal, tes
+            séances, ta charge et ta récupération. Tes messages sont conservés 12 mois au plus ; tu
+            peux tout effacer en retirant ton accord dans Profil › Paramètres.
           </Text>
           <Button
             label="J’active le coach IA"
@@ -51,9 +69,10 @@ export default function CoachScreen() {
   );
 }
 
-function Chat() {
-  const chat = useCoachChat();
-  const conversations = useConversations();
+function Chat({ coach }: { coach: CoachKind }) {
+  const chat = useCoachChat(coach);
+  const conversations = useConversations(coach);
+  const variant = coach === 'sport' ? 'sport' : 'nutrition';
   const messages = useMessages(chat.conversationId);
   const proposals = useProposals(chat.conversationId);
   const [draft, setDraft] = useState('');
@@ -77,7 +96,14 @@ function Chat() {
           variant="secondary"
           size={36}
           disabled={chat.busy}
-          onPress={() => void chat.send('Fais-moi le bilan de ma journée.', 'daily_review')}
+          onPress={() =>
+            void chat.send(
+              coach === 'sport'
+                ? 'Fais-moi le point sur ma séance du jour.'
+                : 'Fais-moi le bilan de ma journée.',
+              'daily_review',
+            )
+          }
         />
         <Button
           label="Bilan de la semaine"
@@ -117,10 +143,14 @@ function Chat() {
         <Card className="gap-s12">
           <EmptyState
             title="Que veux-tu savoir ?"
-            body="Pose une question sur tes repas, tes objectifs ou tes séances."
+            body={
+              coach === 'sport'
+                ? 'Pose une question sur tes séances, ta charge ou ton programme.'
+                : 'Pose une question sur tes repas, tes objectifs ou tes séances.'
+            }
           />
           <View className="gap-s8">
-            {SUGGESTED_PROMPTS.map((q) => (
+            {SUGGESTED_PROMPTS[coach].map((q) => (
               <Pressable
                 key={q}
                 accessibilityRole="button"
@@ -155,14 +185,15 @@ function Chat() {
         />
         <Button
           label="Envoyer"
-          variant="nutrition"
+          variant={variant}
           disabled={chat.busy || !draft.trim()}
           loading={chat.busy}
           onPress={() => submit()}
         />
         <Text variant="caption">
-          Le coach peut se tromper : vérifie les étiquettes en cas d’allergie. Il ne remplace pas un
-          avis médical.
+          {coach === 'sport'
+            ? 'Le coach peut se tromper : écoute tes sensations. Il ne remplace pas un avis médical.'
+            : 'Le coach peut se tromper : vérifie les étiquettes en cas d’allergie. Il ne remplace pas un avis médical.'}
         </Text>
       </View>
     </View>
@@ -173,7 +204,7 @@ function Bubble({ role, children }: { role: 'user' | 'assistant'; children: Reac
   return (
     <View
       className={`max-w-[92%] gap-s4 rounded-card px-s12 py-s8 ${
-        role === 'user' ? 'self-end bg-nutrition/15' : 'self-start bg-surface'
+        role === 'user' ? 'self-end bg-surface-2' : 'self-start bg-surface'
       }`}
     >
       {children}

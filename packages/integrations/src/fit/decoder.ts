@@ -172,6 +172,7 @@ interface ReaderState {
   p: number;
   dataEnd: number;
   lastTimestamp: number | null;
+  keep: ReadonlySet<number>;
 }
 
 function readDefinition(
@@ -218,7 +219,7 @@ function readData(
 ): FitMessage | null {
   const size = def.fields.reduce((s, f) => s + f.size, 0) + def.devSize;
   if (st.p + size > st.dataEnd) throw new FitDecodeError('Message FIT tronqué.');
-  const keep = KEPT.has(def.global);
+  const keep = st.keep.has(def.global);
   const msg: FitMessage | null = keep ? { num: def.global, fields: new Map() } : null;
   let off = st.p;
   for (const f of def.fields) {
@@ -245,7 +246,11 @@ export interface FitDecodeResult {
  * Décode un fichier FIT complet. Lève FitDecodeError si le fichier n'est pas un FIT valide
  * (signature, taille, CRC) : un fichier corrompu n'est jamais importé à moitié.
  */
-export function decodeFit(input: Uint8Array): FitDecodeResult {
+export function decodeFit(
+  input: Uint8Array,
+  opts: { messages?: ReadonlySet<number> } = {},
+): FitDecodeResult {
+  const keep = opts.messages ?? KEPT;
   const bytes = input;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const messages: FitMessage[] = [];
@@ -278,7 +283,7 @@ export function decodeFit(input: Uint8Array): FitDecodeResult {
       throw new FitDecodeError('Fichier FIT corrompu (CRC).');
     }
 
-    const state: ReaderState = { p: dataStart, dataEnd, lastTimestamp: null };
+    const state: ReaderState = { p: dataStart, dataEnd, lastTimestamp: null, keep };
     const defs = new Map<number, Definition>();
     while (state.p < dataEnd) {
       const header = bytes[state.p++] as number;

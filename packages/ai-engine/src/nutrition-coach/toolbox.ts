@@ -537,7 +537,7 @@ export function createToolbox(opts: ToolboxOptions) {
 
 export type Toolbox = ReturnType<typeof createToolbox>;
 
-function isOutcome(v: unknown): v is ToolOutcome {
+export function isOutcome(v: unknown): v is ToolOutcome {
   return (
     typeof v === 'object' &&
     v !== null &&

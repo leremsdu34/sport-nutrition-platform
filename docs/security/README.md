@@ -62,3 +62,10 @@
 - Fichiers : lus sur l'appareil, jamais envoyés ni stockés ; seuls les résumés normalisés partent
   vers la base. Taille limitée à 25 Mo, fichier corrompu refusé en entier (CRC).
 - Play Store : la publication exigera la déclaration des accès Health Connect dans la Play Console.
+
+### Coach sportif (Phase 8)
+
+Même Edge Function partagée (`coach-sport`), mêmes secrets, quotas, journal `coach.data_read`
+(acteur `coach.sport`) et consentement `ai_coach`. Lectures avec le jeton de l'utilisateur : les
+mesures de santé (FC de repos, VFC, douleur) ne sont visibles qu'avec le consentement santé. Le
+fichier FIT Garmin est créé sur l'appareil, jamais envoyé à un serveur.

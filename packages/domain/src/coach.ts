@@ -4,11 +4,25 @@
  * Les listes contrôlées par CHECK en base sont vérifiées par test (coach.test.ts).
  */
 import type { MealSlot } from './nutrition';
+import type { SportType } from './profile';
+import type { ReadinessLevel } from './recovery';
+import type {
+  RunningSessionType,
+  StrengthFormat,
+  StructureItem,
+  TennisSessionType,
+} from './training';
 
 export const COACH_KINDS = ['nutrition', 'sport'] as const;
 export type CoachKind = (typeof COACH_KINDS)[number];
 
-export const PROPOSAL_KINDS = ['meal', 'day_template', 'target_change', 'memory'] as const;
+export const PROPOSAL_KINDS = [
+  'meal',
+  'day_template',
+  'target_change',
+  'memory',
+  'training_change',
+] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
 export const PROPOSAL_STATUSES = ['pending', 'accepted', 'rejected', 'expired'] as const;
@@ -86,6 +100,63 @@ export interface MemoryProposalPayload {
   replaces_id: string | null;
 }
 
+/** Séance prévue proposée par le coach sportif (colonnes de planned_sessions). */
+export interface SessionDraft {
+  sport: SportType;
+  title: string | null;
+  scheduled_on: string;
+  start_time: string | null;
+  planned_duration_min: number | null;
+  planned_distance_m: number | null;
+  target_rpe: number | null;
+  running_type: RunningSessionType | null;
+  strength_format: StrengthFormat | null;
+  tennis_type: TennisSessionType | null;
+  structure: StructureItem[];
+  notes: string | null;
+}
+
+/**
+ * Modification du programme (coach sportif) : créations, modifications (dont déplacement) et
+ * annulations de séances prévues, appliquées ensemble ou pas du tout. Les séances modifiées
+ * portent leur date de mise à jour lue par le serveur : une séance changée depuis n'est pas
+ * réécrite.
+ */
+export interface TrainingChangePayload {
+  creates: SessionDraft[];
+  updates: { id: string; base_updated_at: string; changes: Partial<SessionDraft> }[];
+  cancels: { id: string; base_updated_at: string }[];
+  /** Les créations forment un bloc (series_id commun), par exemple un cycle de plusieurs semaines. */
+  block: boolean;
+}
+
+export type TrainingOperationKind = 'create' | 'update' | 'cancel';
+
+/** Ligne affichée sur la carte d'une modification du programme. */
+export interface TrainingOperationView {
+  op: TrainingOperationKind;
+  sport: SportType;
+  title: string;
+  date: string;
+  /** Date avant déplacement. */
+  previous_date: string | null;
+  duration_min: number | null;
+  target_rpe: number | null;
+  /** Charge prévue (durée × effort, méthode sRPE) ; null si durée ou effort manquant. */
+  load: number | null;
+  /** Résumé de la séance structurée (étapes, exercices). */
+  summary: string | null;
+}
+
+export interface TrainingComputed {
+  operations: TrainingOperationView[];
+  /** Charge prévue par semaine concernée, avant et après la modification (sRPE). */
+  weeks: { week_start: string; before: number; after: number; unknown_sessions: number }[];
+  /** Charge réalisée moyenne des 4 dernières semaines (sRPE), null sans historique. */
+  recent_weekly_load: number | null;
+  readiness: ReadinessLevel | null;
+}
+
 /** Ce que la carte affiche, calculé par le moteur au moment de la proposition. */
 export interface ProposalComputed {
   lines?: ComputedLine[];
@@ -102,12 +173,14 @@ export interface ProposalComputed {
   before?: Partial<Record<TargetField, number | null>>;
   after?: Partial<Record<TargetField, number | null>>;
   dayTypeName?: string;
+  /** Modification du programme sportif. */
+  training?: TrainingComputed;
   /** Contrôles appliqués (texte court, affiché sous « Pourquoi ? »). */
   checks: string[];
   warnings: string[];
 }
 
-/** Événements envoyés par l'Edge Function coach-nutrition (Server-Sent Events). */
+/** Événements envoyés par les Edge Functions des coachs (Server-Sent Events). */
 export type CoachStreamEvent =
   | { type: 'conversation'; conversationId: string }
   | { type: 'status'; tool: string; label: string }
@@ -146,4 +219,9 @@ export const COACH_TOOL_LABELS: Record<string, string> = {
   create_day_template_proposal: 'une proposition de journée type',
   propose_target_change: 'une proposition d’objectif',
   propose_memory_update: 'une proposition de mémoire',
+  get_training_status: 'ta charge et ta récupération',
+  get_training_history: 'ton historique d’entraînement',
+  get_exercise_library: 'la bibliothèque d’exercices',
+  get_training_calendar: 'ton calendrier sportif',
+  propose_training_change: 'une proposition de programme',
 };

@@ -4,7 +4,7 @@ import {
   sendCoachMessage,
   type CoachService,
 } from '@tandem/api-client';
-import type { CoachStreamEvent, MemoryCategory } from '@tandem/domain';
+import type { CoachKind, CoachStreamEvent, MemoryCategory } from '@tandem/domain';
 import type { CoachPreset } from '@tandem/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetch as expoFetch } from 'expo/fetch';
@@ -17,7 +17,7 @@ import { supabase } from '@/lib/supabase';
 
 export const coachKeys = {
   all: ['coach'] as const,
-  conversations: ['coach', 'conversations'] as const,
+  conversations: (coach: CoachKind) => ['coach', 'conversations', coach] as const,
   messages: (id: string) => ['coach', 'messages', id] as const,
   proposals: (id: string) => ['coach', 'proposals', id] as const,
   memory: ['coach', 'memory'] as const,
@@ -39,11 +39,11 @@ export function useAiConsent() {
   };
 }
 
-export function useConversations() {
+export function useConversations(coach: CoachKind) {
   const s = useCoachService();
   return useQuery({
-    queryKey: coachKeys.conversations,
-    queryFn: () => s!.listConversations(),
+    queryKey: coachKeys.conversations(coach),
+    queryFn: () => s!.listConversations(coach),
     enabled: s !== null,
   });
 }
@@ -75,8 +75,9 @@ export function useDecideProposal() {
       s!.decideProposal(v.id, v.decision, v.explicit ?? false),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: coachKeys.all });
-      // Un repas, une journée type ou un objectif accepté change les données nutrition.
+      // Une proposition acceptée change les données nutrition ou le programme sportif.
       void qc.invalidateQueries({ queryKey: ['nutrition'] });
+      void qc.invalidateQueries({ queryKey: ['sport'] });
     },
   });
 }
@@ -109,8 +110,8 @@ export interface PendingTurn {
   error: string | null;
 }
 
-/** Conversation avec le coach : envoi, flux de la réponse, rechargement à la fin. */
-export function useCoachChat() {
+/** Conversation avec un coach : envoi, flux de la réponse, rechargement à la fin. */
+export function useCoachChat(coach: CoachKind) {
   const qc = useQueryClient();
   const session = useSessionStore((s) => s.session);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -144,6 +145,7 @@ export function useCoachChat() {
           anonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY as string,
           accessToken: session.access_token,
           request: { conversation_id: conv, message: text, screen, preset },
+          coach,
           onEvent,
           // Toujours appeler fetch hors de l'objet d'options (sinon « Illegal invocation » sur le web).
           fetch: ((url: string, init: RequestInit) =>
@@ -157,7 +159,7 @@ export function useCoachChat() {
             qc.invalidateQueries({ queryKey: coachKeys.proposals(conv) }),
           ]);
         }
-        void qc.invalidateQueries({ queryKey: coachKeys.conversations });
+        void qc.invalidateQueries({ queryKey: coachKeys.conversations(coach) });
         setPending((p) => (p && p.error ? p : null));
       } catch (e) {
         console.warn('coach', e instanceof Error ? e.message : e);
@@ -170,7 +172,7 @@ export function useCoachChat() {
         busy.current = false;
       }
     },
-    [conversationId, qc, session],
+    [coach, conversationId, qc, session],
   );
 
   return {

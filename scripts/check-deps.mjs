@@ -23,6 +23,8 @@ const rules = {
     '@tandem/shared',
     '@tandem/validation',
     '@tandem/nutrition-engine',
+    '@tandem/training-engine',
+    '@tandem/recovery-engine',
   ],
   'ai-engine': [
     '@tandem/domain',
@@ -30,6 +32,8 @@ const rules = {
     '@tandem/validation',
     '@tandem/nutrition-engine',
     '@tandem/coach-coordination',
+    '@tandem/training-engine',
+    '@tandem/recovery-engine',
     '@tandem/api-client',
     '@supabase/supabase-js',
     '@anthropic-ai/sdk',

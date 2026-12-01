@@ -15,6 +15,13 @@ const sql = readFileSync(
   ),
   'utf8',
 );
+// La liste des types de proposition a été élargie par la migration du coach sportif.
+const sportSql = readFileSync(
+  fileURLToPath(
+    new URL('../../../supabase/migrations/20261203090000_sport_coach.sql', import.meta.url),
+  ),
+  'utf8',
+);
 const quoted = (s: string) => [...s.matchAll(/'([^']+)'/g)].map((x) => x[1] as string);
 function checkValues(column: string): string[] {
   const m = new RegExp(`check \\(${column} in \\(([^)]*)`, 'i').exec(sql);
@@ -24,7 +31,10 @@ function checkValues(column: string): string[] {
 
 describe('listes contrôlées ↔ migration du coach', () => {
   it('coachs', () => expect(checkValues('coach')).toEqual([...COACH_KINDS]));
-  it('types de proposition', () => expect(checkValues('kind')).toEqual([...PROPOSAL_KINDS]));
+  it('types de proposition', () => {
+    const m = /check \(kind in \(([^)]*)/i.exec(sportSql);
+    expect(quoted(m?.[1] ?? '')).toEqual([...PROPOSAL_KINDS]);
+  });
   it('statuts', () => expect(checkValues('status')).toEqual(['complete', 'error', 'refused']));
   it('statuts de proposition', () => {
     const m = /status\s+text not null default 'pending'\s+check \(status in \(([^)]*)/i.exec(sql);

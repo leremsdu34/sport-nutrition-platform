@@ -53,6 +53,8 @@ export const VALIDATION_POLICY: Record<ProposalKind, ValidationLevel> = {
   day_template: 'confirm',
   memory: 'confirm',
   target_change: 'confirm_explicit',
+  // Calculé selon l'ampleur du changement (training-proposals.ts) : simple ou explicite.
+  training_change: 'confirm',
 };
 
 export interface CatalogFood {

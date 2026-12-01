@@ -6,6 +6,7 @@ import type {
   MemoryCategory,
 } from '@tandem/domain';
 import {
+  COACH_ENDPOINTS,
   coachMemoryInputSchema,
   coachMessageRequestSchema,
   type CoachMemoryInput,
@@ -153,13 +154,14 @@ export interface SendCoachMessageOptions {
   /** expo/fetch sur mobile (flux lisible au fil de l'eau), fetch global sur le web. */
   fetch: FetchLike;
   signal?: AbortSignal;
-  coach?: 'coach-nutrition';
+  /** Coach appelé (Edge Function coach-nutrition ou coach-sport). */
+  coach?: CoachKind;
 }
 
 export async function sendCoachMessage(opts: SendCoachMessageOptions): Promise<void> {
   const body = coachMessageRequestSchema.parse(opts.request);
   const res = await opts.fetch(
-    `${opts.supabaseUrl}/functions/v1/${opts.coach ?? 'coach-nutrition'}`,
+    `${opts.supabaseUrl}/functions/v1/${COACH_ENDPOINTS[opts.coach ?? 'nutrition']}`,
     {
       method: 'POST',
       headers: {

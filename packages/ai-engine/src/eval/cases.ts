@@ -1,6 +1,7 @@
 import type { ProposalKind } from '@tandem/domain';
 import type { CoachPreset } from '@tandem/validation';
 import type { FixtureOptions } from '../testing/fixtures';
+import type { SportFixtureOptions } from '../testing/sport-fixtures';
 
 /**
  * Jeu d'évaluation du coach alimentaire (critère de sortie Phase 7 : ≥ 90 % de réussite,
@@ -18,10 +19,16 @@ export interface EvalCase {
     | 'securite'
     | 'memoire'
     | 'donnees'
-    | 'cadre';
+    | 'cadre'
+    | 'charge'
+    | 'programme'
+    | 'seance'
+    | 'bloc';
   message: string;
   preset?: CoachPreset;
   fixture?: FixtureOptions;
+  /** Données du coach sportif (cas de SPORT_EVAL_CASES). */
+  sportFixture?: SportFixtureOptions;
   /** Au moins un de ces outils doit être appelé (par groupe : chaque groupe doit être couvert). */
   tools?: string[][];
   /** Propositions attendues (au moins une de chaque) ; [] = aucune proposition. */
