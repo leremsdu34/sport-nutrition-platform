@@ -2,11 +2,9 @@ name: Diagnostic coach (staging)
 
 # Diagnostic manuel du coach IA en staging : erreurs récentes des Edge Functions (codes et
 # messages techniques seulement) et appel réel du fournisseur sur deux cas d'évaluation.
+# Lancement : onglet Actions > « Diagnostic coach (staging) » > Run workflow.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-ms6lrg]
-    paths: [.github/workflows/coach-diagnostic.yml, packages/ai-engine/**]
 
 permissions:
   contents: read
