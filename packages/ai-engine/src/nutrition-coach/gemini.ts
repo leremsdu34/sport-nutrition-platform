@@ -9,11 +9,17 @@ import type { ToolDefinition } from './tools';
 
 /**
  * Gemini (Google AI Studio), API REST v1beta, sans SDK. Modèle par défaut : l'alias
- * « dernier Flash », disponible dans l'offre gratuite ; GEMINI_MODEL pour en fixer un autre.
+ * « dernier Flash », disponible dans l'offre gratuite ; COACH_MODEL pour en fixer un autre.
+ * L'offre gratuite renvoie souvent « modèle surchargé » (503) sur Flash : le coach bascule alors
+ * sur les modèles de repli (GEMINI_FALLBACK_MODELS, par défaut l'alias « dernier Flash-Lite »)
+ * et garde ce modèle pour la suite du tour.
  * Réponse non diffusée au fil de l'eau : le contenu du modèle (signatures de réflexion
  * comprises) est renvoyé tel quel dans le tour, ce qui demande la réponse complète.
  */
 export const GEMINI_COACH_MODEL = 'gemini-flash-latest';
+export const GEMINI_FALLBACK_MODELS: readonly string[] = ['gemini-flash-lite-latest'];
+/** Délai d'un appel : la fonction a environ 150 s en tout pour plusieurs appels. */
+const CALL_TIMEOUT_MS = 40_000;
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 interface GeminiPart {
@@ -120,10 +126,22 @@ const REFUSALS = new Set([
 
 export function createGeminiModel(
   apiKey: string,
-  opts: { model?: string; timeoutMs?: number; fetch?: typeof fetch } = {},
+  opts: {
+    model?: string;
+    fallbacks?: readonly string[];
+    timeoutMs?: number;
+    fetch?: typeof fetch;
+    /** Pause avant un nouvel essai (tests : 0). */
+    retryDelayMs?: number;
+  } = {},
 ): ModelCall {
   const doFetch = opts.fetch ?? fetch;
-  const model = opts.model ?? GEMINI_COACH_MODEL;
+  const chain = [
+    ...new Set([opts.model ?? GEMINI_COACH_MODEL, ...(opts.fallbacks ?? GEMINI_FALLBACK_MODELS)]),
+  ];
+  const delay = opts.retryDelayMs ?? 800;
+  // Modèle courant : après un repli, le tour continue sur le modèle qui a répondu.
+  let current = 0;
   return async (req, onText) => {
     const body = {
       systemInstruction: { parts: [{ text: req.system }] },
@@ -142,25 +160,48 @@ export function createGeminiModel(
       generationConfig: { maxOutputTokens: req.maxTokens },
     };
     let res: Response | null = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      res = await doFetch(`${BASE}/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(opts.timeoutMs ?? 120_000),
-      });
-      if (res.status !== 503 && res.status !== 500) break;
-      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-    }
-    if (!res || !res.ok) {
-      const status = res?.status ?? 500;
-      let detail = '';
-      try {
-        detail = ((await res?.json()) as { error?: { message?: string } })?.error?.message ?? '';
-      } catch {
-        // corps illisible
+    let failure: { status: number; detail: string } | null = null;
+    let model = chain[current]!;
+    attempts: for (let i = current; i < chain.length; i++) {
+      model = chain[i]!;
+      // Deux essais par modèle sur une erreur passagère, puis le modèle suivant.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          res = await doFetch(`${BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(opts.timeoutMs ?? CALL_TIMEOUT_MS),
+          });
+        } catch (e) {
+          // Délai dépassé ou réseau : modèle suivant (inutile de réessayer un modèle lent).
+          res = null;
+          failure = { status: 504, detail: e instanceof Error ? e.message : String(e) };
+          break;
+        }
+        if (res.ok) {
+          current = i;
+          failure = null;
+          break attempts;
+        }
+        let detail = '';
+        try {
+          detail = ((await res.json()) as { error?: { message?: string } })?.error?.message ?? '';
+        } catch {
+          // corps illisible
+        }
+        failure = { status: res.status, detail };
+        // 429 (quota du modèle) et 404 (modèle retiré) : modèle suivant sans nouvel essai.
+        if (res.status !== 503 && res.status !== 500) break;
+        if (attempt === 0 && delay) await new Promise((r) => setTimeout(r, delay));
       }
-      throw new ModelError(`Gemini ${status}${detail ? ` : ${detail}` : ''}`, status);
+      const passing = failure && [429, 404, 500, 503, 504].includes(failure.status);
+      if (!passing) break;
+      console.warn('gemini fallback', model, failure?.status);
+    }
+    if (!res || !res.ok || failure) {
+      const f = failure ?? { status: 500, detail: '' };
+      throw new ModelError(`Gemini ${f.status}${f.detail ? ` : ${f.detail}` : ''}`, f.status);
     }
     const data = (await res.json()) as GeminiResponse;
     const cand = data.candidates?.[0];

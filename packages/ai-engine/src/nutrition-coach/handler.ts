@@ -13,7 +13,7 @@ import {
 } from './loop';
 import { NUTRITION_COACH_SYSTEM, NUTRITION_PROMPT } from './prompt';
 import { NUTRITION_COACH_TOOLS, type ToolDefinition } from './tools';
-import { createModel, resolveProvider, type CoachProvider } from './provider';
+import { createModel, modelList, resolveProvider, type CoachProvider } from './provider';
 import { createToolbox, type NewProposal } from './toolbox';
 import type { SportCoachData } from '../sport-coach/data';
 import { allowOriginHeader, parseAllowedOrigins } from './origins';
@@ -33,6 +33,8 @@ export interface CoachEnv {
   apiKey: string | null;
   /** Modèle imposé (COACH_MODEL), sinon celui par défaut du fournisseur. */
   model: string | null;
+  /** Gemini : modèles de repli si le premier est surchargé (GEMINI_FALLBACK_MODELS). */
+  fallbackModels?: readonly string[] | null;
   /** Interrupteur d'arrêt (COACH_DISABLED=true). */
   disabled: boolean;
   dailyMessageLimit: number;
@@ -69,6 +71,7 @@ export function envFrom(get: (k: string) => string | undefined): CoachEnv {
     serviceRoleKey: get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
     ...resolveProvider(get),
     model: get('COACH_MODEL') || null,
+    fallbackModels: modelList(get('GEMINI_FALLBACK_MODELS')),
     disabled: get('COACH_DISABLED') === 'true',
     dailyMessageLimit: int('COACH_DAILY_MESSAGES', COACH_DEFAULT_LIMITS.dailyMessages),
     monthlyTokenLimit: int('COACH_MONTHLY_TOKENS', COACH_DEFAULT_LIMITS.monthlyTokens),
@@ -326,7 +329,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       },
     });
     const apiKey = env.apiKey;
-    const model = (deps.createModel ?? ((e: CoachEnv) => createModel(e.provider, apiKey, e.model)))(
+    const model = (deps.createModel ?? ((e: CoachEnv) => createModel(e.provider, apiKey, e.model, e.fallbackModels)))(
       env,
     );
     const effort: Effort = body.preset === 'weekly_review' ? 'high' : 'medium';

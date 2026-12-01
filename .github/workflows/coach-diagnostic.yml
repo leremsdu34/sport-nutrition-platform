@@ -1,0 +1,54 @@
+name: Diagnostic coach (staging)
+
+# Diagnostic manuel du coach IA en staging : erreurs récentes des Edge Functions (codes et
+# messages techniques seulement) et appel réel du fournisseur sur deux cas d'évaluation.
+# Lancement : onglet Actions > « Diagnostic coach (staging) » > Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      COACH_PROVIDER: ${{ vars.COACH_PROVIDER }}
+    steps:
+      - name: Erreurs récentes des fonctions du coach
+        run: |
+          start=$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)
+          sql="select timestamp, event_message from function_logs where regexp_contains(event_message, 'coach (turn|persist|conversation)|Gemini|Error') order by timestamp desc limit 30"
+          curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            --data-urlencode "sql=$sql" --data-urlencode "iso_timestamp_start=$start" \
+            | jq -r '.result[]? | "\(.timestamp) \(.event_message)"' | cut -c1-400 || true
+      - name: Modèles Gemini disponibles et état
+        run: |
+          curl -sS "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200" -H "x-goog-api-key: $GEMINI_API_KEY" \
+            | jq -r '.models[]? | select(.supportedGenerationMethods|index("generateContent")) | .name' | grep -i flash || true
+          for m in gemini-flash-latest gemini-flash-lite-latest gemini-2.5-flash gemini-2.5-flash-lite gemini-3-flash-preview; do
+            for k in 1 2 3; do
+              code=$(curl -sS -o /tmp/r.json -w '%{http_code}' "https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent" \
+                -H "x-goog-api-key: $GEMINI_API_KEY" -H 'Content-Type: application/json' \
+                -d '{"contents":[{"role":"user","parts":[{"text":"Réponds juste OK."}]}]}')
+              echo "$m essai $k : $code $(jq -r '.modelVersion // .error.message // ""' /tmp/r.json | cut -c1-120)"
+              sleep 2
+            done
+          done
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Appel réel du fournisseur (2 cas)
+        env:
+          EVAL_ONLY: lecture-reste-jour,sport-seance-du-jour
+          EVAL_BATCH: '1'
+        run: |
+          pnpm --filter @tandem/ai-engine eval || true
+          jq '{passed,total,runs:[.runs[]|{id,grade,tools}]}' packages/ai-engine/eval-report.json || true

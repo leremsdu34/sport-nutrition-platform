@@ -2555,6 +2555,8 @@ function createAnthropicModel(apiKey, opts = {}) {
 
 // packages/ai-engine/src/nutrition-coach/gemini.ts
 var GEMINI_COACH_MODEL = "gemini-flash-latest";
+var GEMINI_FALLBACK_MODELS = ["gemini-flash-lite-latest"];
+var CALL_TIMEOUT_MS = 4e4;
 var BASE = "https://generativelanguage.googleapis.com/v1beta";
 function toGeminiSchema(s) {
   const src = s;
@@ -2627,7 +2629,11 @@ var REFUSALS = /* @__PURE__ */ new Set([
 ]);
 function createGeminiModel(apiKey, opts = {}) {
   const doFetch = opts.fetch ?? fetch;
-  const model = opts.model ?? GEMINI_COACH_MODEL;
+  const chain = [
+    .../* @__PURE__ */ new Set([opts.model ?? GEMINI_COACH_MODEL, ...opts.fallbacks ?? GEMINI_FALLBACK_MODELS])
+  ];
+  const delay = opts.retryDelayMs ?? 800;
+  let current = 0;
   return async (req, onText) => {
     const body = {
       systemInstruction: { parts: [{ text: req.system }] },
@@ -2644,24 +2650,44 @@ function createGeminiModel(apiKey, opts = {}) {
       generationConfig: { maxOutputTokens: req.maxTokens }
     };
     let res = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      res = await doFetch(`${BASE}/models/${encodeURIComponent(model)}:generateContent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(opts.timeoutMs ?? 12e4)
-      });
-      if (res.status !== 503 && res.status !== 500) break;
-      await new Promise((r) => setTimeout(r, 1e3 * (attempt + 1)));
-    }
-    if (!res || !res.ok) {
-      const status = res?.status ?? 500;
-      let detail = "";
-      try {
-        detail = (await res?.json())?.error?.message ?? "";
-      } catch {
+    let failure = null;
+    let model = chain[current];
+    attempts: for (let i = current; i < chain.length; i++) {
+      model = chain[i];
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          res = await doFetch(`${BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(opts.timeoutMs ?? CALL_TIMEOUT_MS)
+          });
+        } catch (e) {
+          res = null;
+          failure = { status: 504, detail: e instanceof Error ? e.message : String(e) };
+          break;
+        }
+        if (res.ok) {
+          current = i;
+          failure = null;
+          break attempts;
+        }
+        let detail = "";
+        try {
+          detail = (await res.json())?.error?.message ?? "";
+        } catch {
+        }
+        failure = { status: res.status, detail };
+        if (res.status !== 503 && res.status !== 500) break;
+        if (attempt === 0 && delay) await new Promise((r) => setTimeout(r, delay));
       }
-      throw new ModelError(`Gemini ${status}${detail ? ` : ${detail}` : ""}`, status);
+      const passing = failure && [429, 404, 500, 503, 504].includes(failure.status);
+      if (!passing) break;
+      console.warn("gemini fallback", model, failure?.status);
+    }
+    if (!res || !res.ok || failure) {
+      const f = failure ?? { status: 500, detail: "" };
+      throw new ModelError(`Gemini ${f.status}${f.detail ? ` : ${f.detail}` : ""}`, f.status);
     }
     const data = await res.json();
     const cand = data.candidates?.[0];
@@ -2704,13 +2730,17 @@ var PROVIDER_KEY_ENV = {
   gemini: "GEMINI_API_KEY",
   anthropic: "ANTHROPIC_API_KEY"
 };
-function createModel(provider, apiKey, model) {
-  return provider === "anthropic" ? createAnthropicModel(apiKey, model ? { model } : {}) : createGeminiModel(apiKey, model ? { model } : {});
+function createModel(provider, apiKey, model, fallbacks) {
+  return provider === "anthropic" ? createAnthropicModel(apiKey, model ? { model } : {}) : createGeminiModel(apiKey, { ...model ? { model } : {}, ...fallbacks ? { fallbacks } : {} });
 }
 function resolveProvider(get) {
   const asked = get("COACH_PROVIDER");
   const provider = asked === "anthropic" || asked === "gemini" ? asked : get("GEMINI_API_KEY") ? "gemini" : get("ANTHROPIC_API_KEY") ? "anthropic" : "gemini";
   return { provider, apiKey: get(PROVIDER_KEY_ENV[provider]) || null };
+}
+function modelList(raw) {
+  const list = (raw ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  return list.length ? list : null;
 }
 
 // packages/coach-coordination/src/food-safety.ts
@@ -4817,6 +4847,7 @@ function envFrom(get) {
     serviceRoleKey: get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     ...resolveProvider(get),
     model: get("COACH_MODEL") || null,
+    fallbackModels: modelList(get("GEMINI_FALLBACK_MODELS")),
     disabled: get("COACH_DISABLED") === "true",
     dailyMessageLimit: int("COACH_DAILY_MESSAGES", COACH_DEFAULT_LIMITS.dailyMessages),
     monthlyTokenLimit: int("COACH_MONTHLY_TOKENS", COACH_DEFAULT_LIMITS.monthlyTokens),
@@ -4991,7 +5022,7 @@ function createCoachHandler(deps, spec) {
       }
     });
     const apiKey = env.apiKey;
-    const model = (deps.createModel ?? ((e) => createModel(e.provider, apiKey, e.model)))(
+    const model = (deps.createModel ?? ((e) => createModel(e.provider, apiKey, e.model, e.fallbackModels)))(
       env
     );
     const effort = body.preset === "weekly_review" ? "high" : "medium";

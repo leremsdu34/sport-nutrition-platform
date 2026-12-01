@@ -31,7 +31,9 @@ objectif demande une confirmation explicite (case « Je confirme »). Un repas a
 2. Contrôles : session, consentement `ai_coach`, clé présente et coach non coupé, quotas
    (40 messages par jour, 3 millions de jetons par mois, réglables).
 3. Boucle (`@tandem/ai-engine`) : le modèle (Gemini `gemini-flash-latest` par défaut,
-   `COACH_MODEL` pour en fixer un ; ou Claude `claude-opus-5-5`, réflexion adaptative, repli
+   `COACH_MODEL` pour en fixer un ; s'il est surchargé (503), délai dépassé (40 s), quota
+   atteint ou retiré, repli sur `gemini-flash-lite-latest`, ou la liste `GEMINI_FALLBACK_MODELS`,
+   gardé pour la suite du tour ; ou Claude `claude-opus-5-5`, réflexion adaptative, repli
    serveur activé) appelle les outils ; le serveur les exécute avec le jeton de l'utilisateur (RLS) et
    renvoie des résultats calculés par les moteurs.
 4. Une proposition passe par `@tandem/coach-coordination` : aliments et recettes existants,

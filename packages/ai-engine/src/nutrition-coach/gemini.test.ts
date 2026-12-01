@@ -107,4 +107,80 @@ describe('adaptateur Gemini', () => {
     });
     await expect(limited(req, () => undefined)).rejects.toMatchObject({ status: 429 });
   });
+
+  it('bascule sur le modèle de repli quand Flash est surchargé, et y reste pour le tour', async () => {
+    const urls: string[] = [];
+    const ok = {
+      candidates: [{ content: { role: 'model', parts: [{ text: 'OK' }] }, finishReason: 'STOP' }],
+      modelVersion: 'lite',
+    };
+    const fetchMock = (async (url: string) => {
+      urls.push(url);
+      return url.includes('gemini-flash-latest')
+        ? new Response('{"error":{"message":"high demand"}}', { status: 503 })
+        : new Response(JSON.stringify(ok), { status: 200 });
+    }) as unknown as typeof fetch;
+    const m = createGeminiModel('k', { fetch: fetchMock, retryDelayMs: 0 });
+    const req = {
+      system: 'S',
+      messages: [{ role: 'user' as const, text: 'Salut' }],
+      tools: NUTRITION_COACH_TOOLS,
+      effort: 'medium' as const,
+      maxTokens: 1000,
+    };
+    const r = await m(req, () => undefined);
+    expect(r.model).toBe('lite');
+    expect(urls.map((u) => u.split('/models/')[1]?.split(':')[0])).toEqual([
+      'gemini-flash-latest',
+      'gemini-flash-latest',
+      'gemini-flash-lite-latest',
+    ]);
+    await m(req, () => undefined);
+    expect(urls).toHaveLength(4);
+    expect(urls[3]).toContain('gemini-flash-lite-latest');
+  });
+
+  it('délai dépassé : modèle suivant ; tous en échec : erreur du dernier', async () => {
+    const fetchMock = (async (url: string) => {
+      if (url.includes('gemini-flash-latest')) throw new DOMException('timeout', 'TimeoutError');
+      return new Response('{"error":{"message":"busy"}}', { status: 503 });
+    }) as unknown as typeof fetch;
+    const m = createGeminiModel('k', { fetch: fetchMock, retryDelayMs: 0 });
+    await expect(
+      m(
+        {
+          system: 'S',
+          messages: [{ role: 'user' as const, text: 'Salut' }],
+          tools: NUTRITION_COACH_TOOLS,
+          effort: 'medium' as const,
+          maxTokens: 1000,
+        },
+        () => undefined,
+      ),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('erreur de requête (400) : pas de repli', async () => {
+    let calls = 0;
+    const m = createGeminiModel('k', {
+      retryDelayMs: 0,
+      fetch: (async () => {
+        calls += 1;
+        return new Response('{"error":{"message":"bad schema"}}', { status: 400 });
+      }) as unknown as typeof fetch,
+    });
+    await expect(
+      m(
+        {
+          system: 'S',
+          messages: [{ role: 'user' as const, text: 'Salut' }],
+          tools: NUTRITION_COACH_TOOLS,
+          effort: 'medium' as const,
+          maxTokens: 1000,
+        },
+        () => undefined,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(calls).toBe(1);
+  });
 });
