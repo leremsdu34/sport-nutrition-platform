@@ -7,7 +7,7 @@ insert into auth.users (id, email) values
   ('aaaaaaaa-0000-0000-0000-00000000000a', 'a@test.local'),
   ('bbbbbbbb-0000-0000-0000-00000000000b', 'b@test.local');
 
-select is((select count(*)::int from public.algorithm_versions where algorithm_id in ('coach.nutrition_prompt', 'coach.proposal_validation', 'coach.number_check')), 3,
+select is((select count(distinct algorithm_id)::int from public.algorithm_versions where algorithm_id in ('coach.nutrition_prompt', 'coach.proposal_validation', 'coach.number_check')), 3,
   'versions du prompt et des contrôles enregistrées');
 
 -- ---------- Écritures du serveur (Edge Function, clé service_role) ----------

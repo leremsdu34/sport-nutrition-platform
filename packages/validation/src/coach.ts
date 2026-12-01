@@ -1,4 +1,5 @@
 import {
+  COACH_DOCUMENT_MAX_PER_MESSAGE,
   DAY_CATEGORIES,
   MEAL_SLOTS,
   MEMORY_CATEGORIES,
@@ -35,6 +36,8 @@ export const coachMessageRequestSchema = z.object({
     .optional(),
   /** Bilan demandé depuis un bouton : effort plus élevé, mêmes règles. */
   preset: z.enum(COACH_PRESETS).nullable().optional(),
+  /** Documents importés (coach-document) joints à ce message. */
+  document_ids: z.array(uuid).max(COACH_DOCUMENT_MAX_PER_MESSAGE).optional(),
 });
 export type CoachMessageRequest = z.infer<typeof coachMessageRequestSchema>;
 

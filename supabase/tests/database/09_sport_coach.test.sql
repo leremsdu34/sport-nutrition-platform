@@ -7,7 +7,7 @@ insert into auth.users (id, email) values
   ('aaaaaaaa-0000-0000-0000-00000000000a', 'a@test.local'),
   ('bbbbbbbb-0000-0000-0000-00000000000b', 'b@test.local');
 
-select is((select count(*)::int from public.algorithm_versions
+select is((select count(distinct algorithm_id)::int from public.algorithm_versions
            where algorithm_id in ('coach.sport_prompt', 'coach.training_validation')), 2,
   'versions du prompt sportif et des contrôles de programme enregistrées');
 

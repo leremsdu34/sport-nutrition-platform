@@ -1,4 +1,5 @@
 import type {
+  CoachDocumentErrorCode,
   CoachErrorCode,
   CoachKind,
   CoachStreamEvent,
@@ -6,6 +7,9 @@ import type {
   MemoryCategory,
 } from '@tandem/domain';
 import {
+  COACH_DOCUMENT_ENDPOINT,
+  coachDocumentRequestSchema,
+  type CoachDocumentRequest,
   COACH_ENDPOINTS,
   coachMemoryInputSchema,
   coachMessageRequestSchema,
@@ -19,6 +23,13 @@ export type CoachConversationRow = Tables['coach_conversations']['Row'];
 export type CoachMessageRow = Tables['coach_messages']['Row'];
 export type CoachProposalRow = Tables['coach_proposals']['Row'];
 export type CoachMemoryRow = Tables['coach_memory_items']['Row'];
+/** Document importé, sans son texte (lu par le serveur seulement). */
+export type CoachDocumentInfo = Pick<
+  Tables['coach_documents']['Row'],
+  'id' | 'coach' | 'conversation_id' | 'name' | 'mime' | 'size_bytes' | 'kind' | 'title' | 'summary' | 'truncated' | 'created_at'
+>;
+const DOCUMENT_COLUMNS =
+  'id, coach, conversation_id, name, mime, size_bytes, kind, title, summary, truncated, created_at';
 
 function unwrap<T>({ data, error }: { data: T; error: unknown }): T {
   if (error) throw error;
@@ -74,6 +85,17 @@ export function createCoachService(client: TandemClient) {
       return client
         .rpc('decide_coach_proposal', { p_id: id, p_decision: decision, p_explicit: explicit })
         .then(unwrap);
+    },
+    async listDocuments(conversationId: string): Promise<CoachDocumentInfo[]> {
+      return (await client
+        .from('coach_documents')
+        .select(DOCUMENT_COLUMNS)
+        .eq('conversation_id', conversationId)
+        .order('created_at')
+        .then(unwrap)) as CoachDocumentInfo[];
+    },
+    async deleteDocument(id: string) {
+      await client.from('coach_documents').delete().eq('id', id).then(unwrap);
     },
     async deleteConversation(id: string) {
       await client.from('coach_conversations').delete().eq('id', id).then(unwrap);
@@ -202,4 +224,67 @@ export async function sendCoachMessage(opts: SendCoachMessageOptions): Promise<v
     if (done) break;
   }
   if (buffer.trim()) for (const e of parseSse(`${buffer}\n\n`).events) opts.onEvent(e);
+}
+
+// ---------- Import d'un document (lu par le serveur, texte seul conservé) ----------
+
+export class CoachDocumentError extends Error {
+  constructor(
+    readonly code: CoachDocumentErrorCode,
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+type JsonFetch = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body: string },
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+export async function uploadCoachDocument(opts: {
+  supabaseUrl: string;
+  anonKey: string;
+  accessToken: string;
+  request: CoachDocumentRequest;
+  fetch: JsonFetch;
+}): Promise<CoachDocumentInfo> {
+  const body = coachDocumentRequestSchema.parse(opts.request);
+  let res: Awaited<ReturnType<JsonFetch>>;
+  try {
+    res = await opts.fetch(`${opts.supabaseUrl}/functions/v1/${COACH_DOCUMENT_ENDPOINT}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${opts.accessToken}`,
+        apikey: opts.anonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new CoachDocumentError(
+      'INTERNAL_ERROR',
+      'Le document n’a pas pu être envoyé. Vérifie ta connexion.',
+      0,
+    );
+  }
+  let json: unknown = null;
+  try {
+    json = await res.json();
+  } catch {
+    // corps illisible
+  }
+  const j = json as {
+    document?: CoachDocumentInfo;
+    error?: { code?: CoachDocumentErrorCode; message?: string };
+  } | null;
+  if (!res.ok || !j?.document) {
+    throw new CoachDocumentError(
+      j?.error?.code ?? 'INTERNAL_ERROR',
+      j?.error?.message ?? 'La lecture du document n’a pas abouti. Réessaie dans un instant.',
+      res.status,
+    );
+  }
+  return j.document;
 }

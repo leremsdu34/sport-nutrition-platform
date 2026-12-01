@@ -258,7 +258,7 @@ export interface Database {
         Relationships: [];
       };
       coach_messages: {
-        Row: { id: string; user_id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; status: 'complete' | 'error' | 'refused'; tools_used: string[]; number_check: Json | null; model: string | null; prompt_version: string | null; created_at: string };
+        Row: { id: string; user_id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; status: 'complete' | 'error' | 'refused'; tools_used: string[]; number_check: Json | null; model: string | null; prompt_version: string | null; document_ids: string[]; created_at: string };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -273,6 +273,12 @@ export interface Database {
         Row: { id: string; user_id: string; local_date: string; meal_slot: MealSlot; meal_label: string | null; status: 'pending' | 'validated' | 'discarded'; photo_path: string | null; keep_photo: boolean; photo_deleted_at: string | null; items: Json; questions: string[]; description: string | null; model: string | null; prompt_version: string | null; entry_count: number; created_at: string; decided_at: string | null };
         Insert: never;
         Update: { keep_photo?: boolean };
+        Relationships: [];
+      };
+      coach_documents: {
+        Row: { id: string; user_id: string; coach: CoachKind; conversation_id: string | null; name: string; mime: string; size_bytes: number; kind: string; title: string | null; summary: string | null; content: string; truncated: boolean; model: string | null; prompt_version: string | null; created_at: string };
+        Insert: never;
+        Update: never;
         Relationships: [];
       };
       coach_memory_items: {

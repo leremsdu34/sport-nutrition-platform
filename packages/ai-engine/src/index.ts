@@ -9,6 +9,7 @@ import { NUMBER_CHECK } from './nutrition-coach/number-guard';
 import { NUTRITION_PROMPT } from './nutrition-coach/prompt';
 import { SPORT_PROMPT } from './sport-coach/prompt';
 import { MEAL_PHOTO_PROMPT } from './meal-photo/prompt';
+import { COACH_DOCUMENT_PROMPT } from './coach-document/prompt';
 
 export * from './nutrition-coach/prompt';
 export * from './nutrition-coach/tools';
@@ -30,10 +31,13 @@ export * from './meal-photo/prompt';
 export * from './meal-photo/vision';
 export * from './meal-photo/match';
 export * from './meal-photo/handler';
+export * from './coach-document/prompt';
+export * from './coach-document/handler';
 
 export const ALGORITHMS: readonly AlgorithmRef[] = [
   NUTRITION_PROMPT,
   SPORT_PROMPT,
   NUMBER_CHECK,
   MEAL_PHOTO_PROMPT,
+  COACH_DOCUMENT_PROMPT,
 ];
