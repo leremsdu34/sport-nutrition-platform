@@ -4951,7 +4951,10 @@ function createCoachHandler(deps, spec) {
       if (!conv) return fail(req, 400, "VALIDATION_ERROR", ["conversation_id"]);
     } else {
       const { data: conv, error } = await service.from("coach_conversations").insert({ user_id: userId, coach: spec.kind, title: body.message.slice(0, 80) }).select("id").single();
-      if (error || !conv) return fail(req, 500, "INTERNAL_ERROR");
+      if (error || !conv) {
+        console.error("coach conversation insert failed", error?.code ?? "no-row", error?.message);
+        return fail(req, 500, "INTERNAL_ERROR");
+      }
       conversationId = conv.id;
     }
     const convId = conversationId;

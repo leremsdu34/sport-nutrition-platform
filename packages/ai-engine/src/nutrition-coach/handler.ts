@@ -272,7 +272,11 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
         .insert({ user_id: userId, coach: spec.kind, title: body.message.slice(0, 80) })
         .select('id')
         .single();
-      if (error || !conv) return fail(req, 500, 'INTERNAL_ERROR');
+      if (error || !conv) {
+        // Code Postgres/PostgREST seulement (ex. 42501 = droit manquant), sans donnée personnelle.
+        console.error('coach conversation insert failed', error?.code ?? 'no-row', error?.message);
+        return fail(req, 500, 'INTERNAL_ERROR');
+      }
       conversationId = (conv as { id: string }).id;
     }
     const convId = conversationId;
