@@ -45,6 +45,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: Documents (lecture d'un PDF et analyse par les coachs)
+        env:
+          EVAL_ONLY: documents
+        run: pnpm --filter @tandem/ai-engine exec vitest run --config vitest.eval.config.ts src/eval/documents.eval.ts || true
       - name: Appel réel du fournisseur (2 cas)
         env:
           EVAL_ONLY: lecture-reste-jour,sport-seance-du-jour

@@ -74,6 +74,10 @@ class Query implements PromiseLike<Result> {
     this.filters.push((r) => r[c] !== v && r[c] !== undefined);
     return this;
   }
+  is(c: string, v: null) {
+    this.filters.push((r) => r[c] === v || r[c] === undefined);
+    return this;
+  }
   in(c: string, vs: unknown[]) {
     this.filters.push((r) => vs.includes(r[c]));
     return this;

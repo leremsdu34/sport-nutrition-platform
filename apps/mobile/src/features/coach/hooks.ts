@@ -1,16 +1,24 @@
 import {
+  CoachDocumentError,
   CoachRequestError,
   createCoachService,
   sendCoachMessage,
+  uploadCoachDocument,
   type CoachService,
 } from '@tandem/api-client';
-import type { CoachKind, CoachStreamEvent, MemoryCategory } from '@tandem/domain';
+import {
+  COACH_DOCUMENT_MAX_PER_MESSAGE,
+  type CoachKind,
+  type CoachStreamEvent,
+  type MemoryCategory,
+} from '@tandem/domain';
 import type { CoachPreset } from '@tandem/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetch as expoFetch } from 'expo/fetch';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { pickCoachDocument } from '@/features/coach/documents';
 import { useConsents, useProfileMutation } from '@/features/profile/hooks';
 import { useSessionStore } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
@@ -20,6 +28,7 @@ export const coachKeys = {
   conversations: (coach: CoachKind) => ['coach', 'conversations', coach] as const,
   messages: (id: string) => ['coach', 'messages', id] as const,
   proposals: (id: string) => ['coach', 'proposals', id] as const,
+  documents: (id: string) => ['coach', 'documents', id] as const,
   memory: ['coach', 'memory'] as const,
 };
 
@@ -104,6 +113,8 @@ export type MemoryEdit = { id?: string; category: MemoryCategory; content: strin
 /** Message en cours : texte reçu au fil de l'eau, outil consulté, propositions créées. */
 export interface PendingTurn {
   userText: string;
+  /** Noms des documents joints au message. */
+  documents: string[];
   text: string;
   status: string | null;
   proposals: string[];
@@ -119,11 +130,23 @@ export function useCoachChat(coach: CoachKind) {
   const busy = useRef(false);
 
   const send = useCallback(
-    async (message: string, preset: CoachPreset | null = null, screen: string | null = 'coach') => {
+    async (
+      message: string,
+      preset: CoachPreset | null = null,
+      screen: string | null = 'coach',
+      documents: readonly { id: string; name: string }[] = [],
+    ) => {
       const text = message.trim();
-      if (!text || busy.current || !session) return;
+      if (!text || busy.current || !session) return false;
       busy.current = true;
-      setPending({ userText: text, text: '', status: null, proposals: [], error: null });
+      setPending({
+        userText: text,
+        documents: documents.map((d) => d.name),
+        text: '',
+        status: null,
+        proposals: [],
+        error: null,
+      });
       let conv = conversationId;
       const update = (f: (p: PendingTurn) => PendingTurn) => setPending((p) => (p ? f(p) : p));
       const onEvent = (e: CoachStreamEvent) => {
@@ -144,7 +167,13 @@ export function useCoachChat(coach: CoachKind) {
           supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL as string,
           anonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY as string,
           accessToken: session.access_token,
-          request: { conversation_id: conv, message: text, screen, preset },
+          request: {
+            conversation_id: conv,
+            message: text,
+            screen,
+            preset,
+            ...(documents.length ? { document_ids: documents.map((d) => d.id) } : {}),
+          },
           coach,
           onEvent,
           // Toujours appeler fetch hors de l'objet d'options (sinon « Illegal invocation » sur le web).
@@ -157,6 +186,7 @@ export function useCoachChat(coach: CoachKind) {
           await Promise.all([
             qc.invalidateQueries({ queryKey: coachKeys.messages(conv) }),
             qc.invalidateQueries({ queryKey: coachKeys.proposals(conv) }),
+            qc.invalidateQueries({ queryKey: coachKeys.documents(conv) }),
           ]);
         }
         void qc.invalidateQueries({ queryKey: coachKeys.conversations(coach) });
@@ -168,9 +198,11 @@ export function useCoachChat(coach: CoachKind) {
             ? e.message
             : 'Le coach n’a pas pu répondre. Vérifie ta connexion.';
         update((p) => ({ ...p, error: msg, status: null }));
+        return false;
       } finally {
         busy.current = false;
       }
+      return true;
     },
     [coach, conversationId, qc, session],
   );
@@ -185,5 +217,74 @@ export function useCoachChat(coach: CoachKind) {
     busy: pending !== null && pending.error === null,
     send,
     dismissError: () => setPending(null),
+  };
+}
+
+export function useConversationDocuments(conversationId: string | null) {
+  const s = useCoachService();
+  return useQuery({
+    queryKey: coachKeys.documents(conversationId ?? 'none'),
+    queryFn: () => s!.listDocuments(conversationId!),
+    enabled: s !== null && conversationId !== null,
+  });
+}
+
+/** Document joint au prochain message : lecture en cours, prêt, ou en erreur. */
+export interface Attachment {
+  key: string;
+  name: string;
+  status: 'reading' | 'ready' | 'error';
+  id?: string;
+  kind?: string;
+  error?: string;
+}
+
+/**
+ * Documents joints au prochain message : choix sur l'appareil, envoi au serveur qui en lit le
+ * texte (coach-document), puis envoi avec le message. Trois au plus.
+ */
+export function useAttachments(coach: CoachKind) {
+  const session = useSessionStore((s) => s.session);
+  const [items, setItems] = useState<Attachment[]>([]);
+  const patch = (key: string, p: Partial<Attachment>) =>
+    setItems((list) => list.map((a) => (a.key === key ? { ...a, ...p } : a)));
+
+  const add = useCallback(async () => {
+    if (!session) return;
+    const picked = await pickCoachDocument();
+    if (picked.status === 'cancelled') return;
+    const key = `${Date.now()}-${Math.random()}`;
+    if (picked.status === 'error') {
+      setItems((l) => [...l, { key, name: 'Document', status: 'error', error: picked.message }]);
+      return;
+    }
+    setItems((l) => [...l, { key, name: picked.doc.name, status: 'reading' }]);
+    try {
+      const doc = await uploadCoachDocument({
+        supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL as string,
+        anonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY as string,
+        accessToken: session.access_token,
+        request: { coach, name: picked.doc.name, mime: picked.doc.mime, data_base64: picked.doc.base64 },
+        fetch: (url, init) => globalThis.fetch(url, init),
+      });
+      patch(key, { status: 'ready', id: doc.id, kind: doc.kind });
+    } catch (e) {
+      patch(key, {
+        status: 'error',
+        error:
+          e instanceof CoachDocumentError ? e.message : 'La lecture du document n’a pas abouti.',
+      });
+    }
+  }, [coach, session]);
+
+  const ready = items.filter((a): a is Attachment & { id: string } => a.status === 'ready' && !!a.id);
+  return {
+    items,
+    ready: ready.map((a) => ({ id: a.id, name: a.name })),
+    reading: items.some((a) => a.status === 'reading'),
+    full: items.filter((a) => a.status !== 'error').length >= COACH_DOCUMENT_MAX_PER_MESSAGE,
+    add,
+    remove: (key: string) => setItems((l) => l.filter((a) => a.key !== key)),
+    clear: () => setItems([]),
   };
 }

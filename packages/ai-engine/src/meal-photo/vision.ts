@@ -11,8 +11,23 @@ import { MEAL_PHOTO_OUTPUT_SCHEMA, MEAL_PHOTO_SYSTEM, MEAL_PHOTO_USER_TEXT } fro
  */
 export interface VisionRequest {
   imageBase64: string;
+  /** Image (JPEG, PNG, WebP) ou PDF. */
   mime: string;
+  /** Consigne, texte et schéma de sortie ; par défaut ceux de la photo de repas. */
+  prompt?: VisionPrompt;
 }
+export interface VisionPrompt {
+  system: string;
+  userText: string;
+  schema: unknown;
+  maxOutputTokens?: number;
+  timeoutMs?: number;
+}
+const MEAL_PROMPT: VisionPrompt = {
+  system: MEAL_PHOTO_SYSTEM,
+  userText: MEAL_PHOTO_USER_TEXT,
+  schema: MEAL_PHOTO_OUTPUT_SCHEMA,
+};
 export interface VisionResult {
   /** Objet JSON renvoyé par le modèle (non validé), ou null si illisible. */
   json: unknown;
@@ -67,20 +82,20 @@ export function createGeminiVision(
   const doFetch = opts.fetch ?? fetch;
   const chain = [...new Set([opts.model ?? GEMINI_PHOTO_MODEL, ...(opts.fallbacks ?? GEMINI_PHOTO_FALLBACKS)])];
   const delay = opts.retryDelayMs ?? 800;
-  return async ({ imageBase64, mime }) => {
+  return async ({ imageBase64, mime, prompt = MEAL_PROMPT }) => {
     const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: MEAL_PHOTO_SYSTEM }] },
+      systemInstruction: { parts: [{ text: prompt.system }] },
       contents: [
         {
           role: 'user',
-          parts: [{ inlineData: { mimeType: mime, data: imageBase64 } }, { text: MEAL_PHOTO_USER_TEXT }],
+          parts: [{ inlineData: { mimeType: mime, data: imageBase64 } }, { text: prompt.userText }],
         },
       ],
       generationConfig: {
         responseMimeType: 'application/json',
-        responseSchema: toGeminiSchema(MEAL_PHOTO_OUTPUT_SCHEMA),
+        responseSchema: toGeminiSchema(prompt.schema),
         temperature: 0.2,
-        maxOutputTokens: 4096,
+        maxOutputTokens: prompt.maxOutputTokens ?? 4096,
       },
     });
     let failure: { status: number; detail: string } | null = null;
@@ -92,7 +107,7 @@ export function createGeminiVision(
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
             body,
-            signal: AbortSignal.timeout(opts.timeoutMs ?? 45_000),
+            signal: AbortSignal.timeout(prompt.timeoutMs ?? opts.timeoutMs ?? 45_000),
           });
         } catch (e) {
           failure = { status: 504, detail: e instanceof Error ? e.message : String(e) };
@@ -140,27 +155,34 @@ export function createAnthropicVision(
   opts: { model?: string; timeoutMs?: number } = {},
 ): VisionCall {
   const client = new Anthropic({ apiKey, timeout: opts.timeoutMs ?? 60_000, maxRetries: 2 });
-  return async ({ imageBase64, mime }) => {
+  return async ({ imageBase64, mime, prompt = MEAL_PROMPT }) => {
     try {
+      const file =
+        mime === 'application/pdf'
+          ? ({
+              type: 'document',
+              source: { type: 'base64', media_type: 'application/pdf', data: imageBase64 },
+            } as const)
+          : ({
+              type: 'image',
+              source: {
+                type: 'base64',
+                media_type: mime as 'image/jpeg' | 'image/png' | 'image/webp',
+                data: imageBase64,
+              },
+            } as const);
       const msg = await client.messages.create({
         model: opts.model ?? CLAUDE_PHOTO_MODEL,
-        max_tokens: 4096,
-        system: MEAL_PHOTO_SYSTEM,
+        max_tokens: prompt.maxOutputTokens ?? 4096,
+        system: prompt.system,
         messages: [
           {
             role: 'user',
             content: [
-              {
-                type: 'image',
-                source: {
-                  type: 'base64',
-                  media_type: mime as 'image/jpeg' | 'image/png' | 'image/webp',
-                  data: imageBase64,
-                },
-              },
+              file,
               {
                 type: 'text',
-                text: `${MEAL_PHOTO_USER_TEXT}\nSchéma : ${JSON.stringify(MEAL_PHOTO_OUTPUT_SCHEMA)}`,
+                text: `${prompt.userText}\nSchéma : ${JSON.stringify(prompt.schema)}`,
               },
             ],
           },

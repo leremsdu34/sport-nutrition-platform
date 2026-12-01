@@ -8,10 +8,13 @@ import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
 import { ProposalCard } from '@/features/coach/ProposalCard';
 import {
   useAiConsent,
+  useAttachments,
   useCoachChat,
+  useConversationDocuments,
   useConversations,
   useMessages,
   useProposals,
+  type Attachment,
   type PendingTurn,
 } from '@/features/coach/hooks';
 import {
@@ -54,7 +57,8 @@ export default function CoachScreen() {
           <Text variant="body">
             Les coachs envoient au modèle d’IA {COACH_AI_PROVIDER}, depuis nos serveurs uniquement,
             ce dont ils ont besoin pour te répondre : ton profil, tes objectifs, ton journal, tes
-            séances, ta charge et ta récupération. Tes messages sont conservés 12 mois au plus ; tu
+            séances, ta charge et ta récupération, ainsi que les documents que tu choisis de leur
+            joindre. Tes messages et le texte de tes documents sont conservés 12 mois au plus ; tu
             peux tout effacer en retirant ton accord dans Profil › Paramètres.
           </Text>
           <Button
@@ -72,16 +76,23 @@ export default function CoachScreen() {
 function Chat({ coach }: { coach: CoachKind }) {
   const chat = useCoachChat(coach);
   const conversations = useConversations(coach);
-  const variant = coach === 'sport' ? 'sport' : 'nutrition';
   const messages = useMessages(chat.conversationId);
   const proposals = useProposals(chat.conversationId);
+  const documents = useConversationDocuments(chat.conversationId);
+  const attachments = useAttachments(coach);
   const [draft, setDraft] = useState('');
 
-  const submit = (text = draft) => {
-    if (!text.trim() || chat.busy) return;
+  const submit = (typed = draft) => {
+    const docs = attachments.ready;
+    const text =
+      typed.trim() ||
+      (docs.length > 1 ? 'Analyse ces documents.' : docs.length ? 'Analyse ce document.' : '');
+    if (!text || chat.busy || attachments.reading) return;
     setDraft('');
-    void chat.send(text);
+    attachments.clear();
+    void chat.send(text, null, 'coach', docs);
   };
+  const docNames = new Map((documents.data ?? []).map((d) => [d.id, d.name]));
   const byMessage = (id: string) => (proposals.data ?? []).filter((p) => p.message_id === id);
   const unattached = (proposals.data ?? []).filter(
     (p) => !p.message_id && chat.pending?.proposals.includes(p.id),
@@ -165,31 +176,56 @@ function Chat({ coach }: { coach: CoachKind }) {
       ) : null}
 
       {(messages.data ?? []).map((m) => (
-        <Message key={m.id} m={m} proposals={byMessage(m.id)} />
+        <Message
+          key={m.id}
+          m={m}
+          proposals={byMessage(m.id)}
+          documents={(m.document_ids ?? []).map((id) => docNames.get(id) ?? 'Document')}
+        />
       ))}
       {chat.pending ? (
         <Pending turn={chat.pending} proposals={unattached} onDismiss={chat.dismissError} />
       ) : null}
 
       <View className="gap-s8">
-        <TextInput
-          accessibilityLabel="Message au coach"
-          placeholder="Écris au coach…"
-          placeholderTextColor="#8A919C"
-          value={draft}
-          onChangeText={setDraft}
-          multiline
-          maxLength={2000}
-          onSubmitEditing={() => submit()}
-          className="min-h-[72px] rounded-control border border-line bg-surface px-s12 py-s8 font-sans text-body text-ink"
-        />
-        <Button
-          label="Envoyer"
-          variant={variant}
-          disabled={chat.busy || !draft.trim()}
-          loading={chat.busy}
-          onPress={() => submit()}
-        />
+        <View className="flex-row items-start gap-s8">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Joindre un document"
+            accessibilityHint="PDF, photo ou fichier texte de 5 Mo au plus. Seul son texte est conservé."
+            accessibilityState={{ disabled: chat.busy || attachments.full }}
+            disabled={chat.busy || attachments.full}
+            onPress={() => void attachments.add()}
+            className={`min-h-touch min-w-touch items-center justify-center rounded-control border border-line ${
+              chat.busy || attachments.full ? 'opacity-50' : 'active:opacity-80'
+            }`}
+          >
+            <Text variant="title">+</Text>
+          </Pressable>
+          <TextInput
+            accessibilityLabel="Message au coach"
+            accessibilityHint="Entrée pour envoyer."
+            placeholder="Écris au coach…"
+            placeholderTextColor="#8A919C"
+            value={draft}
+            onChangeText={setDraft}
+            multiline
+            maxLength={2000}
+            returnKeyType="send"
+            enterKeyHint="send"
+            submitBehavior="submit"
+            blurOnSubmit
+            onSubmitEditing={() => submit()}
+            className="min-h-touch flex-1 rounded-control border border-line bg-surface px-s12 py-s8 font-sans text-body text-ink"
+          />
+        </View>
+        {attachments.items.length ? (
+          <View className="gap-s8">
+            {attachments.items.map((a) => (
+              <AttachmentRow key={a.key} a={a} onRemove={() => attachments.remove(a.key)} />
+            ))}
+          </View>
+        ) : null}
         <Text variant="caption">
           {coach === 'sport'
             ? 'Le coach peut se tromper : écoute tes sensations. Il ne remplace pas un avis médical.'
@@ -212,11 +248,67 @@ function Bubble({ role, children }: { role: 'user' | 'assistant'; children: Reac
   );
 }
 
-function Message({ m, proposals }: { m: CoachMessageRow; proposals: CoachProposalRow[] }) {
+function DocumentNames({ names }: { names: readonly string[] }) {
+  if (!names.length) return null;
+  return (
+    <View className="gap-s4">
+      {names.map((n, i) => (
+        <Text key={`${n}-${i}`} variant="caption" numberOfLines={1}>
+          Document joint : {n}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+const ATTACHMENT_STATUS: Record<Attachment['status'], string> = {
+  reading: 'Lecture en cours…',
+  ready: 'Prêt à envoyer',
+  error: 'Non joint',
+};
+
+function AttachmentRow({ a, onRemove }: { a: Attachment; onRemove: () => void }) {
+  return (
+    <View className="flex-row items-center gap-s8 rounded-control bg-surface-2 px-s12 py-s8">
+      {a.status === 'reading' ? <ActivityIndicator /> : null}
+      <View className="flex-1 gap-s4">
+        <Text variant="body" numberOfLines={1}>
+          {a.name}
+        </Text>
+        <Text
+          variant="caption"
+          className={a.status === 'error' ? 'text-error' : undefined}
+          accessibilityRole={a.status === 'error' ? 'alert' : undefined}
+        >
+          {a.status === 'error' ? (a.error ?? ATTACHMENT_STATUS.error) : ATTACHMENT_STATUS[a.status]}
+        </Text>
+      </View>
+      <Button
+        label="Retirer"
+        variant="outline"
+        size={36}
+        accessibilityLabel={`Retirer ${a.name}`}
+        disabled={a.status === 'reading'}
+        onPress={onRemove}
+      />
+    </View>
+  );
+}
+
+function Message({
+  m,
+  proposals,
+  documents,
+}: {
+  m: CoachMessageRow;
+  proposals: CoachProposalRow[];
+  documents: string[];
+}) {
   return (
     <>
       <Bubble role={m.role}>
         <Text variant="body">{m.content}</Text>
+        <DocumentNames names={documents} />
         {m.role === 'assistant' && m.tools_used.length ? (
           <Text variant="caption">
             Données consultées : {m.tools_used.length} source{m.tools_used.length > 1 ? 's' : ''}
@@ -243,6 +335,7 @@ function Pending({
     <>
       <Bubble role="user">
         <Text variant="body">{turn.userText}</Text>
+        <DocumentNames names={turn.documents} />
       </Bubble>
       <Bubble role="assistant">
         {turn.text ? <Text variant="body">{turn.text}</Text> : null}
