@@ -8,6 +8,7 @@ import type { AlgorithmRef } from '@tandem/domain';
 import { NUMBER_CHECK } from './nutrition-coach/number-guard';
 import { NUTRITION_PROMPT } from './nutrition-coach/prompt';
 import { SPORT_PROMPT } from './sport-coach/prompt';
+import { MEAL_PHOTO_PROMPT } from './meal-photo/prompt';
 
 export * from './nutrition-coach/prompt';
 export * from './nutrition-coach/tools';
@@ -25,5 +26,14 @@ export * from './sport-coach/tools';
 export * from './sport-coach/data';
 export * from './sport-coach/toolbox';
 export * from './sport-coach/handler';
+export * from './meal-photo/prompt';
+export * from './meal-photo/vision';
+export * from './meal-photo/match';
+export * from './meal-photo/handler';
 
-export const ALGORITHMS: readonly AlgorithmRef[] = [NUTRITION_PROMPT, SPORT_PROMPT, NUMBER_CHECK];
+export const ALGORITHMS: readonly AlgorithmRef[] = [
+  NUTRITION_PROMPT,
+  SPORT_PROMPT,
+  NUMBER_CHECK,
+  MEAL_PHOTO_PROMPT,
+];

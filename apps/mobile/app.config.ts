@@ -81,9 +81,19 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-camera',
       {
         cameraPermission:
-          'Tandem utilise l’appareil photo pour lire le code-barres d’un produit alimentaire. Aucune image n’est enregistrée.',
+          'Tandem utilise l’appareil photo pour lire le code-barres d’un produit alimentaire et, si tu le demandes, photographier ton repas pour l’analyser.',
         microphonePermission: false,
         recordAudioAndroid: false,
+      },
+    ],
+    [
+      'expo-image-picker',
+      {
+        photosPermission:
+          'Tandem te laisse choisir la photo d’un repas pour estimer son contenu. Seule la photo choisie est envoyée.',
+        cameraPermission:
+          'Tandem utilise l’appareil photo pour photographier ton repas et estimer son contenu, quand tu le demandes.',
+        microphonePermission: false,
       },
     ],
     // Health Connect : écran de justification des autorisations (lien « politique de

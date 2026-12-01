@@ -35,6 +35,7 @@ export function CoachButton() {
 type Entry = { title: string; hint: string; href?: Href };
 
 const meal: Entry[] = [
+  { title: 'Photo', hint: 'ton assiette, analysée', href: '/nutrition/photo' },
   { title: 'Rechercher', hint: 'CIQUAL, tes aliments', href: '/nutrition/ajouter' },
   { title: 'Code-barres', hint: 'scanner un produit', href: '/nutrition/scanner' },
   { title: 'Recette', hint: 'une de tes recettes', href: '/nutrition/recettes' },
@@ -94,7 +95,7 @@ export function QuickAddSheet() {
                 accessibilityRole="button"
                 accessibilityLabel={`${e.title}, ${e.hint}`}
                 onPress={() => e.href && go(e.href)}
-                className="min-h-[64px] grow basis-[30%] justify-center rounded-[14px] border border-line bg-surface-2 px-[14px] py-[10px] active:opacity-80"
+                className="min-h-[64px] grow basis-[45%] justify-center rounded-[14px] border border-line bg-surface-2 px-[14px] py-[10px] active:opacity-80"
               >
                 <Text className="font-bold text-body">{e.title}</Text>
                 <Text variant="caption">{e.hint}</Text>

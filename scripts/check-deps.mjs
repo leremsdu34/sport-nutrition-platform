@@ -35,6 +35,7 @@ const rules = {
     '@tandem/training-engine',
     '@tandem/recovery-engine',
     '@tandem/api-client',
+    '@tandem/integrations',
     '@supabase/supabase-js',
     '@anthropic-ai/sdk',
   ],

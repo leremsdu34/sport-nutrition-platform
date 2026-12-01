@@ -180,3 +180,46 @@ export async function lookupOffProduct(
     if (timer) clearTimeout(timer);
   }
 }
+
+/**
+ * Recherche de produits par texte (marque et nom), pour la photo de repas : quelques résultats,
+ * appel unique, sans nouvel essai (quota de recherche d'Open Food Facts : 10 requêtes par minute).
+ * Seuls les produits avec un code-barres valide et au moins une valeur nutritionnelle sont gardés.
+ * Toute erreur renvoie une liste vide : la correspondance continue avec CIQUAL.
+ */
+export async function searchOffProducts(
+  query: string,
+  fetchFn: FetchLike,
+  opts: { withUserAgent: boolean; limit?: number; timeoutMs?: number } = { withUserAgent: true },
+): Promise<OffFood[]> {
+  const q = query.trim().replace(/\s+/g, ' ').slice(0, 100);
+  if (q.length < 2) return [];
+  const limit = Math.min(Math.max(opts.limit ?? 3, 1), 10);
+  const url =
+    `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}` +
+    `&search_simple=1&action=process&json=1&page_size=${limit}&fields=${OFF_FIELDS}&lc=fr&app_name=Tandem`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), opts.timeoutMs ?? 5_000) : null;
+  try {
+    const res = await fetchFn(url, {
+      headers: opts.withUserAgent ? { 'User-Agent': OFF_USER_AGENT } : {},
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res.ok) return [];
+    const body = await res.json();
+    const products = isDict(body) && Array.isArray(body.products) ? body.products : [];
+    const out: OffFood[] = [];
+    for (const p of products) {
+      if (!isDict(p)) continue;
+      const code = normalizeGtin(String(p.code ?? ''));
+      if (!code) continue;
+      const food = normalizeOffProduct({ product: p }, code);
+      if (food && food.missing.length < 4) out.push(food);
+    }
+    return out.slice(0, limit);
+  } catch {
+    return [];
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
