@@ -213,7 +213,7 @@ select is(
 select is((select count(*)::int from public.activities where user_id = 'aaaaaaaa-0000-0000-0000-000000000001'),
   1, 'seule la saisie manuelle reste');
 select ok(
-  (select bool_and(metadata::text !~* '8123|157|435|71\.23') from public.audit_logs
+  (select bool_and(regexp_replace(metadata::text, '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', '', 'gi') !~* '8123|157|435|71\.23') from public.audit_logs
    where action like 'integration.%'),
   'journal des imports sans contenu de santé');
 
