@@ -5,9 +5,6 @@ name: Diagnostic coach (staging)
 # Lancement : onglet Actions > « Diagnostic coach (staging) » > Run workflow.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-ms6lrg]
-    paths: [.github/workflows/coach-diagnostic.yml, packages/ai-engine/**]
 
 permissions:
   contents: read
