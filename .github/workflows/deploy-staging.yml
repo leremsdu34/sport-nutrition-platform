@@ -29,6 +29,8 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       COACH_PROVIDER: ${{ vars.COACH_PROVIDER }}
+      # Modèles Gemini de repli si le premier est surchargé (facultatif, « a,b »).
+      GEMINI_FALLBACK_MODELS: ${{ vars.GEMINI_FALLBACK_MODELS }}
       # Origines web autorisées à appeler les Edge Functions (CORS). « * » couvre l'URL Vercel
       # qui change à chaque déploiement. Remplaçable par la variable ALLOWED_ORIGINS.
       ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS || 'https://sport-nutrition-platform-*-faucon1.vercel.app,http://localhost:8081' }}
@@ -54,6 +56,7 @@ jobs:
           set_secret GEMINI_API_KEY "$GEMINI_API_KEY"
           set_secret ANTHROPIC_API_KEY "$ANTHROPIC_API_KEY"
           set_secret COACH_PROVIDER "$COACH_PROVIDER"
+          set_secret GEMINI_FALLBACK_MODELS "$GEMINI_FALLBACK_MODELS"
           set_secret ALLOWED_ORIGINS "$ALLOWED_ORIGINS"
           if [ -z "$GEMINI_API_KEY$ANTHROPIC_API_KEY" ]; then
             echo "::notice::Aucune clé IA (GEMINI_API_KEY) : le coach restera indisponible en staging."

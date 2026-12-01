@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/project-thread-ms6lrg]
-    paths: [.github/workflows/coach-diagnostic.yml]
+    paths: [.github/workflows/coach-diagnostic.yml, packages/ai-engine/**]
 
 permissions:
   contents: read

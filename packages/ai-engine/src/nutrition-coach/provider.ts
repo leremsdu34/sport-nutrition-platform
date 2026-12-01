@@ -19,10 +19,12 @@ export function createModel(
   provider: CoachProvider,
   apiKey: string,
   model?: string | null,
+  /** Gemini : modèles de repli si le premier est surchargé (GEMINI_FALLBACK_MODELS). */
+  fallbacks?: readonly string[] | null,
 ): ModelCall {
   return provider === 'anthropic'
     ? createAnthropicModel(apiKey, model ? { model } : {})
-    : createGeminiModel(apiKey, model ? { model } : {});
+    : createGeminiModel(apiKey, { ...(model ? { model } : {}), ...(fallbacks ? { fallbacks } : {}) });
 }
 
 /** Fournisseur demandé, sinon celui dont la clé est présente (Gemini d'abord). */
@@ -40,4 +42,13 @@ export function resolveProvider(get: (k: string) => string | undefined): {
           ? 'anthropic'
           : 'gemini';
   return { provider, apiKey: get(PROVIDER_KEY_ENV[provider]) || null };
+}
+
+/** Liste « a,b,c » d'une variable d'environnement, ou null si absente ou vide. */
+export function modelList(raw: string | undefined): string[] | null {
+  const list = (raw ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return list.length ? list : null;
 }
