@@ -56,6 +56,14 @@ export default function AddFoodScreen() {
         returnKeyType="search"
       />
       <View className="flex-row flex-wrap gap-s8">
+        {params.mode === 'pick' || params.mode === 'plan' ? null : (
+          <Button
+            label="Photo du repas"
+            variant="nutrition"
+            size={36}
+            onPress={() => router.push({ pathname: '/nutrition/photo', params: shared } as Href)}
+          />
+        )}
         <Button
           label="Scanner un code-barres"
           variant="nutrition"

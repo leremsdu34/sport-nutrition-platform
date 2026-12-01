@@ -15,6 +15,8 @@ import { useState } from 'react';
 
 import { TextField } from '@/components/TextField';
 import { COACH_AI_PROVIDER } from '@/features/coach/labels';
+import { useMealPhotoService } from '@/features/meal-photo/hooks';
+import { useSessionStore } from '@/lib/session';
 import {
   ChipGroup,
   ProfileLoader,
@@ -204,15 +206,21 @@ const consentCopy: Partial<Record<ConsentType, { label: string; description: str
   },
   photos: {
     label: 'Photos de repas',
-    description: 'Autorise l’analyse des photos de repas que tu prends, pour estimer leur contenu.',
+    description: `Autorise l’envoi des photos de repas que tu prends au modèle d’IA ${COACH_AI_PROVIDER}, depuis nos serveurs, pour estimer leur contenu. Retirer cet accord supprime tes photos et leurs analyses (les repas notés restent).`,
   },
 };
 
 function PrivacySection({ onHealth }: { onHealth: () => void }) {
   const consents = useConsents();
-  const set = useProfileMutation((s, v: { type: ConsentType; granted: boolean }) =>
-    s.setConsent(v.type, v.granted),
-  );
+  const photos = useMealPhotoService();
+  const userId = useSessionStore((st) => st.session?.user.id);
+  const set = useProfileMutation(async (s, v: { type: ConsentType; granted: boolean }) => {
+    // Retrait de l'accord « photos » : les fichiers sont supprimés, la base efface les analyses.
+    if (v.type === 'photos' && !v.granted && photos && userId) {
+      await photos.deleteAllPhotos(userId).catch(() => undefined);
+    }
+    return s.setConsent(v.type, v.granted);
+  });
   const current = (t: ConsentType) =>
     consents.data?.find((c) => c.consent_type === t)?.granted === true;
 

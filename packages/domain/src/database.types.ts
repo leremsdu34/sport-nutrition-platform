@@ -1,5 +1,5 @@
 // Fichier généré par `pnpm db:types` (supabase gen types) à partir des migrations.
-// Écrit à la main pour les migrations 0001 à 0004, nutrition (Phase 6) et coach (Phase 7) ; à régénérer dès que Supabase local tourne.
+// Écrit à la main pour les migrations 0001 à 0004, nutrition (Phase 6), coachs (Phases 7-8) et photo de repas (Phase 9) ; à régénérer dès que Supabase local tourne.
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 type SourceType = 'manual' | 'healthkit' | 'health_connect' | 'garmin' | 'strava' | 'file_import' | 'ai_estimate' | 'computed';
@@ -240,7 +240,7 @@ export interface Database {
         Relationships: [];
       };
       food_entries: {
-        Row: { id: string; user_id: string; local_date: string; meal_slot: MealSlot; meal_label: string | null; consumed_time: string | null; food_item_id: string | null; recipe_id: string | null; plan_item_id: string | null; quantity: number; unit: QuantityUnit; portion_label: string | null; grams: number; name: string; brand: string | null; source_code: FoodSource | null; algorithm_version: string | null; source_type: SourceType; validation_status: 'pending' | 'validated' | 'rejected'; created_at: string; updated_at: string } & Nutrients;
+        Row: { id: string; user_id: string; local_date: string; meal_slot: MealSlot; meal_label: string | null; consumed_time: string | null; food_item_id: string | null; recipe_id: string | null; plan_item_id: string | null; quantity: number; unit: QuantityUnit; portion_label: string | null; grams: number; name: string; brand: string | null; source_code: FoodSource | null; algorithm_version: string | null; source_type: SourceType; validation_status: 'pending' | 'validated' | 'rejected'; photo_analysis_id: string | null; created_at: string; updated_at: string } & Nutrients;
         Insert: { local_date: string; meal_slot: MealSlot; meal_label?: string | null; consumed_time?: string | null; food_item_id?: string | null; recipe_id?: string | null; plan_item_id?: string | null; quantity: number; unit: QuantityUnit; portion_label?: string | null; grams: number; name: string; brand?: string | null; source_code?: FoodSource | null; algorithm_version?: string | null } & NutrientsInput;
         Update: { local_date?: string; meal_slot?: MealSlot; meal_label?: string | null; consumed_time?: string | null; quantity?: number; unit?: QuantityUnit; portion_label?: string | null; grams?: number; algorithm_version?: string | null } & NutrientsInput;
         Relationships: [];
@@ -269,6 +269,12 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      meal_photo_analyses: {
+        Row: { id: string; user_id: string; local_date: string; meal_slot: MealSlot; meal_label: string | null; status: 'pending' | 'validated' | 'discarded'; photo_path: string | null; keep_photo: boolean; photo_deleted_at: string | null; items: Json; questions: string[]; description: string | null; model: string | null; prompt_version: string | null; entry_count: number; created_at: string; decided_at: string | null };
+        Insert: never;
+        Update: { keep_photo?: boolean };
+        Relationships: [];
+      };
       coach_memory_items: {
         Row: { id: string; user_id: string; category: MemoryCategory; content: string; source: 'user' | 'coach'; proposal_id: string | null; created_at: string; updated_at: string };
         Insert: { category: MemoryCategory; content: string };
@@ -284,6 +290,8 @@ export interface Database {
     };
     Functions: {
       search_foods: { Args: { p_query: string; p_limit?: number }; Returns: FoodItemRow[] };
+      confirm_meal_photo: { Args: { p_id: string; p_entries: Json }; Returns: number };
+      discard_meal_photo: { Args: { p_id: string }; Returns: undefined };
       duplicate_recipe: { Args: { p_id: string; p_name?: string | null }; Returns: string };
       duplicate_template: { Args: { p_id: string; p_name?: string | null }; Returns: string };
       apply_nutrition_template: {

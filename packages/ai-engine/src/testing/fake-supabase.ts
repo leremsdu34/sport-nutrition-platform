@@ -9,6 +9,9 @@ export class FakeDb {
   tables: Record<string, Row[]> = {};
   seq = 0;
   rpc: Record<string, unknown> = {};
+  /** Fichiers du stockage : « bucket/chemin » → taille. */
+  files = new Map<string, number>();
+  uploadError: { message: string } | null = null;
   rows(t: string) {
     this.tables[t] ??= [];
     return this.tables[t];
@@ -64,6 +67,11 @@ class Query implements PromiseLike<Result> {
   }
   lt(c: string, v: string) {
     this.filters.push((r) => String(r[c]) < v);
+    return this;
+  }
+  not(c: string, op: 'is', v: null) {
+    void op;
+    this.filters.push((r) => r[c] !== v && r[c] !== undefined);
     return this;
   }
   in(c: string, vs: unknown[]) {
@@ -135,6 +143,19 @@ export function fakeClient(db: FakeDb, userId: string | null) {
   return {
     from: (t: string) => new Query(db, t),
     rpc: async (name: string) => ({ data: db.rpc[name] ?? null, error: null }),
+    storage: {
+      from: (bucket: string) => ({
+        upload: async (path: string, bytes: Uint8Array) => {
+          if (db.uploadError) return { data: null, error: db.uploadError };
+          db.files.set(`${bucket}/${path}`, bytes.length);
+          return { data: { path }, error: null };
+        },
+        remove: async (paths: string[]) => {
+          for (const p of paths) db.files.delete(`${bucket}/${p}`);
+          return { data: [], error: null };
+        },
+      }),
+    },
     auth: {
       getUser: async () =>
         userId
