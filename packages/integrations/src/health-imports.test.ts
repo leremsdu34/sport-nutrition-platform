@@ -635,3 +635,26 @@ describe('versions d’algorithmes ↔ migration', () => {
     for (const a of ALGORITHMS) expect(sql).toContain(`('${a.id}', '${a.version}'`);
   });
 });
+
+describe('Health Connect : fenêtres de lecture', () => {
+  it('fusionne les séances qui se chevauchent et ajoute une marge', async () => {
+    const { sessionWindows } = await import('./health-connect');
+    const w = sessionWindows(
+      [
+        { startTime: '2026-11-02T10:00:00Z', endTime: '2026-11-02T11:00:00Z' },
+        { startTime: '2026-11-01T08:00:00Z', endTime: '2026-11-01T09:00:00Z' },
+        { startTime: '2026-11-02T11:04:00Z', endTime: '2026-11-02T11:30:00Z' },
+        { startTime: 'invalide', endTime: '2026-11-03T00:00:00Z' },
+      ],
+      5 * 60 * 1000,
+    );
+    expect(w).toEqual([
+      { startTime: '2026-11-01T07:55:00.000Z', endTime: '2026-11-01T09:05:00.000Z' },
+      { startTime: '2026-11-02T09:55:00.000Z', endTime: '2026-11-02T11:35:00.000Z' },
+    ]);
+  });
+  it('aucune séance : aucune fenêtre', async () => {
+    const { sessionWindows } = await import('./health-connect');
+    expect(sessionWindows([])).toEqual([]);
+  });
+});
