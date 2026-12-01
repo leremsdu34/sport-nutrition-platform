@@ -76,7 +76,6 @@ export default function CoachScreen() {
 function Chat({ coach }: { coach: CoachKind }) {
   const chat = useCoachChat(coach);
   const conversations = useConversations(coach);
-  const variant = coach === 'sport' ? 'sport' : 'nutrition';
   const messages = useMessages(chat.conversationId);
   const proposals = useProposals(chat.conversationId);
   const documents = useConversationDocuments(chat.conversationId);
@@ -189,25 +188,7 @@ function Chat({ coach }: { coach: CoachKind }) {
       ) : null}
 
       <View className="gap-s8">
-        <TextInput
-          accessibilityLabel="Message au coach"
-          placeholder="Écris au coach…"
-          placeholderTextColor="#8A919C"
-          value={draft}
-          onChangeText={setDraft}
-          multiline
-          maxLength={2000}
-          onSubmitEditing={() => submit()}
-          className="min-h-[72px] rounded-control border border-line bg-surface px-s12 py-s8 font-sans text-body text-ink"
-        />
-        {attachments.items.length ? (
-          <View className="gap-s8">
-            {attachments.items.map((a) => (
-              <AttachmentRow key={a.key} a={a} onRemove={() => attachments.remove(a.key)} />
-            ))}
-          </View>
-        ) : null}
-        <View className="flex-row gap-s8">
+        <View className="flex-row items-start gap-s8">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Joindre un document"
@@ -221,20 +202,30 @@ function Chat({ coach }: { coach: CoachKind }) {
           >
             <Text variant="title">+</Text>
           </Pressable>
-          <View className="flex-1">
-            <Button
-              label="Envoyer"
-              variant={variant}
-              disabled={
-                chat.busy ||
-                attachments.reading ||
-                (!draft.trim() && attachments.ready.length === 0)
-              }
-              loading={chat.busy}
-              onPress={() => submit()}
-            />
-          </View>
+          <TextInput
+            accessibilityLabel="Message au coach"
+            accessibilityHint="Entrée pour envoyer."
+            placeholder="Écris au coach…"
+            placeholderTextColor="#8A919C"
+            value={draft}
+            onChangeText={setDraft}
+            multiline
+            maxLength={2000}
+            returnKeyType="send"
+            enterKeyHint="send"
+            submitBehavior="submit"
+            blurOnSubmit
+            onSubmitEditing={() => submit()}
+            className="min-h-touch flex-1 rounded-control border border-line bg-surface px-s12 py-s8 font-sans text-body text-ink"
+          />
         </View>
+        {attachments.items.length ? (
+          <View className="gap-s8">
+            {attachments.items.map((a) => (
+              <AttachmentRow key={a.key} a={a} onRemove={() => attachments.remove(a.key)} />
+            ))}
+          </View>
+        ) : null}
         <Text variant="caption">
           {coach === 'sport'
             ? 'Le coach peut se tromper : écoute tes sensations. Il ne remplace pas un avis médical.'
