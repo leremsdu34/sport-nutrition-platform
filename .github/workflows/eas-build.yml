@@ -1,12 +1,13 @@
 name: Build mobile (EAS)
 
+# production-apk : APK installable directement (sans store), branché sur le backend de production.
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Profil EAS
         type: choice
-        options: [development, staging, production]
+        options: [development, staging, production, production-apk]
         default: staging
       platform:
         description: Plateforme
@@ -20,7 +21,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    environment: ${{ inputs.profile == 'production' && 'production' || 'staging' }}
+    environment: ${{ startsWith(inputs.profile, 'production') && 'production' || 'staging' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -37,7 +38,7 @@ jobs:
       - name: Variables EAS
         working-directory: apps/mobile
         env:
-          EAS_ENV: ${{ inputs.profile == 'staging' && 'preview' || inputs.profile }}
+          EAS_ENV: ${{ inputs.profile == 'staging' && 'preview' || startsWith(inputs.profile, 'production') && 'production' || inputs.profile }}
           SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
