@@ -18,11 +18,14 @@
     "db:reset": "supabase db reset",
     "db:test": "supabase test db",
     "db:lint": "supabase db lint --level warning",
-    "db:types": "supabase gen types typescript --local > packages/domain/src/database.types.ts"
+    "db:types": "supabase gen types typescript --local > packages/domain/src/database.types.ts",
+    "build:edge": "node scripts/build-edge.mjs",
+    "check:edge": "node scripts/build-edge.mjs --check"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.11",
+    "esbuild": "0.28.2",
     "eslint": "^9.39.5",
     "prettier": "^3.6.0",
     "supabase": "^3.4.0",

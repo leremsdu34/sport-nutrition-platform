@@ -1,0 +1,247 @@
+import type { CoachStreamEvent, ProposalKind } from '@tandem/domain';
+import {
+  checkNumbers,
+  collectNumbers,
+  extractNumbers,
+  type NumberCheckResult,
+} from './number-guard';
+import { NUTRITION_COACH_SYSTEM } from './prompt';
+import type { Toolbox } from './toolbox';
+import { NUTRITION_COACH_TOOLS, type ToolDefinition } from './tools';
+
+/**
+ * Boucle d'un tour du coach (boucle maison, décision Phase 0) : le modèle lit avec les outils,
+ * propose, puis répond ; le serveur exécute chaque outil, contrôle chaque proposition et vérifie
+ * les chiffres de la réponse finale.
+ *
+ * Le fournisseur est interchangeable (Gemini, Claude…) : la boucle parle un format neutre,
+ * chaque adaptateur le traduit. Une réponse du modèle garde son contenu d'origine (`raw`) pour
+ * être renvoyée telle quelle dans le tour (réflexion et signatures restent valides).
+ * Historique : seules les réponses texte des tours précédents sont renvoyées.
+ */
+export type Effort = 'medium' | 'high';
+
+export type AssistantBlock =
+  { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: unknown };
+
+export interface AssistantMessage {
+  role: 'assistant';
+  blocks: AssistantBlock[];
+  /** Contenu natif du fournisseur, renvoyé tel quel ; null pour l'historique texte. */
+  raw: unknown;
+}
+
+export type TurnMessage =
+  | { role: 'user'; text: string }
+  /** Consigne de l'application (contexte du tour, contrôle des chiffres), pas de l'utilisateur. */
+  | { role: 'system'; text: string }
+  | AssistantMessage
+  | {
+      role: 'tool_results';
+      results: { id: string; name: string; content: string; isError: boolean }[];
+    };
+
+export interface ModelRequest {
+  system: string;
+  messages: TurnMessage[];
+  tools: readonly ToolDefinition[];
+  effort: Effort;
+  maxTokens: number;
+}
+
+export interface ModelUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheCreation: number;
+}
+
+export type StopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal' | 'pause_turn';
+
+export interface ModelResponse {
+  message: AssistantMessage;
+  stopReason: StopReason;
+  usage: ModelUsage;
+  model: string;
+}
+
+/** Appel au modèle (Gemini ou Claude en production, script en test et en CI). */
+export type ModelCall = (
+  req: ModelRequest,
+  onText: (delta: string) => void,
+) => Promise<ModelResponse>;
+
+/** Erreur du fournisseur (quota, indisponibilité), avec le statut HTTP. */
+export class ModelError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export interface TurnInput {
+  model: ModelCall;
+  toolbox: Toolbox;
+  /** Messages précédents de la conversation (texte seul, du plus ancien au plus récent). */
+  history: readonly { role: 'user' | 'assistant'; content: string }[];
+  userMessage: string;
+  /** Contexte volatil du tour (date, écran, bilan demandé), envoyé en message système. */
+  context: string;
+  effort: Effort;
+  emit: (e: CoachStreamEvent) => void;
+  maxModelCalls?: number;
+}
+
+export interface TurnResult {
+  status: 'complete' | 'refused' | 'error';
+  text: string;
+  toolsUsed: string[];
+  proposals: { id: string; kind: ProposalKind }[];
+  numberCheck: NumberCheckResult & { retried: boolean; masked: boolean };
+  usage: ModelUsage & { requests: number };
+  model: string | null;
+}
+
+export const REFUSAL_TEXT =
+  'Je ne peux pas t’aider sur ce point. Si c’est une question de santé, un professionnel (médecin, diététicien) sera de meilleur conseil.';
+const LIMIT_TEXT = 'Je n’ai pas pu terminer cette réponse. Reformule ta question plus simplement ?';
+
+const MAX_TOKENS: Record<Effort, number> = { medium: 8000, high: 16000 };
+
+const textMessage = (role: 'user' | 'assistant', text: string): TurnMessage =>
+  role === 'user' ? { role, text } : { role, blocks: [{ type: 'text', text }], raw: null };
+
+export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
+  const maxCalls = input.maxModelCalls ?? 10;
+  const messages: TurnMessage[] = [
+    ...input.history.map((m) => textMessage(m.role, m.content)),
+    { role: 'user', text: input.userMessage },
+    { role: 'system', text: input.context },
+  ];
+  const sources: number[] = [
+    ...extractNumbers(input.userMessage),
+    ...extractNumbers(input.context),
+  ];
+  for (const m of input.history) sources.push(...extractNumbers(m.content));
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, requests: 0 };
+  const toolsUsed: string[] = [];
+  const proposals: TurnResult['proposals'] = [];
+  let model: string | null = null;
+  let text = '';
+  let retried = false;
+
+  const call = async () => {
+    const res = await input.model(
+      {
+        system: NUTRITION_COACH_SYSTEM,
+        messages,
+        tools: NUTRITION_COACH_TOOLS,
+        effort: input.effort,
+        maxTokens: MAX_TOKENS[input.effort],
+      },
+      (delta) => {
+        text += delta;
+        input.emit({ type: 'text', delta });
+      },
+    );
+    usage.requests += 1;
+    usage.input += res.usage.input;
+    usage.output += res.usage.output;
+    usage.cacheRead += res.usage.cacheRead;
+    usage.cacheCreation += res.usage.cacheCreation;
+    model = res.model;
+    return res;
+  };
+
+  const finish = (
+    status: TurnResult['status'],
+    finalText: string,
+    check: NumberCheckResult,
+    masked = false,
+  ): TurnResult => ({
+    status,
+    text: finalText,
+    toolsUsed,
+    proposals,
+    numberCheck: { ...check, retried, masked },
+    usage,
+    model,
+  });
+  const noCheck = (): NumberCheckResult => ({
+    ok: true,
+    checked: 0,
+    unsupported: [],
+    version: 'coach.number_check@1.0.0',
+  });
+
+  for (let i = 0; i < maxCalls; i++) {
+    const res = await call();
+    messages.push(res.message);
+
+    if (res.stopReason === 'refusal') {
+      input.emit({ type: 'reset' });
+      input.emit({ type: 'text', delta: REFUSAL_TEXT });
+      return finish('refused', REFUSAL_TEXT, noCheck());
+    }
+    if (res.stopReason === 'pause_turn') continue;
+
+    const toolUses = res.message.blocks.filter(
+      (b): b is Extract<AssistantBlock, { type: 'tool_use' }> => b.type === 'tool_use',
+    );
+    if (res.stopReason === 'tool_use' && toolUses.length) {
+      const results = [];
+      for (const use of toolUses) {
+        input.emit({ type: 'status', tool: use.name, label: input.toolbox.label(use.name) });
+        if (!toolsUsed.includes(use.name)) toolsUsed.push(use.name);
+        const out = await input.toolbox.run(use.name, use.input);
+        sources.push(...extractNumbers(out.content));
+        if (!out.isError) collectNumbers(use.input, sources);
+        if (out.proposal) {
+          proposals.push(out.proposal);
+          input.emit({ type: 'proposal', proposalId: out.proposal.id, kind: out.proposal.kind });
+        }
+        results.push({ id: use.id, name: use.name, content: out.content, isError: out.isError });
+      }
+      messages.push({ role: 'tool_results', results });
+      continue;
+    }
+
+    // Réponse finale (end_turn, ou max_tokens : texte gardé tel quel).
+    const answer = text.trim() || LIMIT_TEXT;
+    const check = checkNumbers(answer, sources);
+    if (check.ok) return finish('complete', answer, check);
+    if (!retried) {
+      // Le texte affiché est remplacé : on retire la réponse finale et on redemande, avec la
+      // liste des chiffres non sourcés (consigne de l'application après le dernier message).
+      retried = true;
+      messages.pop();
+      const note = `Contrôle des chiffres : ta réponse contenait des nombres qui ne viennent d’aucun outil ni du message de l’utilisateur (${check.unsupported.join(', ')}). Réécris ta réponse complète : appelle l’outil qui fournit ces valeurs, ou retire-les.`;
+      const last = messages[messages.length - 1];
+      if (last?.role === 'system')
+        messages[messages.length - 1] = { role: 'system', text: `${last.text}\n\n${note}` };
+      else messages.push({ role: 'system', text: note });
+      text = '';
+      input.emit({ type: 'reset' });
+      continue;
+    }
+    // Second échec : on retire les phrases aux chiffres non vérifiés.
+    const masked = maskUnsupported(answer, check.unsupported);
+    input.emit({ type: 'reset' });
+    input.emit({ type: 'text', delta: masked });
+    return finish('complete', masked, checkNumbers(masked, sources), true);
+  }
+  input.emit({ type: 'reset' });
+  input.emit({ type: 'text', delta: LIMIT_TEXT });
+  return finish('error', LIMIT_TEXT, noCheck());
+}
+
+/** Retire les phrases qui contiennent un nombre non vérifié, et le signale. */
+export function maskUnsupported(text: string, unsupported: readonly number[]): string {
+  const bad = new Set(unsupported);
+  const sentences = text.split(/(?<=[.!?…])\s+|\n/);
+  const kept = sentences.filter((s) => !extractNumbers(s).some((n) => bad.has(n)));
+  const body = kept.join(' ').replace(/\s+\n/g, '\n').trim();
+  return `${body}${body ? '\n\n' : ''}(J’ai retiré un chiffre que je n’ai pas pu vérifier avec tes données.)`;
+}

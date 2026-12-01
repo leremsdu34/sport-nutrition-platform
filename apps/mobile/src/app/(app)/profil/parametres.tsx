@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { TextField } from '@/components/TextField';
+import { COACH_AI_PROVIDER } from '@/features/coach/labels';
 import {
   ChipGroup,
   ProfileLoader,
@@ -199,8 +200,7 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
 const consentCopy: Partial<Record<ConsentType, { label: string; description: string }>> = {
   ai_coach: {
     label: 'Coachs IA',
-    description:
-      'Autorise l’envoi d’un profil minimisé à Claude (Anthropic), uniquement depuis nos serveurs, pour les conversations avec les coachs.',
+    description: `Autorise l’envoi d’un profil minimisé au modèle d’IA ${COACH_AI_PROVIDER}, uniquement depuis nos serveurs, pour les conversations avec les coachs.`,
   },
   photos: {
     label: 'Photos de repas',

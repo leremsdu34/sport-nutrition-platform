@@ -1,5 +1,5 @@
 // Fichier généré par `pnpm db:types` (supabase gen types) à partir des migrations.
-// Écrit à la main pour les migrations 0001 à 0004 et nutrition (Phase 6) ; à régénérer dès que Supabase local tourne.
+// Écrit à la main pour les migrations 0001 à 0004, nutrition (Phase 6) et coach (Phase 7) ; à régénérer dès que Supabase local tourne.
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 type SourceType = 'manual' | 'healthkit' | 'health_connect' | 'garmin' | 'strava' | 'file_import' | 'ai_estimate' | 'computed';
@@ -26,6 +26,11 @@ type FoodLineRow = { id: string; user_id: string; meal_slot: MealSlot; meal_labe
 type FoodLineInsert = { meal_slot: MealSlot; meal_label?: string | null; food_item_id?: string | null; recipe_id?: string | null; quantity: number; unit: QuantityUnit; portion_label?: string | null; grams: number; position?: number };
 type FoodLineUpdate = { meal_slot?: MealSlot; meal_label?: string | null; quantity?: number; unit?: QuantityUnit; portion_label?: string | null; grams?: number; position?: number };
 type FoodItemRow = { id: string; owner_user_id: string | null; source_code: FoodSource; source_version: string | null; external_id: string | null; barcode: string | null; name: string; brand: string | null; category: string | null; basis: 'g' | 'ml'; density_g_per_ml: number | null; data_quality: DataQuality; confidence: number | null; imported_at: string | null; search_text: string; created_at: string; updated_at: string } & Nutrients;
+
+type CoachKind = 'nutrition' | 'sport';
+type ProposalKind = 'meal' | 'day_template' | 'target_change' | 'memory';
+type ProposalStatus = 'pending' | 'accepted' | 'rejected' | 'expired';
+type MemoryCategory = 'goals' | 'preferences' | 'constraints' | 'habits' | 'decisions' | 'communication';
 
 export interface Database {
   public: {
@@ -199,9 +204,9 @@ export interface Database {
         Relationships: [];
       };
       nutrition_day_types: {
-        Row: { id: string; user_id: string; name: string; category: DayCategory; carb_level: CarbLevel | null; energy_kcal: number | null; protein_g: number | null; carbs_g: number | null; fat_g: number | null; fiber_g: number | null; water_ml: number | null; meal_split: Json; origin: 'manual' | 'engine'; algorithm_version: string | null; rationale: string | null; is_default: boolean; position: number; created_at: string; updated_at: string };
-        Insert: { id?: string; name: string; category?: DayCategory; carb_level?: CarbLevel | null; energy_kcal?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; fiber_g?: number | null; water_ml?: number | null; meal_split?: Json; origin?: 'manual' | 'engine'; algorithm_version?: string | null; rationale?: string | null; is_default?: boolean; position?: number };
-        Update: { name?: string; category?: DayCategory; carb_level?: CarbLevel | null; energy_kcal?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; fiber_g?: number | null; water_ml?: number | null; meal_split?: Json; origin?: 'manual' | 'engine'; algorithm_version?: string | null; rationale?: string | null; is_default?: boolean; position?: number };
+        Row: { id: string; user_id: string; name: string; category: DayCategory; carb_level: CarbLevel | null; energy_kcal: number | null; protein_g: number | null; carbs_g: number | null; fat_g: number | null; fiber_g: number | null; water_ml: number | null; meal_split: Json; origin: 'manual' | 'engine' | 'coach'; algorithm_version: string | null; rationale: string | null; is_default: boolean; position: number; created_at: string; updated_at: string };
+        Insert: { id?: string; name: string; category?: DayCategory; carb_level?: CarbLevel | null; energy_kcal?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; fiber_g?: number | null; water_ml?: number | null; meal_split?: Json; origin?: 'manual' | 'engine' | 'coach'; algorithm_version?: string | null; rationale?: string | null; is_default?: boolean; position?: number };
+        Update: { name?: string; category?: DayCategory; carb_level?: CarbLevel | null; energy_kcal?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; fiber_g?: number | null; water_ml?: number | null; meal_split?: Json; origin?: 'manual' | 'engine' | 'coach'; algorithm_version?: string | null; rationale?: string | null; is_default?: boolean; position?: number };
         Relationships: [];
       };
       nutrition_target_history: {
@@ -246,6 +251,30 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      coach_conversations: {
+        Row: { id: string; user_id: string; coach: CoachKind; title: string | null; created_at: string; last_message_at: string };
+        Insert: never;
+        Update: { title?: string | null };
+        Relationships: [];
+      };
+      coach_messages: {
+        Row: { id: string; user_id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; status: 'complete' | 'error' | 'refused'; tools_used: string[]; number_check: Json | null; model: string | null; prompt_version: string | null; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      coach_proposals: {
+        Row: { id: string; user_id: string; conversation_id: string; message_id: string | null; coach: CoachKind; kind: ProposalKind; status: ProposalStatus; validation_level: 'confirm' | 'confirm_explicit'; title: string; rationale: string | null; payload: Json; computed: Json; algorithms: string[]; applied_ref: Json | null; created_at: string; decided_at: string | null };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      coach_memory_items: {
+        Row: { id: string; user_id: string; category: MemoryCategory; content: string; source: 'user' | 'coach'; proposal_id: string | null; created_at: string; updated_at: string };
+        Insert: { category: MemoryCategory; content: string };
+        Update: { category?: MemoryCategory; content?: string };
+        Relationships: [];
+      };
     };
     Views: {
       user_consents_current: {
@@ -276,6 +305,10 @@ export interface Database {
         Returns: undefined;
       };
       replace_planned_session: { Args: { p_id: string; p_session: Json }; Returns: string };
+      decide_coach_proposal: {
+        Args: { p_id: string; p_decision: 'accept' | 'reject'; p_explicit?: boolean };
+        Returns: Json;
+      };
       set_user_goals: {
         Args: { p_goals: GoalType[] };
         Returns: { id: string; user_id: string; goal_type: GoalType; priority: number; created_at: string; updated_at: string }[];

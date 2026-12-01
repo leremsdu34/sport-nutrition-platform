@@ -19,11 +19,32 @@
   17.1.b), annoncé à l'utilisateur avant confirmation. Les contraintes non médicales restent.
 - Journal : chaque écriture de santé laisse une trace `health_data.write` (table, opération,
   catégorie), sans le contenu. Les lectures ne sont pas journalisées en base (pas de trigger de
-  lecture) ; elles le seront côté Edge Functions quand les coachs IA y accéderont (Phase 7).
+  lecture) ; les lectures faites par le coach IA sont journalisées par l'Edge Function
+  (`coach.data_read`, liste des outils consultés, sans contenu).
 - Minimisation : le sexe biologique reste facultatif et n'est demandé que pour les formules qui en
   dépendent ; les exclusions alimentaires par goût sont séparées des allergies.
 - Chiffrement : au repos par Supabase (disque). Un chiffrement par colonne (Vault/pgsodium) reste à
   décider avec l'AIPD avant le lancement public.
+
+## Coach IA (Phase 7)
+
+- Clé du fournisseur d'IA (`GEMINI_API_KEY` ou `ANTHROPIC_API_KEY`) uniquement dans les secrets de
+  l'Edge Function `coach-nutrition` ; jamais dans l'app (`scripts/check-deps.mjs` interdit
+  `@tandem/ai-engine` et `@anthropic-ai/*` dans les apps).
+- Offre gratuite Gemini : Google peut utiliser les échanges pour améliorer ses produits (relecture
+  humaine possible). Réservée aux tests ; passer à une offre payante (Gemini ou Claude) et mettre
+  l'AIPD à jour avant d'ouvrir le coach à de vrais utilisateurs.
+- Consentement `ai_coach` vérifié à chaque message ; son retrait efface conversations, propositions
+  et mémoire du coach (trigger). Conversations inactives effacées après 12 mois.
+- Lectures avec le jeton de l'utilisateur (RLS) : le coach ne voit que ce que l'utilisateur voit ;
+  allergies et intolérances seulement avec le consentement santé.
+- Écritures (messages, propositions, usage, journal) avec la clé serveur : le client n'a aucun
+  droit d'écriture sur ces tables. Une proposition ne s'applique que par la RPC
+  `decide_coach_proposal`, appelée par l'utilisateur.
+- Sortie du modèle traitée comme une donnée non fiable : entrées d'outils revalidées (Zod),
+  propositions recalculées et contrôlées par `@tandem/coach-coordination`, chiffres de la réponse
+  vérifiés (`coach.number_check`). Quotas par utilisateur (messages par jour, jetons par mois) et
+  interrupteur `COACH_DISABLED`.
 
 ## Intégrations santé (Health Connect, Apple Santé, fichiers)
 

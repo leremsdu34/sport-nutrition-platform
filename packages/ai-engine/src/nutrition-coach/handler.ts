@@ -1,0 +1,414 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { TandemClient } from '@tandem/api-client';
+import type { CoachErrorCode, CoachStreamEvent, Database } from '@tandem/domain';
+import { coachMessageRequestSchema, type CoachMessageRequest } from '@tandem/validation';
+import { createSupabaseCoachData, type CoachData } from './data';
+import { ModelError, runCoachTurn, type Effort, type ModelCall, type TurnResult } from './loop';
+import { NUTRITION_PROMPT } from './prompt';
+import { createModel, resolveProvider, type CoachProvider } from './provider';
+import { createToolbox, type NewProposal } from './toolbox';
+
+/**
+ * Requête HTTP du coach alimentaire (Edge Function coach-nutrition), indépendante de Deno pour
+ * être testée sous Node. Lecture des données avec le jeton de l'utilisateur (RLS) ; écriture
+ * des messages, propositions, usage et journal d'accès avec la clé serveur, car le client n'a
+ * aucun droit d'écriture sur ces tables. La clé du fournisseur d'IA ne quitte jamais le serveur.
+ */
+export interface CoachEnv {
+  supabaseUrl: string;
+  anonKey: string;
+  serviceRoleKey: string;
+  /** Fournisseur du modèle (COACH_PROVIDER) et sa clé (GEMINI_API_KEY ou ANTHROPIC_API_KEY). */
+  provider: CoachProvider;
+  apiKey: string | null;
+  /** Modèle imposé (COACH_MODEL), sinon celui par défaut du fournisseur. */
+  model: string | null;
+  /** Interrupteur d'arrêt (COACH_DISABLED=true). */
+  disabled: boolean;
+  dailyMessageLimit: number;
+  monthlyTokenLimit: number;
+  allowedOrigins: readonly string[];
+}
+
+export interface CoachHandlerDeps {
+  env: CoachEnv;
+  createModel?: (env: CoachEnv) => ModelCall;
+  /** Remplaçable en test : données lues avec le client de l'utilisateur. */
+  createData?: (client: TandemClient, userId: string) => CoachData;
+  createUserClient?: (authorization: string) => TandemClient;
+  createServiceClient?: () => SupabaseClient;
+  now?: () => Date;
+}
+
+export const COACH_DEFAULT_LIMITS = {
+  dailyMessages: 40,
+  monthlyTokens: 3_000_000,
+  historyMessages: 20,
+  retentionMonths: 12,
+};
+
+export function envFrom(get: (k: string) => string | undefined): CoachEnv {
+  const int = (k: string, d: number) => {
+    const v = Number(get(k));
+    return Number.isFinite(v) && v > 0 ? Math.floor(v) : d;
+  };
+  return {
+    supabaseUrl: get('SUPABASE_URL') ?? '',
+    anonKey: get('SUPABASE_ANON_KEY') ?? '',
+    serviceRoleKey: get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+    ...resolveProvider(get),
+    model: get('COACH_MODEL') || null,
+    disabled: get('COACH_DISABLED') === 'true',
+    dailyMessageLimit: int('COACH_DAILY_MESSAGES', COACH_DEFAULT_LIMITS.dailyMessages),
+    monthlyTokenLimit: int('COACH_MONTHLY_TOKENS', COACH_DEFAULT_LIMITS.monthlyTokens),
+    allowedOrigins: (get('ALLOWED_ORIGINS') ?? 'http://localhost:8081').split(','),
+  };
+}
+
+const MESSAGES: Record<CoachErrorCode | 'PROVIDER_LIMIT', string> = {
+  PROVIDER_LIMIT:
+    'Le coach a atteint sa limite d’utilisation pour le moment. Réessaie un peu plus tard.',
+  UNAUTHENTICATED: 'Connecte-toi pour parler au coach.',
+  CONSENT_REQUIRED: 'Active le coach IA dans Profil > Confidentialité pour l’utiliser.',
+  COACH_UNAVAILABLE:
+    'Le coach est indisponible pour le moment. Tes données restent accessibles dans l’app.',
+  DAILY_LIMIT:
+    'Tu as atteint la limite de messages du jour. Le coach sera de nouveau disponible demain.',
+  MONTHLY_LIMIT: 'La limite mensuelle du coach est atteinte. Elle se renouvelle le mois prochain.',
+  VALIDATION_ERROR: 'Message invalide.',
+  REFUSED: 'Le coach ne peut pas répondre à cette demande.',
+  UPSTREAM_ERROR: 'Le coach n’a pas pu répondre. Réessaie dans un instant.',
+  INTERNAL_ERROR: 'Une erreur est survenue.',
+};
+
+function localDate(now: Date, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+const WEEKDAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+
+/** Contexte volatil du tour (message système après le message de l'utilisateur). */
+export function turnContext(
+  today: string,
+  req: Pick<CoachMessageRequest, 'screen' | 'preset'>,
+): string {
+  const d = new Date(`${today}T12:00:00Z`);
+  const lines = [
+    `Aujourd’hui : ${WEEKDAYS[d.getUTCDay()]} ${today} (date locale de l’utilisateur).`,
+  ];
+  if (req.screen) lines.push(`L’utilisateur écrit depuis l’écran « ${req.screen} ».`);
+  if (req.preset === 'daily_review') {
+    lines.push(
+      'Bilan du jour demandé : lis les objectifs et le journal du jour (et la séance), puis résume en quelques points ce qui va bien et une piste concrète pour la suite de la journée ou demain.',
+    );
+  } else if (req.preset === 'weekly_review') {
+    lines.push(
+      'Bilan de la semaine demandé : lis le bilan des 7 derniers jours, le calendrier sportif et la mémoire du coach ; résume la régularité, l’adéquation aux séances et une à deux pistes. Propose un changement d’objectif seulement si les données le justifient clairement.',
+    );
+  }
+  return lines.join('\n');
+}
+
+export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
+  const { env } = deps;
+  const now = deps.now ?? (() => new Date());
+  const userClient =
+    deps.createUserClient ??
+    ((authorization: string) =>
+      createClient<Database>(env.supabaseUrl, env.anonKey, {
+        global: { headers: { Authorization: authorization } },
+        auth: { persistSession: false },
+      }) as unknown as TandemClient);
+  const serviceClient =
+    deps.createServiceClient ??
+    (() => createClient(env.supabaseUrl, env.serviceRoleKey, { auth: { persistSession: false } }));
+
+  const cors = (req: Request): Record<string, string> => {
+    const origin = req.headers.get('origin') ?? '';
+    return {
+      'Access-Control-Allow-Origin': env.allowedOrigins.includes(origin)
+        ? origin
+        : (env.allowedOrigins[0] ?? ''),
+      'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      Vary: 'Origin',
+    };
+  };
+  const fail = (req: Request, status: number, code: CoachErrorCode, details?: unknown) =>
+    new Response(
+      JSON.stringify({ error: { code, message: MESSAGES[code], ...(details ? { details } : {}) } }),
+      {
+        status,
+        headers: { ...cors(req), 'Content-Type': 'application/json' },
+      },
+    );
+
+  return async function handle(req: Request): Promise<Response> {
+    if (req.method === 'OPTIONS') return new Response('ok', { headers: cors(req) });
+    if (req.method !== 'POST') return fail(req, 405, 'VALIDATION_ERROR');
+
+    const authorization = req.headers.get('Authorization');
+    if (!authorization) return fail(req, 401, 'UNAUTHENTICATED');
+    const client = userClient(authorization);
+    const { data: auth, error: authError } = await client.auth.getUser();
+    if (authError || !auth.user) return fail(req, 401, 'UNAUTHENTICATED');
+    const userId = auth.user.id;
+
+    let body: CoachMessageRequest;
+    try {
+      const parsed = coachMessageRequestSchema.safeParse(await req.json());
+      if (!parsed.success)
+        return fail(
+          req,
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues.map((i) => i.path.join('.')),
+        );
+      body = parsed.data;
+    } catch {
+      return fail(req, 400, 'VALIDATION_ERROR');
+    }
+
+    const { data: consent } = await client.rpc('has_consent', { p_type: 'ai_coach' });
+    if (consent !== true) return fail(req, 403, 'CONSENT_REQUIRED');
+    if (env.disabled || !env.apiKey) return fail(req, 503, 'COACH_UNAVAILABLE');
+
+    const service = serviceClient();
+    const at = now();
+    const dayStart = new Date(
+      Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()),
+    ).toISOString();
+    const monthStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
+    const { count: todayCount } = await service
+      .from('coach_messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('role', 'user')
+      .gte('created_at', dayStart);
+    if ((todayCount ?? 0) >= env.dailyMessageLimit) return fail(req, 429, 'DAILY_LIMIT');
+    const { data: usageRows } = await service
+      .from('ai_usage')
+      .select('input_tokens, output_tokens')
+      .eq('user_id', userId)
+      .gte('created_at', monthStart);
+    const monthTokens = (
+      (usageRows ?? []) as { input_tokens: number; output_tokens: number }[]
+    ).reduce((s, r) => s + r.input_tokens + r.output_tokens, 0);
+    if (monthTokens >= env.monthlyTokenLimit) return fail(req, 429, 'MONTHLY_LIMIT');
+
+    const { data: profile } = await client
+      .from('user_profiles')
+      .select('timezone')
+      .eq('user_id', userId)
+      .maybeSingle();
+    const today = localDate(
+      at,
+      (profile as { timezone?: string } | null)?.timezone ?? 'Europe/Paris',
+    );
+
+    // Conversation : existante (vérifiée avec la RLS) ou nouvelle.
+    let conversationId = body.conversation_id ?? null;
+    if (conversationId) {
+      const { data: conv } = await client
+        .from('coach_conversations')
+        .select('id')
+        .eq('id', conversationId)
+        .maybeSingle();
+      if (!conv) return fail(req, 400, 'VALIDATION_ERROR', ['conversation_id']);
+    } else {
+      const { data: conv, error } = await service
+        .from('coach_conversations')
+        .insert({ user_id: userId, coach: 'nutrition', title: body.message.slice(0, 80) })
+        .select('id')
+        .single();
+      if (error || !conv) return fail(req, 500, 'INTERNAL_ERROR');
+      conversationId = (conv as { id: string }).id;
+    }
+    const convId = conversationId;
+
+    const { data: past } = await service
+      .from('coach_messages')
+      .select('role, content')
+      .eq('conversation_id', convId)
+      .eq('status', 'complete')
+      .order('created_at', { ascending: false })
+      .limit(COACH_DEFAULT_LIMITS.historyMessages);
+    const history = alternate(
+      ((past ?? []) as { role: 'user' | 'assistant'; content: string }[]).reverse(),
+    );
+
+    await service.from('coach_messages').insert({
+      user_id: userId,
+      conversation_id: convId,
+      role: 'user',
+      content: body.message,
+      status: 'complete',
+    });
+
+    const data = (deps.createData ?? createSupabaseCoachData)(client, userId);
+    const toolbox = createToolbox({
+      data,
+      today,
+      async saveProposal(p: NewProposal) {
+        const { data: row, error } = await service
+          .from('coach_proposals')
+          .insert({
+            user_id: userId,
+            conversation_id: convId,
+            coach: 'nutrition',
+            kind: p.kind,
+            validation_level: p.validationLevel,
+            title: p.title.slice(0, 120),
+            rationale: p.rationale,
+            payload: p.payload,
+            computed: p.computed,
+            algorithms: p.algorithms,
+          })
+          .select('id')
+          .single();
+        if (error || !row) throw error ?? new Error('proposition non enregistrée');
+        return (row as { id: string }).id;
+      },
+    });
+    const apiKey = env.apiKey;
+    const model = (deps.createModel ?? ((e: CoachEnv) => createModel(e.provider, apiKey, e.model)))(
+      env,
+    );
+    const effort: Effort = body.preset === 'weekly_review' ? 'high' : 'medium';
+
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const emit = (e: CoachStreamEvent) =>
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`));
+        emit({ type: 'conversation', conversationId: convId });
+        let result: TurnResult | null = null;
+        let upstream: CoachErrorCode = 'UPSTREAM_ERROR';
+        try {
+          result = await runCoachTurn({
+            model,
+            toolbox,
+            history,
+            userMessage: body.message,
+            context: turnContext(today, body),
+            effort,
+            emit,
+          });
+        } catch (e) {
+          if (e instanceof ModelError && e.status === 429) upstream = 'DAILY_LIMIT';
+          console.error('coach turn failed', e instanceof Error ? e.message : e);
+        }
+        try {
+          const status = result?.status ?? 'error';
+          const { data: msg } = await service
+            .from('coach_messages')
+            .insert({
+              user_id: userId,
+              conversation_id: convId,
+              role: 'assistant',
+              content: result?.text || MESSAGES.UPSTREAM_ERROR,
+              status,
+              tools_used: result?.toolsUsed ?? [],
+              number_check: result?.numberCheck ?? null,
+              model: result?.model ?? null,
+              prompt_version: NUTRITION_PROMPT.version,
+            })
+            .select('id')
+            .single();
+          const messageId = (msg as { id: string } | null)?.id ?? '';
+          if (result?.proposals.length && messageId) {
+            await service
+              .from('coach_proposals')
+              .update({ message_id: messageId })
+              .in(
+                'id',
+                result.proposals.map((p) => p.id),
+              );
+          }
+          await service
+            .from('coach_conversations')
+            .update({ last_message_at: new Date().toISOString() })
+            .eq('id', convId);
+          await service.from('ai_usage').insert({
+            user_id: userId,
+            conversation_id: convId,
+            coach: 'nutrition',
+            model: (result?.model ?? 'unknown').slice(0, 64),
+            prompt_version: NUTRITION_PROMPT.version,
+            requests: result?.usage.requests ?? 0,
+            input_tokens: result?.usage.input ?? 0,
+            output_tokens: result?.usage.output ?? 0,
+            cache_read_tokens: result?.usage.cacheRead ?? 0,
+            cache_creation_tokens: result?.usage.cacheCreation ?? 0,
+            outcome: status,
+          });
+          if (result?.toolsUsed.length) {
+            // Journal des lectures faites par l'IA (docs/security : accès aux données tracés).
+            await service.from('audit_logs').insert({
+              user_id: userId,
+              actor: 'coach.nutrition',
+              action: 'coach.data_read',
+              target: convId,
+              metadata: { tools: result.toolsUsed, prompt_version: NUTRITION_PROMPT.version },
+            });
+          }
+          // Conservation : conversations sans activité depuis 12 mois effacées.
+          const cutoff = new Date(at);
+          cutoff.setUTCMonth(cutoff.getUTCMonth() - COACH_DEFAULT_LIMITS.retentionMonths);
+          await service
+            .from('coach_conversations')
+            .delete()
+            .eq('user_id', userId)
+            .lt('last_message_at', cutoff.toISOString());
+
+          if (!result || result.status === 'error') {
+            emit({
+              type: 'error',
+              code: upstream,
+              message:
+                upstream === 'DAILY_LIMIT' ? MESSAGES.PROVIDER_LIMIT : MESSAGES.UPSTREAM_ERROR,
+            });
+          } else {
+            emit({ type: 'done', messageId, toolsUsed: result.toolsUsed });
+          }
+        } catch (e) {
+          console.error('coach persist failed', e instanceof Error ? e.message : e);
+          emit({ type: 'error', code: 'INTERNAL_ERROR', message: MESSAGES.INTERNAL_ERROR });
+        } finally {
+          controller.close();
+        }
+      },
+    });
+    return new Response(stream, {
+      headers: {
+        ...cors(req),
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Accel-Buffering': 'no',
+      },
+    });
+  };
+}
+
+/** L'API attend des tours alternés commençant par l'utilisateur : on fusionne et on rogne. */
+export function alternate(msgs: readonly { role: 'user' | 'assistant'; content: string }[]) {
+  const out: { role: 'user' | 'assistant'; content: string }[] = [];
+  for (const m of msgs) {
+    const last = out[out.length - 1];
+    if (last && last.role === m.role) last.content = `${last.content}\n\n${m.content}`;
+    else out.push({ ...m });
+  }
+  while (out[0]?.role === 'assistant') out.shift();
+  // Le nouveau message de l'utilisateur suit : l'historique doit finir par le coach.
+  while (out[out.length - 1]?.role === 'user') out.pop();
+  return out;
+}

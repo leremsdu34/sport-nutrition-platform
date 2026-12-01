@@ -7,3 +7,4 @@ export * from './training';
 export * from './recovery';
 export * from './nutrition';
 export * from './integrations';
+export * from './coach';

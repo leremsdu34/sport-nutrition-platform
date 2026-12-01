@@ -1,6 +1,7 @@
 // Vérifie la règle de dépendance du monorepo (Phase 0 § 4) :
 //  * apps → packages, jamais l'inverse ;
-//  * les moteurs n'importent que domain, shared (et validation pour la coordination) ;
+//  * les moteurs n'importent que domain, shared (et validation, nutrition-engine pour la coordination) ;
+//  * ai-engine interprète les moteurs et la coordination, il ne dépend d'aucune app ;
 //  * ai-engine n'est jamais une dépendance d'une app (Claude reste côté serveur).
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,7 +18,22 @@ const rules = {
   'training-engine': ['@tandem/domain', '@tandem/shared'],
   'recovery-engine': ['@tandem/domain', '@tandem/shared'],
   'body-composition-engine': ['@tandem/domain', '@tandem/shared'],
-  'coach-coordination': ['@tandem/domain', '@tandem/shared', '@tandem/validation'],
+  'coach-coordination': [
+    '@tandem/domain',
+    '@tandem/shared',
+    '@tandem/validation',
+    '@tandem/nutrition-engine',
+  ],
+  'ai-engine': [
+    '@tandem/domain',
+    '@tandem/shared',
+    '@tandem/validation',
+    '@tandem/nutrition-engine',
+    '@tandem/coach-coordination',
+    '@tandem/api-client',
+    '@supabase/supabase-js',
+    '@anthropic-ai/sdk',
+  ],
 };
 
 const errors = [];

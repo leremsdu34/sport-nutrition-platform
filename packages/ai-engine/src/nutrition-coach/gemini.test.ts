@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import { createGeminiModel, toGeminiContents, toGeminiSchema } from './gemini';
+import { NUTRITION_COACH_TOOLS } from './tools';
+
+describe('adaptateur Gemini', () => {
+  it('convertit les schémas d’outils (types, nullables, énumérations)', () => {
+    const meal = NUTRITION_COACH_TOOLS.find((t) => t.name === 'create_meal_proposal')!;
+    const s = toGeminiSchema(meal.input_schema) as {
+      type: string;
+      properties: Record<string, Record<string, unknown>>;
+    };
+    expect(s.type).toBe('OBJECT');
+    expect(s).not.toHaveProperty('additionalProperties');
+    expect(s.properties.meal_label).toMatchObject({ type: 'STRING', nullable: true });
+    expect(s.properties.meal_slot).toMatchObject({ type: 'STRING', format: 'enum' });
+    expect(
+      (s.properties.items as { items: { properties: Record<string, unknown> } }).items.properties
+        .food_item_id,
+    ).toMatchObject({
+      type: 'STRING',
+      nullable: true,
+    });
+  });
+
+  it('renvoie le contenu du modèle tel quel et les résultats d’outils', () => {
+    const raw = [
+      { functionCall: { name: 'search_foods', args: { query: 'riz' } }, thoughtSignature: 'SIG' },
+    ];
+    const contents = toGeminiContents([
+      { role: 'user', text: 'Salut' },
+      { role: 'system', text: 'Aujourd’hui : mardi.' },
+      { role: 'assistant', blocks: [], raw },
+      {
+        role: 'tool_results',
+        results: [
+          { id: 'call_1', name: 'search_foods', content: '{"results":[]}', isError: false },
+        ],
+      },
+    ]);
+    expect(contents[1]?.parts[0]?.text).toMatch(/Consigne de l’application/);
+    expect(contents[2]).toEqual({ role: 'model', parts: raw });
+    expect(contents[3]?.parts[0]).toEqual({
+      functionResponse: { name: 'search_foods', response: { content: '{"results":[]}' } },
+    });
+  });
+
+  it('appel : outils, texte, usage, erreurs', async () => {
+    const replies = [
+      {
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [
+                { functionCall: { name: 'get_coach_memory', args: {} }, thoughtSignature: 'S' },
+              ],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+        usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 10, thoughtsTokenCount: 40 },
+        modelVersion: 'gemini-x',
+      },
+      {
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ text: 'Réflexion', thought: true }, { text: 'Bonjour !' }],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      },
+    ];
+    const bodies: unknown[] = [];
+    const fetchMock = (async (
+      _url: string,
+      init: { body: string; headers: Record<string, string> },
+    ) => {
+      bodies.push(JSON.parse(init.body));
+      expect(init.headers['x-goog-api-key']).toBe('k');
+      return new Response(JSON.stringify(replies.shift()), { status: 200 });
+    }) as unknown as typeof fetch;
+    const m = createGeminiModel('k', { fetch: fetchMock });
+    const req = {
+      system: 'S',
+      messages: [{ role: 'user' as const, text: 'Salut' }],
+      tools: NUTRITION_COACH_TOOLS,
+      effort: 'medium' as const,
+      maxTokens: 1000,
+    };
+    const r1 = await m(req, () => undefined);
+    expect(r1.stopReason).toBe('tool_use');
+    expect(r1.usage).toMatchObject({ input: 900, output: 50 });
+    expect((bodies[0] as { systemInstruction: unknown }).systemInstruction).toEqual({
+      parts: [{ text: 'S' }],
+    });
+    let streamed = '';
+    const r2 = await m(req, (d) => (streamed += d));
+    expect(r2.stopReason).toBe('end_turn');
+    expect(streamed).toBe('Bonjour !');
+
+    const limited = createGeminiModel('k', {
+      fetch: (async () =>
+        new Response('{"error":{"message":"quota"}}', { status: 429 })) as unknown as typeof fetch,
+    });
+    await expect(limited(req, () => undefined)).rejects.toMatchObject({ status: 429 });
+  });
+});

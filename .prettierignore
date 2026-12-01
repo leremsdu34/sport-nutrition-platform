@@ -3,3 +3,4 @@ supabase/migrations/
 apps/mobile/.expo/
 **/database.types.ts
 apps/*/dist/
+supabase/functions/_shared/coach.bundle.js

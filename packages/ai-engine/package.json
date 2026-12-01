@@ -13,10 +13,16 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint src",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "eval": "vitest run --config vitest.eval.config.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.9.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "@tandem/api-client": "workspace:*",
+    "@tandem/coach-coordination": "workspace:*",
     "@tandem/domain": "workspace:*",
+    "@tandem/nutrition-engine": "workspace:*",
     "@tandem/shared": "workspace:*",
     "@tandem/validation": "workspace:*"
   }

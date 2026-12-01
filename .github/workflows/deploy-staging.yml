@@ -23,6 +23,12 @@ jobs:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      # Clé du coach IA (facultative : sans clé, le coach répond « indisponible »).
+      # Gemini (offre gratuite Google AI Studio) ; Claude si ANTHROPIC_API_KEY est renseignée
+      # et que la variable COACH_PROVIDER vaut « anthropic ».
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      COACH_PROVIDER: ${{ vars.COACH_PROVIDER }}
     steps:
       - uses: actions/checkout@v4
       - name: Vérifier la configuration
@@ -41,6 +47,13 @@ jobs:
         run: |
           supabase link --project-ref "$PROJECT_REF"
           supabase db push --remote --yes
+          set_secret() { if [ -n "$2" ]; then supabase secrets set --project-ref "$PROJECT_REF" "$1=$2"; fi; }
+          set_secret GEMINI_API_KEY "$GEMINI_API_KEY"
+          set_secret ANTHROPIC_API_KEY "$ANTHROPIC_API_KEY"
+          set_secret COACH_PROVIDER "$COACH_PROVIDER"
+          if [ -z "$GEMINI_API_KEY$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::Aucune clé IA (GEMINI_API_KEY) : le coach restera indisponible en staging."
+          fi
           supabase functions deploy --project-ref "$PROJECT_REF" --yes
 
   web:
