@@ -208,14 +208,19 @@ function Chat({ coach }: { coach: CoachKind }) {
           </View>
         ) : null}
         <View className="flex-row gap-s8">
-          <View className="flex-1">
-            <Button
-              label="Joindre un document"
-              variant="outline"
-              disabled={chat.busy || attachments.full}
-              onPress={() => void attachments.add()}
-            />
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Joindre un document"
+            accessibilityHint="PDF, photo ou fichier texte de 5 Mo au plus. Seul son texte est conservé."
+            accessibilityState={{ disabled: chat.busy || attachments.full }}
+            disabled={chat.busy || attachments.full}
+            onPress={() => void attachments.add()}
+            className={`min-h-touch min-w-touch items-center justify-center rounded-control border border-line ${
+              chat.busy || attachments.full ? 'opacity-50' : 'active:opacity-80'
+            }`}
+          >
+            <Text variant="title">+</Text>
+          </Pressable>
           <View className="flex-1">
             <Button
               label="Envoyer"
@@ -230,10 +235,6 @@ function Chat({ coach }: { coach: CoachKind }) {
             />
           </View>
         </View>
-        <Text variant="caption">
-          PDF, photo ou fichier texte (5 Mo au plus) : compte rendu de séance, programme, plan
-          alimentaire… Le fichier n’est pas conservé, seul son texte l’est, avec la conversation.
-        </Text>
         <Text variant="caption">
           {coach === 'sport'
             ? 'Le coach peut se tromper : écoute tes sensations. Il ne remplace pas un avis médical.'

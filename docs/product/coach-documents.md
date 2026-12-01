@@ -5,7 +5,7 @@ compte rendu de séance, programme d'entraînement, plan alimentaire, journal al
 
 ## Parcours
 
-1. Dans le coach, « Joindre un document » : PDF, photo (réencodée en JPEG sur l'appareil, HEIC
+1. Dans le coach, le bouton « + » (Joindre un document) : PDF, photo (réencodée en JPEG sur l'appareil, HEIC
    compris) ou fichier texte (.txt, .csv, .md), 5 Mo au plus, 3 par message.
 2. L'Edge Function `coach-document` lit le fichier :
    - fichier texte : lu tel quel, sans modèle ;
