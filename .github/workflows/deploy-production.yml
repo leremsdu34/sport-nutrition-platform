@@ -27,6 +27,14 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
       APP_VARIANT: production
+      # Coach IA : clé du fournisseur (facultative : sans clé, le coach répond « indisponible »).
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      COACH_PROVIDER: ${{ vars.COACH_PROVIDER }}
+      GEMINI_FALLBACK_MODELS: ${{ vars.GEMINI_FALLBACK_MODELS }}
+      # Origines web autorisées à appeler les Edge Functions (CORS) ; variable ALLOWED_ORIGINS
+      # pour un autre domaine.
+      ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS || 'https://sport-nutrition-platform-web.vercel.app' }}
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
@@ -35,6 +43,15 @@ jobs:
         run: |
           supabase link --project-ref "$PROJECT_REF"
           supabase db push --remote --yes
+          set_secret() { if [ -n "$2" ]; then supabase secrets set --project-ref "$PROJECT_REF" --yes "$1=$2"; fi; }
+          set_secret GEMINI_API_KEY "$GEMINI_API_KEY"
+          set_secret ANTHROPIC_API_KEY "$ANTHROPIC_API_KEY"
+          set_secret COACH_PROVIDER "$COACH_PROVIDER"
+          set_secret GEMINI_FALLBACK_MODELS "$GEMINI_FALLBACK_MODELS"
+          set_secret ALLOWED_ORIGINS "$ALLOWED_ORIGINS"
+          if [ -z "$GEMINI_API_KEY$ANTHROPIC_API_KEY" ]; then
+            echo "::warning::Aucune clé IA (GEMINI_API_KEY) dans l'environnement production : le coach restera indisponible."
+          fi
           supabase functions deploy --project-ref "$PROJECT_REF" --yes
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
