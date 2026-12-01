@@ -47,7 +47,7 @@ jobs:
         run: |
           supabase link --project-ref "$PROJECT_REF"
           supabase db push --remote --yes
-          set_secret() { if [ -n "$2" ]; then supabase secrets set --project-ref "$PROJECT_REF" "$1=$2"; fi; }
+          set_secret() { if [ -n "$2" ]; then supabase secrets set --project-ref "$PROJECT_REF" --yes "$1=$2"; fi; }
           set_secret GEMINI_API_KEY "$GEMINI_API_KEY"
           set_secret ANTHROPIC_API_KEY "$ANTHROPIC_API_KEY"
           set_secret COACH_PROVIDER "$COACH_PROVIDER"
