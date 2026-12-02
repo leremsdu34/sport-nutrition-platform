@@ -281,6 +281,12 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      coordination_alerts: {
+        Row: { id: string; user_id: string; local_date: string; rule: string; severity: 'info' | 'warning'; owner: 'sport' | 'nutrition'; title: string; reasons: string[]; suggestion: Json | null; data_used: Json; algorithms: string[]; inputs_hash: string; status: 'open' | 'accepted' | 'dismissed' | 'resolved' | 'expired'; applied_ref: Json | null; created_at: string; decided_at: string | null };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       coach_memory_items: {
         Row: { id: string; user_id: string; category: MemoryCategory; content: string; source: 'user' | 'coach'; proposal_id: string | null; created_at: string; updated_at: string };
         Insert: { category: MemoryCategory; content: string };
@@ -321,6 +327,10 @@ export interface Database {
       replace_planned_session: { Args: { p_id: string; p_session: Json }; Returns: string };
       decide_coach_proposal: {
         Args: { p_id: string; p_decision: 'accept' | 'reject'; p_explicit?: boolean };
+        Returns: Json;
+      };
+      decide_coordination_alert: {
+        Args: { p_id: string; p_decision: 'accept' | 'dismiss' };
         Returns: Json;
       };
       set_user_goals: {

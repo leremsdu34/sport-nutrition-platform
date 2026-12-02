@@ -1,6 +1,7 @@
 import {
   addDays,
   startOfWeek,
+  type CarbLevel,
   type CheckinLike,
   type LoadEntry,
   type LoadSensitivity,
@@ -37,6 +38,7 @@ import {
   type StepInput,
   type TrainingChangeInput,
 } from '@tandem/validation';
+import { lowCarbConflicts } from './coordination';
 import type { ProposalCheck } from './nutrition-proposals';
 
 /**
@@ -48,7 +50,7 @@ import type { ProposalCheck } from './nutrition-proposals';
  */
 export const TRAINING_VALIDATION_ALGORITHM = {
   id: 'coach.training_validation',
-  version: '1.0.0',
+  version: '1.1.0',
 } as const;
 
 export const TRAINING_RULES = {
@@ -175,6 +177,11 @@ export interface TrainingProposalContext {
   status: Pick<TrainingStatus, 'recentWeeklyLoad' | 'sensitivity'> & {
     readiness: Pick<Readiness, 'level' | 'signals'>;
   };
+  /**
+   * Types de journée déjà planifiés côté nutrition, par date (coordination) : une séance intense
+   * ou longue placée un jour à glucides bas est signalée.
+   */
+  nutritionDays?: ReadonlyMap<string, { name: string; carb_level: CarbLevel | null }>;
 }
 
 /** Séance structurée : étapes « à plat » du modèle → format de planned_sessions.structure. */
@@ -542,6 +549,18 @@ export function validateTrainingChange(
     }
   }
   if (errors.length) return { ok: false, errors };
+
+  // ---------- Coordination avec le plan nutritionnel ----------
+  if (ctx.nutritionDays?.size) {
+    const conflicts = lowCarbConflicts(
+      after.filter((s) => changed.some((c) => c.scheduled_on === s.scheduled_on)),
+      ctx.nutritionDays,
+    );
+    if (conflicts.length) {
+      checks.push('Comparée à ton plan nutritionnel (types de journée déjà prévus).');
+      warnings.push(...conflicts);
+    }
+  }
 
   // ---------- Carte ----------
   const view = (

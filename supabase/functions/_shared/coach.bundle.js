@@ -355,6 +355,18 @@ var COACH_DOCUMENT_KIND_LABELS = {
   other: "Document"
 };
 
+// packages/domain/src/coordination.ts
+var COORDINATION_TRIGGER_EVENTS = [
+  "training.plan_changed",
+  "training.activity_changed",
+  "nutrition.plan_changed",
+  "nutrition.targets_changed",
+  "recovery.checkin_changed",
+  "recovery.metrics_changed",
+  "recovery.sleep_changed",
+  "profile.training_preferences_changed"
+];
+
 // packages/validation/src/profile.ts
 import { z } from "npm:zod@4";
 var unique = (values) => new Set(values).size === values.length;
@@ -2897,6 +2909,203 @@ function modelList(raw) {
   return list.length ? list : null;
 }
 
+// packages/coach-coordination/src/coordination.ts
+var CROSS_CHECK_ALGORITHM = { id: "coordination.cross_check", version: "1.0.0" };
+var CROSS_CHECK_RULES = {
+  /** Fenêtre contrôlée : aujourd'hui et les 6 jours suivants. */
+  windowDays: 7,
+  /** Effort considéré comme intense (même seuil que la suggestion de type de journée). */
+  hardRpe: SUGGESTION_THRESHOLDS.hardRpe,
+  /** Durée totale du jour considérée comme longue (min). */
+  longMin: SUGGESTION_THRESHOLDS.longMin
+};
+var tag = (a) => `${a.id}@${a.version}`;
+var WEEKDAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+var MONTHS2 = [
+  "janvier",
+  "f\xE9vrier",
+  "mars",
+  "avril",
+  "mai",
+  "juin",
+  "juillet",
+  "ao\xFBt",
+  "septembre",
+  "octobre",
+  "novembre",
+  "d\xE9cembre"
+];
+function dayLabel(date2, today) {
+  if (date2 === today) return "aujourd\u2019hui";
+  if (date2 === addDays(today, 1)) return "demain";
+  const d = /* @__PURE__ */ new Date(`${date2}T12:00:00Z`);
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS2[d.getUTCMonth()]}`;
+}
+var sessionName = (s) => s.title ?? "s\xE9ance";
+function intensity(sessions) {
+  const counted = sessions.filter((s) => (s.durationMin ?? 0) > 0 || s.targetRpe != null);
+  const totalMin = counted.reduce((t, s) => t + (s.durationMin ?? 0), 0);
+  const hardOnes = counted.filter((s) => (s.targetRpe ?? 0) >= CROSS_CHECK_RULES.hardRpe);
+  return {
+    counted,
+    totalMin,
+    hardOnes,
+    long: totalMin >= CROSS_CHECK_RULES.longMin,
+    hard: hardOnes.length > 0
+  };
+}
+function sessionsUsed(sessions) {
+  return sessions.map((s) => ({
+    id: s.id,
+    sport: s.sport,
+    title: s.title,
+    duration_min: s.durationMin,
+    target_rpe: s.targetRpe
+  }));
+}
+function crossCheck(ctx) {
+  const alerts = [];
+  const typeById = new Map(ctx.dayTypes.map((t) => [t.id, t]));
+  const last = addDays(ctx.today, CROSS_CHECK_RULES.windowDays - 1);
+  const days = [...ctx.days].filter((d) => d.date >= ctx.today && d.date <= last).sort((a, b) => a.date.localeCompare(b.date));
+  for (const day of days) {
+    const when = dayLabel(day.date, ctx.today);
+    const load = intensity(day.sessions);
+    const planned = day.plan?.dayTypeId ? typeById.get(day.plan.dayTypeId) : void 0;
+    if (day.plan && planned && load.counted.length) {
+      const suggestion = suggestDayType(
+        load.counted.map((s) => ({
+          sport: s.sport,
+          durationMin: s.durationMin,
+          rpe: s.targetRpe,
+          done: false
+        })),
+        ctx.dayTypes
+      ).value;
+      const better = suggestion.dayTypeId && suggestion.dayTypeId !== planned.id ? typeById.get(suggestion.dayTypeId) : void 0;
+      const usable = better && better.carb_level !== "low" ? better : void 0;
+      const action = usable ? {
+        kind: "set_day_type",
+        day_type_id: usable.id,
+        day_type_name: usable.name,
+        plan_day_id: day.plan.id,
+        plan_updated_at: day.plan.updatedAt
+      } : null;
+      const what = load.counted.map(sessionName).join(", ");
+      const dataUsed = {
+        sessions: sessionsUsed(load.counted),
+        plan_day: { id: day.plan.id, day_type_id: planned.id, updated_at: day.plan.updatedAt },
+        day_type: {
+          name: planned.name,
+          category: planned.category,
+          carb_level: planned.carb_level
+        },
+        suggested_day_type: usable ? { id: usable.id, name: usable.name } : null
+      };
+      const hashOf = (rule) => inputsHash({ rule, date: day.date, ...dataUsed });
+      if ((load.hard || load.long) && planned.carb_level === "low") {
+        alerts.push({
+          rule: "hard_session_low_carb",
+          date: day.date,
+          severity: "warning",
+          owner: "nutrition",
+          title: `${capitalize(when)} : s\xE9ance ${load.hard ? "intense" : "longue"} un jour \xE0 glucides bas`,
+          reasons: [
+            `S\xE9ance pr\xE9vue ${when} : ${what} (${load.totalMin} min${load.hard ? `, effort jusqu\u2019\xE0 ${Math.max(...load.hardOnes.map((s) => s.targetRpe ?? 0))}/10` : ""}).`,
+            `Ta journ\xE9e est pr\xE9vue \xAB ${planned.name} \xBB, \xE0 glucides bas (LOW).`,
+            "Une s\xE9ance intense ou longue se pr\xE9pare avec assez de glucides pour tenir l\u2019effort et r\xE9cup\xE9rer.",
+            usable ? `Le moteur nutritionnel propose \xAB ${usable.name} \xBB pour ce jour.` : "Cr\xE9e un type de journ\xE9e adapt\xE9 \xE0 ce sport (glucides mod\xE9r\xE9s ou \xE9lev\xE9s) pour recevoir une suggestion."
+          ],
+          suggestion: action,
+          dataUsed,
+          algorithms: [tag(CROSS_CHECK_ALGORITHM), tag(DAY_TYPE_SUGGESTION_ALGORITHM)],
+          inputsHash: hashOf("hard_session_low_carb")
+        });
+      } else if (planned.category === "rest") {
+        alerts.push({
+          rule: "rest_type_on_session_day",
+          date: day.date,
+          severity: "info",
+          owner: "nutrition",
+          title: `${capitalize(when)} : journ\xE9e \xAB repos \xBB alors qu\u2019une s\xE9ance est pr\xE9vue`,
+          reasons: [
+            `S\xE9ance pr\xE9vue ${when} : ${what} (${load.totalMin} min).`,
+            `Ta journ\xE9e est pr\xE9vue \xAB ${planned.name} \xBB, un type pour les jours sans s\xE9ance.`,
+            usable ? `Le moteur nutritionnel propose \xAB ${usable.name} \xBB pour ce jour.` : "Garde ce type si c\u2019est voulu ; rien n\u2019est chang\xE9 sans toi."
+          ],
+          suggestion: action,
+          dataUsed,
+          algorithms: [tag(CROSS_CHECK_ALGORITHM), tag(DAY_TYPE_SUGGESTION_ALGORITHM)],
+          inputsHash: hashOf("rest_type_on_session_day")
+        });
+      }
+    }
+    const level = ctx.readiness?.level ?? null;
+    const soon = day.date === ctx.today || day.date === addDays(ctx.today, 1);
+    if (soon && load.hard && (level === "ease" || level === "watch" && day.date === ctx.today)) {
+      const hardest = [...load.hardOnes].sort(
+        (a, b) => (b.targetRpe ?? 0) - (a.targetRpe ?? 0)
+      )[0];
+      const rule = level === "ease" ? "hard_session_while_ease" : "hard_session_while_watch";
+      const dataUsed = {
+        sessions: sessionsUsed(load.hardOnes),
+        readiness: { level, signals: [...ctx.readiness?.signals ?? []] }
+      };
+      alerts.push({
+        rule,
+        date: day.date,
+        severity: level === "ease" ? "warning" : "info",
+        owner: "sport",
+        title: level === "ease" ? `${capitalize(when)} : s\xE9ance intense alors que ton \xE9tat est \xAB \xE0 m\xE9nager \xBB` : "S\xE9ance intense aujourd\u2019hui, \xE9tat \xAB \xE0 surveiller \xBB",
+        reasons: [
+          `S\xE9ance pr\xE9vue ${when} : ${sessionName(hardest)}, effort ${hardest.targetRpe}/10.`,
+          level === "ease" ? "Ton \xE9tat du jour est \xAB \xE0 m\xE9nager \xBB : le moteur de r\xE9cup\xE9ration conseille d\u2019\xE9viter l\u2019intensit\xE9 aujourd\u2019hui et demain." : "Ton \xE9tat du jour est \xAB \xE0 surveiller \xBB : garde l\u2019intensit\xE9 seulement si tu te sens bien.",
+          ...(ctx.readiness?.signals ?? []).slice(0, 3),
+          "Le coach sportif peut l\u2019all\xE9ger ou la d\xE9caler ; rien ne change sans ta validation."
+        ].slice(0, 6),
+        suggestion: {
+          kind: "ask_coach",
+          coach: "sport",
+          prompt: level === "ease" ? `Mon \xE9tat du jour est \xAB \xE0 m\xE9nager \xBB. Ma s\xE9ance \xAB ${sessionName(hardest)} \xBB de ${when} est-elle toujours adapt\xE9e ? Propose-moi un ajustement.` : `Mon \xE9tat du jour est \xAB \xE0 surveiller \xBB. Ma s\xE9ance \xAB ${sessionName(hardest)} \xBB d\u2019aujourd\u2019hui est-elle toujours adapt\xE9e ?`
+        },
+        dataUsed,
+        algorithms: [tag(CROSS_CHECK_ALGORITHM), "recovery.readiness"],
+        inputsHash: inputsHash({ rule, date: day.date, ...dataUsed })
+      });
+    }
+  }
+  return {
+    value: alerts,
+    algorithm: CROSS_CHECK_ALGORITHM,
+    inputsHash: inputsHash(ctx),
+    dataQuality: "declared",
+    completeness: ctx.readiness?.level ? 1 : 0.75,
+    warnings: []
+  };
+}
+var capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+function lowCarbConflicts(sessions, nutritionDays) {
+  const byDay = /* @__PURE__ */ new Map();
+  for (const s of sessions) {
+    const cur = byDay.get(s.scheduled_on) ?? { min: 0, rpe: 0 };
+    byDay.set(s.scheduled_on, {
+      min: cur.min + (s.planned_duration_min ?? 0),
+      rpe: Math.max(cur.rpe, s.target_rpe ?? 0)
+    });
+  }
+  const out = [];
+  for (const [date2, v] of [...byDay].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const type = nutritionDays.get(date2);
+    if (type?.carb_level !== "low") continue;
+    if (v.rpe >= CROSS_CHECK_RULES.hardRpe || v.min >= CROSS_CHECK_RULES.longMin) {
+      out.push(
+        `Le ${date2} est pr\xE9vu \xAB ${type.name} \xBB (glucides bas) c\xF4t\xE9 nutrition : apr\xE8s validation, l\u2019app te proposera un type de journ\xE9e adapt\xE9 \xE0 la s\xE9ance.`
+      );
+    }
+  }
+  return out;
+}
+
 // packages/coach-coordination/src/food-safety.ts
 var FOOD_SAFETY_ALGORITHM = { id: "coach.proposal_validation", version: "1.0.0" };
 function fold(s) {
@@ -3830,7 +4039,7 @@ function runningPeriodStats(activities, from, to) {
 // packages/coach-coordination/src/training-proposals.ts
 var TRAINING_VALIDATION_ALGORITHM = {
   id: "coach.training_validation",
-  version: "1.0.0"
+  version: "1.1.0"
 };
 var TRAINING_RULES = {
   /** Horizon d'un changement de programme : 12 semaines. */
@@ -4189,6 +4398,16 @@ function validateTrainingChange(input, ctx) {
     }
   }
   if (errors.length) return { ok: false, errors };
+  if (ctx.nutritionDays?.size) {
+    const conflicts = lowCarbConflicts(
+      after.filter((s) => changed.some((c) => c.scheduled_on === s.scheduled_on)),
+      ctx.nutritionDays
+    );
+    if (conflicts.length) {
+      checks.push("Compar\xE9e \xE0 ton plan nutritionnel (types de journ\xE9e d\xE9j\xE0 pr\xE9vus).");
+      warnings.push(...conflicts);
+    }
+  }
   const view = (op, s, previous = null) => ({
     op,
     sport: s.sport,
@@ -4483,14 +4702,14 @@ function validateTargetChange(input, ctx) {
   const consistency = checkTargetsConsistency(after);
   if (consistency.status === "inconsistent") errors.push(consistency.message);
   if (errors.length) return { ok: false, errors };
-  const tag2 = algorithmTag(TARGETS_ALGORITHM);
+  const tag3 = algorithmTag(TARGETS_ALGORITHM);
   return {
     ok: true,
     payload: {
       day_type_id: dt.id,
       targets,
       base_updated_at: dt.updated_at,
-      algorithm_version: tag2
+      algorithm_version: tag3
     },
     computed: {
       dayTypeName: dt.name,
@@ -4503,7 +4722,7 @@ function validateTargetChange(input, ctx) {
       warnings: []
     },
     validationLevel: VALIDATION_POLICY.target_change,
-    algorithms: [tag2, SAFETY_TAG]
+    algorithms: [tag3, SAFETY_TAG]
   };
 }
 function pickTargets(t) {
@@ -5032,11 +5251,11 @@ function localDate(now, timeZone) {
     return now.toISOString().slice(0, 10);
   }
 }
-var WEEKDAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+var WEEKDAYS2 = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 function turnContext(today, req) {
   const d = /* @__PURE__ */ new Date(`${today}T12:00:00Z`);
   const lines2 = [
-    `Aujourd\u2019hui : ${WEEKDAYS[d.getUTCDay()]} ${today} (date locale de l\u2019utilisateur).`
+    `Aujourd\u2019hui : ${WEEKDAYS2[d.getUTCDay()]} ${today} (date locale de l\u2019utilisateur).`
   ];
   if (req.screen) lines2.push(`L\u2019utilisateur \xE9crit depuis l\u2019\xE9cran \xAB ${req.screen} \xBB.`);
   if (req.preset === "daily_review") {
@@ -5333,6 +5552,7 @@ function createSupabaseSportData(client, userId) {
   const profile = createProfileService(client, userId);
   const training = createTrainingService(client);
   const recovery = createRecoveryService(client);
+  const nutrition = createNutritionService(client);
   return {
     profile: () => profile.load(),
     constraints: () => profile.listConstraints(),
@@ -5346,7 +5566,18 @@ function createSupabaseSportData(client, userId) {
     exercises: () => training.listExercises(),
     sets: () => training.listSets(),
     checkins: (from, to) => recovery.listCheckins(from, to),
-    metrics: (from, to) => recovery.listMetrics(from, to)
+    metrics: (from, to) => recovery.listMetrics(from, to),
+    async nutritionDays(from, to) {
+      const [plan, types] = await Promise.all([
+        nutrition.listPlan(from, to),
+        nutrition.listDayTypes()
+      ]);
+      const byId = new Map(types.map((t) => [t.id, t]));
+      return plan.flatMap(({ day }) => {
+        const t = day.day_type_id ? byId.get(day.day_type_id) : void 0;
+        return t ? [{ date: day.local_date, name: t.name, carb_level: t.carb_level }] : [];
+      });
+    }
   };
 }
 function plannedInfo(p) {
@@ -5410,7 +5641,7 @@ L'utilisateur peut joindre des documents (compte rendu de s\xE9ance, programme, 
 - Une seule question \xE0 la fin, et seulement si elle est vraiment utile.`;
 
 // packages/ai-engine/src/sport-coach/toolbox.ts
-var tag = (a) => `${a.id}@${a.version}`;
+var tag2 = (a) => `${a.id}@${a.version}`;
 var km = (m) => m == null ? null : Math.round(m / 100) / 10;
 var minutes = (s) => Math.round(s / 60);
 var pace = (sPerKm) => sPerKm == null ? null : `${Math.floor(sPerKm / 60)}:${String(Math.round(sPerKm % 60)).padStart(2, "0")}/km`;
@@ -5539,7 +5770,7 @@ function createSportToolbox(opts) {
         recent_weekly_load_4w: s.recentWeeklyLoad,
         sessions_missing_rpe_7d: s.missingRpe,
         load_sensitivity: s.sensitivity,
-        algorithms: [tag(LOAD_METRICS_ALGORITHM), tag(READINESS_ALGORITHM)]
+        algorithms: [tag2(LOAD_METRICS_ALGORITHM), tag2(READINESS_ALGORITHM)]
       };
     },
     async get_training_calendar({ from, to }) {
@@ -5628,7 +5859,7 @@ function createSportToolbox(opts) {
           working_sets: v.sets,
           volume_kg: v.volumeKg
         })),
-        algorithms: [tag(PROGRESSION_ALGORITHM), tag(PERSONAL_RECORDS_ALGORITHM)]
+        algorithms: [tag2(PROGRESSION_ALGORITHM), tag2(PERSONAL_RECORDS_ALGORITHM)]
       };
     },
     async get_exercise_library() {
@@ -5650,6 +5881,9 @@ function createSportToolbox(opts) {
       const ex = await exercises();
       const planned = await data.planned(addDays(today, -7), addDays(today, 98));
       const s = await status();
+      const nutritionDays = await Promise.resolve(
+        data.nutritionDays?.(today, addDays(today, 98)) ?? []
+      ).catch(() => []);
       const ctx = {
         today,
         planned: planned.map(plannedInfo),
@@ -5658,7 +5892,8 @@ function createSportToolbox(opts) {
           recentWeeklyLoad: s.recentWeeklyLoad,
           sensitivity: s.sensitivity,
           readiness: { level: s.readiness.level, signals: s.readiness.signals }
-        }
+        },
+        nutritionDays: new Map(nutritionDays.map((d) => [d.date, d]))
       };
       return finish("training_change", input, validateTrainingChange(input, ctx));
     },
@@ -5847,11 +6082,11 @@ var SPORT_COACH_TOOLS = [
 ];
 
 // packages/ai-engine/src/sport-coach/handler.ts
-var WEEKDAYS2 = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+var WEEKDAYS3 = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 function sportTurnContext(today, req) {
   const d = /* @__PURE__ */ new Date(`${today}T12:00:00Z`);
   const lines2 = [
-    `Aujourd\u2019hui : ${WEEKDAYS2[d.getUTCDay()]} ${today} (date locale de l\u2019utilisateur).`
+    `Aujourd\u2019hui : ${WEEKDAYS3[d.getUTCDay()]} ${today} (date locale de l\u2019utilisateur).`
   ];
   if (req.screen) lines2.push(`L\u2019utilisateur \xE9crit depuis l\u2019\xE9cran \xAB ${req.screen} \xBB.`);
   if (req.preset === "daily_review") {
@@ -6696,9 +6931,249 @@ function createCoachDocumentHandler(deps) {
     return reply(req, 200, { document: row });
   };
 }
+
+// packages/ai-engine/src/coordination/handler.ts
+import { createClient as createClient4 } from "npm:@supabase/supabase-js@2";
+function coordinationEnvFrom(get) {
+  return {
+    supabaseUrl: get("SUPABASE_URL") ?? "",
+    anonKey: get("SUPABASE_ANON_KEY") ?? "",
+    serviceRoleKey: get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    allowedOrigins: parseAllowedOrigins(get("ALLOWED_ORIGINS")),
+    disabled: get("COORDINATION_DISABLED") === "true"
+  };
+}
+var STATUS_WINDOW_DAYS2 = 90;
+var keyOf = (a) => `${a.local_date}|${a.rule}|${a.inputs_hash}`;
+async function runCoordination(args) {
+  const { userId, today, data, store } = args;
+  const last = addDays(today, CROSS_CHECK_RULES.windowDays - 1);
+  const events = await store.claimEvents(userId);
+  const from = addDays(today, -STATUS_WINDOW_DAYS2);
+  const [profile, planned, plan, types, acts, checkins, metrics] = await Promise.all([
+    data.sport.profile(),
+    data.sport.planned(today, last),
+    data.planDays(today, last),
+    data.dayTypes(),
+    data.sport.activities(from, today),
+    data.sport.checkins(from, today),
+    data.sport.metrics(from, today)
+  ]);
+  const status = trainingStatus({
+    today,
+    activities: acts,
+    checkins,
+    metrics: mergeMetricsByDay(metrics),
+    sensitivity: profile.training.load_sensitivity ?? "standard"
+  });
+  const days = [];
+  for (let d = today; d <= last; d = addDays(d, 1)) {
+    const p = plan.find((x) => x.local_date === d);
+    days.push({
+      date: d,
+      sessions: planned.filter((s) => s.scheduled_on === d && s.status === "planned").map((s) => ({
+        id: s.id,
+        sport: s.sport,
+        title: s.title,
+        durationMin: s.planned_duration_min,
+        targetRpe: s.target_rpe
+      })),
+      plan: p ? { id: p.id, updatedAt: p.updated_at, dayTypeId: p.day_type_id } : null
+    });
+  }
+  const signals = status.readiness.signals.map((s) => s.message);
+  const drafts = crossCheck({
+    today,
+    days,
+    dayTypes: types.map((t) => ({
+      id: t.id,
+      name: t.name,
+      category: t.category,
+      carb_level: t.carb_level,
+      is_default: t.is_default
+    })),
+    readiness: { level: status.readiness.level, signals }
+  }).value;
+  await store.expireBefore(userId, today);
+  const existing = await store.listAlerts(userId, today, last);
+  const known = new Set(existing.map(keyOf));
+  const fresh = drafts.filter(
+    (a) => !known.has(keyOf({ local_date: a.date, rule: a.rule, inputs_hash: a.inputsHash }))
+  );
+  if (fresh.length) await store.insertAlerts(userId, fresh);
+  const current = new Set(
+    drafts.map((a) => keyOf({ local_date: a.date, rule: a.rule, inputs_hash: a.inputsHash }))
+  );
+  const stale = existing.filter((a) => a.status === "open" && !current.has(keyOf(a)));
+  if (stale.length)
+    await store.resolveAlerts(
+      userId,
+      stale.map((a) => a.id)
+    );
+  if (status.readiness.level === "ease") {
+    await store.raiseRecoveryFlag(userId, today, signals);
+  }
+  const after = fresh.length || stale.length ? await store.listAlerts(userId, today, last) : existing;
+  return {
+    today,
+    events,
+    alerts: after.filter((a) => a.status === "open"),
+    created: fresh.length,
+    resolved: stale.length
+  };
+}
+function createSupabaseCoordinationStore(service) {
+  const check = ({ data, error }) => {
+    if (error) throw error;
+    return data;
+  };
+  return {
+    async claimEvents(userId) {
+      const rows = check(
+        await service.from("domain_events").select("id, event_type").eq("user_id", userId).is("processed_at", null).order("id").limit(500)
+      );
+      if (!rows.length) return [];
+      check(
+        await service.from("domain_events").update({ processed_at: (/* @__PURE__ */ new Date()).toISOString() }).in(
+          "id",
+          rows.map((r) => r.id)
+        )
+      );
+      const relevant = new Set(COORDINATION_TRIGGER_EVENTS);
+      return [...new Set(rows.map((r) => r.event_type))].filter((t) => relevant.has(t)).sort();
+    },
+    async listAlerts(userId, from, to) {
+      return check(
+        await service.from("coordination_alerts").select("*").eq("user_id", userId).gte("local_date", from).lte("local_date", to).order("local_date").order("created_at")
+      );
+    },
+    async expireBefore(userId, date2) {
+      check(
+        await service.from("coordination_alerts").update({ status: "expired", decided_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("user_id", userId).eq("status", "open").lt("local_date", date2)
+      );
+    },
+    async insertAlerts(userId, drafts) {
+      check(
+        await service.from("coordination_alerts").upsert(
+          drafts.map((a) => ({
+            user_id: userId,
+            local_date: a.date,
+            rule: a.rule,
+            severity: a.severity,
+            owner: a.owner,
+            title: a.title.slice(0, 160),
+            reasons: a.reasons,
+            suggestion: a.suggestion,
+            data_used: a.dataUsed,
+            algorithms: a.algorithms,
+            inputs_hash: a.inputsHash
+          })),
+          { onConflict: "user_id,local_date,rule,inputs_hash", ignoreDuplicates: true }
+        )
+      );
+    },
+    async resolveAlerts(userId, ids) {
+      check(
+        await service.from("coordination_alerts").update({ status: "resolved", decided_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("user_id", userId).eq("status", "open").in("id", ids)
+      );
+    },
+    async raiseRecoveryFlag(userId, today, signals) {
+      const { count } = await service.from("domain_events").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("event_type", "recovery.flag_raised").eq("aggregate_id", today);
+      if ((count ?? 0) > 0) return false;
+      check(
+        await service.from("domain_events").insert({
+          user_id: userId,
+          event_type: "recovery.flag_raised",
+          aggregate_type: "readiness",
+          aggregate_id: today,
+          // Pas de donnée de santé brute dans le journal d'événements : le niveau seulement.
+          payload: { level: "ease", signals: signals.length },
+          processed_at: (/* @__PURE__ */ new Date()).toISOString()
+        })
+      );
+      return true;
+    }
+  };
+}
+function localDate2(now, timeZone) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+function createCoordinationData(client, userId) {
+  const nutrition = createNutritionService(client);
+  return {
+    sport: createSupabaseSportData(client, userId),
+    planDays: async (from, to) => (await nutrition.listPlan(from, to)).map((p) => p.day),
+    dayTypes: () => nutrition.listDayTypes()
+  };
+}
+function createCoordinationHandler(deps) {
+  const { env } = deps;
+  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
+  const userClient = deps.createUserClient ?? ((authorization) => createClient4(env.supabaseUrl, env.anonKey, {
+    global: { headers: { Authorization: authorization } },
+    auth: { persistSession: false }
+  }));
+  const serviceClient = deps.createServiceClient ?? (() => createClient4(env.supabaseUrl, env.serviceRoleKey, { auth: { persistSession: false } }));
+  const cors = (req) => ({
+    "Access-Control-Allow-Origin": allowOriginHeader(
+      req.headers.get("origin") ?? "",
+      env.allowedOrigins
+    ),
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    Vary: "Origin"
+  });
+  const json = (req, status, body) => new Response(JSON.stringify(body), {
+    status,
+    headers: { ...cors(req), "Content-Type": "application/json" }
+  });
+  const fail = (req, status, code, message) => json(req, status, { error: { code, message } });
+  return async function handle(req) {
+    if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
+    if (req.method !== "POST")
+      return fail(req, 405, "VALIDATION_ERROR", "M\xE9thode non prise en charge.");
+    const authorization = req.headers.get("Authorization");
+    if (!authorization) return fail(req, 401, "UNAUTHENTICATED", "Authentification requise.");
+    const client = userClient(authorization);
+    const { data: auth, error: authError } = await client.auth.getUser();
+    if (authError || !auth.user) return fail(req, 401, "UNAUTHENTICATED", "Session invalide.");
+    if (env.disabled)
+      return json(req, 200, { today: null, events: [], alerts: [], disabled: true });
+    const userId = auth.user.id;
+    try {
+      const { data: profile } = await client.from("user_profiles").select("timezone").eq("user_id", userId).maybeSingle();
+      const today = localDate2(
+        now(),
+        profile?.timezone ?? "Europe/Paris"
+      );
+      const run = await runCoordination({
+        userId,
+        today,
+        data: (deps.createData ?? createCoordinationData)(client, userId),
+        store: (deps.createStore ?? createSupabaseCoordinationStore)(serviceClient())
+      });
+      return json(req, 200, run);
+    } catch (e) {
+      const err = e;
+      console.error("coordination failed", err?.code ?? "", err?.message ?? String(e));
+      return fail(req, 500, "INTERNAL_ERROR", "Le contr\xF4le de coordination a \xE9chou\xE9.");
+    }
+  };
+}
 export {
   coachDocumentEnvFrom,
+  coordinationEnvFrom,
   createCoachDocumentHandler,
+  createCoordinationHandler,
   createMealPhotoHandler,
   createNutritionCoachHandler,
   createSportCoachHandler,

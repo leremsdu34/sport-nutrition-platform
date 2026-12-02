@@ -69,3 +69,11 @@ Même Edge Function partagée (`coach-sport`), mêmes secrets, quotas, journal `
 (acteur `coach.sport`) et consentement `ai_coach`. Lectures avec le jeton de l'utilisateur : les
 mesures de santé (FC de repos, VFC, douleur) ne sont visibles qu'avec le consentement santé. Le
 fichier FIT Garmin est créé sur l'appareil, jamais envoyé à un serveur.
+
+### Moteur de coordination (Phase 8)
+
+Edge Function `coordination` : aucune IA, aucune donnée envoyée hors de Supabase. Lectures avec
+le jeton de l'utilisateur (RLS, consentement santé respecté) ; écritures de `coordination_alerts`
+et de `domain_events` avec la clé serveur. Le client lit ses alertes (RLS) et ne peut les changer
+que par `decide_coordination_alert` (security definer, `auth.uid()`, type de journée vérifié).
+L'événement `recovery.flag_raised` ne contient que le niveau et le nombre de signaux.

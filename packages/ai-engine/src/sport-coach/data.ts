@@ -1,4 +1,5 @@
 import {
+  createNutritionService,
   createProfileService,
   createRecoveryService,
   createTrainingService,
@@ -13,7 +14,7 @@ import {
   type TandemClient,
 } from '@tandem/api-client';
 import type { PlannedInfo } from '@tandem/coach-coordination';
-import type { StructureItem } from '@tandem/domain';
+import type { CarbLevel, StructureItem } from '@tandem/domain';
 import type { MemoryRow } from '../nutrition-coach/data';
 
 /**
@@ -30,12 +31,21 @@ export interface SportCoachData {
   sets(): Promise<ExerciseSetRow[]>;
   checkins(from: string, to: string): Promise<CheckinRow[]>;
   metrics(from: string, to: string): Promise<RecoveryMetricRow[]>;
+  /** Types de journée déjà planifiés côté nutrition (coordination), par date. */
+  nutritionDays?(from: string, to: string): Promise<NutritionDayInfo[]>;
+}
+
+export interface NutritionDayInfo {
+  date: string;
+  name: string;
+  carb_level: CarbLevel | null;
 }
 
 export function createSupabaseSportData(client: TandemClient, userId: string): SportCoachData {
   const profile = createProfileService(client, userId);
   const training = createTrainingService(client);
   const recovery = createRecoveryService(client);
+  const nutrition = createNutritionService(client);
   return {
     profile: () => profile.load(),
     constraints: () => profile.listConstraints(),
@@ -54,6 +64,17 @@ export function createSupabaseSportData(client: TandemClient, userId: string): S
     sets: () => training.listSets(),
     checkins: (from, to) => recovery.listCheckins(from, to),
     metrics: (from, to) => recovery.listMetrics(from, to),
+    async nutritionDays(from, to) {
+      const [plan, types] = await Promise.all([
+        nutrition.listPlan(from, to),
+        nutrition.listDayTypes(),
+      ]);
+      const byId = new Map(types.map((t) => [t.id, t]));
+      return plan.flatMap(({ day }) => {
+        const t = day.day_type_id ? byId.get(day.day_type_id) : undefined;
+        return t ? [{ date: day.local_date, name: t.name, carb_level: t.carb_level }] : [];
+      });
+    },
   };
 }
 
