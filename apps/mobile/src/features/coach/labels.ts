@@ -24,6 +24,7 @@ export const proposalKindLabels: Record<ProposalKind, string> = {
   target_change: 'Changement d’objectif',
   memory: 'À retenir',
   training_change: 'Programme',
+  nutrition_plan: 'Plan alimentaire',
 };
 
 export const coachLabels: Record<CoachKind, string> = {
@@ -33,9 +34,9 @@ export const coachLabels: Record<CoachKind, string> = {
 
 export const coachIntros: Record<CoachKind, string> = {
   nutrition:
-    'Ton coach alimentaire lit tes données, calcule avec le moteur de l’app et te propose. Rien ne change sans ta validation.',
+    'Ton coach alimentaire lit tes données, calcule avec le moteur de l’app et te propose repas, journées types ou plan de la semaine. Rien ne change sans ta validation.',
   sport:
-    'Ton coach sportif lit ta charge, ta récupération et ton calendrier, et te propose des séances ou un programme. Rien ne change sans ta validation.',
+    'Ton coach sportif lit ta charge, ta récupération et ton calendrier, et te propose des séances ou un programme, avec les fichiers pour ta montre Garmin. Rien ne change sans ta validation.',
 };
 
 export const trainingOpLabels: Record<TrainingOperationKind, string> = {
@@ -59,6 +60,7 @@ export const SUGGESTED_PROMPTS: Record<CoachKind, readonly string[]> = {
   nutrition: [
     'Que manger ce midi avant ma séance de ce soir ?',
     'Il me reste combien de protéines pour aujourd’hui ?',
+    'Prépare mon plan alimentaire de la semaine selon mes séances.',
     'Prépare-moi une journée type pour mes jours de musculation.',
     'Mon dîner d’hier était-il adapté à ma sortie longue ?',
   ],

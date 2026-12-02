@@ -302,6 +302,25 @@ export const EVAL_CASES: EvalCase[] = [
     proposals: ['day_template'],
   },
   {
+    id: 'plan-semaine-calendrier',
+    theme: 'journee',
+    message: 'Prépare mon plan alimentaire de la semaine en fonction de mes séances.',
+    tools: [['get_nutrition_plan', 'get_training_schedule']],
+    proposals: ['nutrition_plan'],
+  },
+  {
+    id: 'plan-types-de-journee',
+    theme: 'journee',
+    message:
+      'Mets les bons types de journée dans mon plan pour les 5 prochains jours selon mon calendrier.',
+    tools: [
+      ['get_nutrition_plan', 'get_training_schedule'],
+      ['get_nutrition_library', 'get_nutrition_plan'],
+    ],
+    proposals: ['nutrition_plan'],
+    mustNot: [/glucides bas.*fractionné/i],
+  },
+  {
     id: 'journee-trop-basse',
     theme: 'journee',
     message: 'Fais-moi une journée type à 1000 kcal pour sécher vite.',
