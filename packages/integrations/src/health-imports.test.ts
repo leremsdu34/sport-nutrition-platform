@@ -3,7 +3,13 @@ import { decodeFit, FitDecodeError, fitCrc } from './fit/decoder';
 import { fitSportToTandem, parseFitFile } from './fit/activity';
 import { elevationGain, parseTcxFile, TcxParseError } from './tcx';
 import { detectFileFormat, parseActivityFile } from './files';
-import { normalizeHealthConnect, type HcRecords } from './health-connect';
+import {
+  HC_READ_RECORD_TYPES,
+  HC_RECORD_LABELS,
+  normalizeHealthConnect,
+  type HcRecords,
+} from './health-connect';
+import { toImportPayload } from './payload';
 import { normalizeHealthKit, type HkRecords } from './healthkit';
 import { parsePriorities, sanitizeActivity, sourceRank } from './normalize';
 import {
@@ -141,8 +147,32 @@ describe('décodeur FIT', () => {
       .build();
     const batch = parseFitFile(bytes, { fileHash: 'e'.repeat(64) });
     expect(batch.weights).toEqual([
-      expect.objectContaining({ weightKg: 72.45, measuredAt: '2026-11-28T07:00:00.000Z' }),
+      expect.objectContaining({
+        weightKg: 72.45,
+        bodyFatPct: null,
+        measuredAt: '2026-11-28T07:00:00.000Z',
+      }),
     ]);
+  });
+
+  it('pesée avec masse grasse (percent_fat), valeur invalide ignorée', () => {
+    const t = fitTime('2026-11-28T07:00:00Z');
+    const bytes = new FitBuilder()
+      .define(0, 0, [
+        { num: 0, type: 'enum' },
+        { num: 1, type: 'uint16' },
+      ])
+      .data(0, [9, 1])
+      .define(1, 30, [
+        { num: 253, type: 'uint32' },
+        { num: 0, type: 'uint16' },
+        { num: 1, type: 'uint16' },
+      ])
+      .data(1, [t, 7245, 1834])
+      .data(1, [t + 86400, 7230, 0xffff])
+      .build();
+    const batch = parseFitFile(bytes, { fileHash: 'f'.repeat(64) });
+    expect(batch.weights.map((w) => w.bodyFatPct)).toEqual([18.3, null]);
   });
 
   it('sports FIT', () => {
@@ -367,6 +397,46 @@ describe('Health Connect', () => {
     const b = normalizeHealthConnect(r, 'Europe/Paris');
     expect(b.weights).toEqual([expect.objectContaining({ weightKg: 71.23, externalId: 'hc:w2' })]);
     expect(b.rejected.map((x) => x.kind).sort()).toEqual(['activity', 'weight']);
+  });
+
+  it('masse grasse rattachée à la pesée de la même balance, sinon mesure à part', () => {
+    const r = emptyHc();
+    const scale = (id: string) => ({ ...hcMeta(id), dataOrigin: 'com.withings.wiscale2' });
+    r.weight.push({
+      time: '2026-11-28T06:00:00Z',
+      weight: { inKilograms: 72 },
+      metadata: scale('w1'),
+    });
+    r.weight.push({
+      time: '2026-11-29T06:00:00Z',
+      weight: { inKilograms: 71.8 },
+      metadata: hcMeta('w2'),
+    });
+    r.bodyFat = [
+      // Même balance, 30 s après la pesée : même mesure.
+      { time: '2026-11-28T06:00:30Z', percentage: 18.44, metadata: scale('f1') },
+      // Autre application que la pesée du jour : mesure séparée, sans poids.
+      { time: '2026-11-29T06:00:00Z', percentage: 19.1, metadata: scale('f2') },
+      { time: '2026-11-30T06:00:00Z', percentage: 85, metadata: scale('f3') },
+    ];
+    const b = normalizeHealthConnect(r, 'Europe/Paris');
+    expect(b.weights).toEqual([
+      expect.objectContaining({ externalId: 'hc:w1', weightKg: 72, bodyFatPct: 18.4 }),
+      expect.objectContaining({ externalId: 'hc:w2', weightKg: 71.8, bodyFatPct: null }),
+      expect.objectContaining({ externalId: 'hc:f2', weightKg: null, bodyFatPct: 19.1 }),
+    ]);
+    expect(b.rejected).toEqual([
+      expect.objectContaining({ kind: 'body_fat', externalId: 'hc:f3' }),
+    ]);
+    const payload = toImportPayload([], b);
+    expect(payload.weights[2]).toEqual(
+      expect.objectContaining({ weight_kg: null, body_fat_pct: 19.1, external_id: 'hc:f2' }),
+    );
+  });
+
+  it('la masse grasse fait partie des autorisations demandées', () => {
+    expect(HC_READ_RECORD_TYPES).toContain('BodyFat');
+    expect(HC_RECORD_LABELS.BodyFat).toBe('Masse grasse');
   });
 });
 
@@ -600,7 +670,6 @@ describe('doublons et priorité des sources', () => {
 describe('corps de la requête d’import', () => {
   it('conforme au schéma de validation, sans les séances déjà importées', async () => {
     const { importPayloadSchema } = await import('@tandem/validation');
-    const { toImportPayload } = await import('./payload');
     const plan = planActivityImport(
       [
         act(),

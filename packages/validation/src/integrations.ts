@@ -55,12 +55,17 @@ export const importDailySchema = z.object({
   origin,
 });
 
-export const importWeightSchema = z.object({
-  measured_at: instant,
-  weight_kg: z.number().min(20).max(400),
-  external_id: externalId,
-  origin,
-});
+export const importWeightSchema = z
+  .object({
+    measured_at: instant,
+    weight_kg: z.number().min(20).max(400).nullable(),
+    body_fat_pct: z.number().min(2).max(70).nullable().default(null),
+    external_id: externalId,
+    origin,
+  })
+  .refine((w) => w.weight_kg !== null || w.body_fat_pct !== null, {
+    message: 'Poids ou masse grasse requis.',
+  });
 
 export const importPayloadSchema = z.object({
   activities: z.array(importActivitySchema).max(500),

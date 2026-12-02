@@ -147,6 +147,8 @@ export function parseFitFile(bytes: Uint8Array, opts: FitParseOptions): Normaliz
     .forEach((w, i) => {
       const ts = num(w.fields.get(253));
       const kg = scaled(w.fields.get(0), 100);
+      // percent_fat (champ 1, échelle 100) : balances Garmin Index et compatibles.
+      const fat = scaled(w.fields.get(1), 100);
       const externalId = `fit:${opts.fileHash.slice(0, 32)}:w${i}`;
       if (ts === null || kg === null) {
         batch.rejected.push({ kind: 'weight', externalId, reason: 'Pesée incomplète.' });
@@ -158,6 +160,7 @@ export function parseFitFile(bytes: Uint8Array, opts: FitParseOptions): Normaliz
         origin,
         measuredAt: fitTimeToIso(ts),
         weightKg: Math.round(kg * 100) / 100,
+        bodyFatPct: fat !== null && fat >= 2 && fat <= 70 ? Math.round(fat * 10) / 10 : null,
       });
     });
 

@@ -55,6 +55,7 @@ export function toImportPayload(
     weights: batch.weights.map((w) => ({
       measured_at: w.measuredAt,
       weight_kg: w.weightKg,
+      body_fat_pct: w.bodyFatPct,
       external_id: w.externalId,
       origin: w.origin,
     })),

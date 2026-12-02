@@ -47,6 +47,7 @@ import { shortDate } from '@/features/sport/labels';
 const FIRST_SYNC_DAYS = 30;
 const OVERLAP_DAYS = 2;
 const DAY_MS = 86_400_000;
+const daysAgoIso = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
 
 export default function SourcesScreen() {
   return (
@@ -128,11 +129,13 @@ function SourcesContent({ bundle: b }: { bundle: ProfileBundle }) {
         bundle={b}
         row={sourceRow('health_connect')}
         busy={busy}
-        onSync={async (granted, since) => {
+        onSync={async (granted, since, bodyFromIso) => {
           if (!healthConnect) return;
           try {
             flow.working('Lecture de Health Connect…');
-            const records = await healthConnect.read(since, new Date().toISOString(), granted);
+            const records = await healthConnect.read(since, new Date().toISOString(), granted, {
+              bodyFromIso,
+            });
             await flow.prepare(
               'health_connect',
               normalizeHealthConnect(records, timezone),
@@ -210,7 +213,7 @@ function HealthConnectCard({
   bundle: ProfileBundle;
   row: DataSourceRow | null;
   busy: boolean;
-  onSync: (granted: HcRecordType[], sinceIso: string) => Promise<void>;
+  onSync: (granted: HcRecordType[], sinceIso: string, bodyFromIso?: string) => Promise<void>;
 }) {
   const router = useRouter();
   const consents = useConsents();
@@ -277,6 +280,25 @@ function HealthConnectCard({
     }
   };
 
+  // Autorisation masse grasse ajoutée après la connexion : on la demande, puis on relit le
+  // poids et la masse grasse des 30 derniers jours (la synchro suivante repart de la dernière).
+  const allowBodyFat = async () => {
+    if (!healthConnect) return;
+    setError(null);
+    try {
+      const g = await healthConnect.requestPermissions();
+      refresh();
+      await saveSource.mutateAsync({ scopes: g, active: true });
+      if (!g.includes('BodyFat')) {
+        setError('Masse grasse non autorisée. Tu peux l’activer dans « Gérer les autorisations ».');
+        return;
+      }
+      await onSync(g, syncSince(), daysAgoIso(FIRST_SYNC_DAYS));
+    } catch {
+      setError('La demande d’autorisation a échoué. Réessaie.');
+    }
+  };
+
   const syncSince = () =>
     row?.last_synced_at
       ? new Date(Date.parse(row.last_synced_at) - OVERLAP_DAYS * DAY_MS).toISOString()
@@ -285,7 +307,7 @@ function HealthConnectCard({
   return (
     <Section
       title={IMPORT_SOURCE_LABELS.health_connect}
-      hint="Android. Lecture seule : séances, fréquence cardiaque, FC de repos, VFC, sommeil, poids."
+      hint="Android. Lecture seule : séances, fréquence cardiaque, FC de repos, VFC, sommeil, poids, masse grasse."
     >
       {status === 'unsupported' ? (
         <Text variant="secondary">
@@ -352,6 +374,21 @@ function HealthConnectCard({
             onPress={() => void onSync(granted, syncSince())}
             disabled={busy}
           />
+          {!granted.includes('BodyFat') ? (
+            <View className="gap-s8">
+              <Text variant="secondary">
+                Nouveau : Tandem peut lire la masse grasse mesurée par ta balance (Garmin Index,
+                Withings…), pour suivre ta composition dans Progression.
+              </Text>
+              <Button
+                label="Autoriser la masse grasse"
+                variant="outline"
+                onPress={() => void allowBodyFat()}
+                loading={saveSource.isPending}
+                disabled={busy}
+              />
+            </View>
+          ) : null}
           <Button
             label="Gérer les autorisations"
             variant="outline"

@@ -8,8 +8,8 @@ en Phase 10 au calendrier initial).
 
 | Source                  | Plateforme  | État                                                               | Ce qui est lu                                                                               |
 | ----------------------- | ----------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| Fichiers FIT / TCX      | web, mobile | **opérationnel**                                                   | séances (FIT : sessions, TCX : activités), pesées FIT (balances)                            |
-| Android Health Connect  | Android     | **code et build prêts ; à valider sur un téléphone** (build EAS)   | séances, FC, distance, calories, dénivelé, FC de repos, VFC (rMSSD), sommeil, poids         |
+| Fichiers FIT / TCX      | web, mobile | **opérationnel**                                                   | séances (FIT : sessions, TCX : activités), pesées FIT et masse grasse (balances)            |
+| Android Health Connect  | Android     | **code et build prêts ; à valider sur un téléphone** (build EAS)   | séances, FC, distance, calories, dénivelé, FC de repos, VFC, sommeil, poids, masse grasse   |
 | Apple Santé (HealthKit) | iOS         | **préparé** : conversion prête et testée, module natif non branché | séances, FC, FC de repos, sommeil, poids (pas la VFC : Apple fournit la SDNN, pas la rMSSD) |
 | API Garmin, API Strava  | —           | reportées (accès partenaire payant, Phase 0)                       | —                                                                                           |
 
@@ -61,6 +61,13 @@ hystérésis de 2 m ; cadence de course × 2.
 - Sommeil : temps endormi = phases léger, profond, paradoxal, non précisé ; jour = jour du réveil
   dans le fuseau de l'utilisateur.
 - FC de repos et VFC : une valeur par jour, la médiane des mesures du jour.
+- Masse grasse (`BodyFat`, autorisation `READ_BODY_FAT`) : rattachée à la pesée de la **même
+  application** la plus proche (10 min au plus), pour que masse grasse et masse maigre se
+  calculent sur le poids de la même mesure ; sinon mesure à part, sans poids. Méthode enregistrée
+  : `smart_scale` (balance à impédance). Valeurs hors 2 à 70 % écartées avec leur raison.
+- Autorisation masse grasse ajoutée après la connexion (comptes connectés avant) : bouton
+  « Autoriser la masse grasse » dans Sources de données, qui relit poids et masse grasse sur
+  30 jours ; une pesée déjà importée reçoit sa masse grasse (jamais réécrite ensuite).
 - Fenêtre : 30 jours à la première synchronisation (Health Connect limite l'historique plus
   ancien sans autorisation dédiée), puis depuis la dernière synchronisation moins 2 jours.
 

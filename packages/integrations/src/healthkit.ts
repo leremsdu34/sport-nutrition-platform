@@ -234,6 +234,7 @@ export function normalizeHealthKit(records: HkRecords, timeZone: string): Normal
       origin: hkOrigin(w),
       measuredAt: iso(w.startDate),
       weightKg: Math.round(kg * 100) / 100,
+      bodyFatPct: null,
     });
   }
   return batch;

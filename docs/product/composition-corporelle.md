@@ -43,9 +43,15 @@ Migration `20261208143000_body_composition.sql` :
 - Données de santé : consentement `health_data` (RLS), écritures journalisées sans contenu,
   effacement des mesures et des cibles au retrait du consentement.
 
+## Import
+
+Health Connect (Android) et fichiers FIT des balances importent poids **et masse grasse**
+(migration `20261211100000_body_fat_import.sql`, détail dans `docs/integrations/README.md`) :
+mesures « mesurées », méthode `smart_scale`, comparées seulement entre elles.
+
 ## Hors périmètre
 
-- Import de la masse grasse depuis Health Connect / HealthKit (nouvelle permission native, donc
-  nouveau build).
+- Import de la masse grasse depuis Apple Santé (avec le reste de HealthKit, compte Apple
+  Developer requis).
 - Lecture des tendances par le coach IA et règles de coordination (ex. perte trop rapide +
   fatigue).

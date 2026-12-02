@@ -106,12 +106,12 @@ export function ImportPreview({
                   ? `${batch.daily.length} jour${batch.daily.length > 1 ? 's' : ''} de FC de repos / VFC`
                   : null,
                 batch.weights.length
-                  ? `${batch.weights.length} pesée${batch.weights.length > 1 ? 's' : ''}`
+                  ? `${batch.weights.length} mesure${batch.weights.length > 1 ? 's' : ''} corporelle${batch.weights.length > 1 ? 's' : ''}${bodyFatLabel(batch.weights.filter((w) => w.bodyFatPct !== null).length)}`
                   : null,
               ]
                 .filter(Boolean)
                 .join(' · ')
-            : 'Sommeil, FC de repos et pesées ne seront pas importés sans ton accord pour les données de santé.'}
+            : 'Sommeil, FC de repos, pesées et masse grasse ne seront pas importés sans ton accord pour les données de santé.'}
         </Text>
       ) : null}
 
@@ -206,7 +206,9 @@ export function ImportResultCard({
     result.known ? `${result.known} déjà importée${result.known > 1 ? 's' : ''}` : null,
     result.sleep ? `${result.sleep} nuit${result.sleep > 1 ? 's' : ''}` : null,
     result.daily ? `${result.daily} jour${result.daily > 1 ? 's' : ''} de FC de repos / VFC` : null,
-    result.weights ? `${result.weights} pesée${result.weights > 1 ? 's' : ''}` : null,
+    result.weights
+      ? `${result.weights} mesure${result.weights > 1 ? 's' : ''} corporelle${result.weights > 1 ? 's' : ''}`
+      : null,
   ].filter(Boolean);
   return (
     <Card className="gap-s8" accessibilityLiveRegion="polite">
@@ -261,7 +263,9 @@ export function BatchHistory({
           b.merged_count ? `${b.merged_count} fusionnée${b.merged_count > 1 ? 's' : ''}` : null,
           b.sleep_count ? `${b.sleep_count} nuit${b.sleep_count > 1 ? 's' : ''}` : null,
           b.daily_count ? `${b.daily_count} j. FC repos` : null,
-          b.weight_count ? `${b.weight_count} pesée${b.weight_count > 1 ? 's' : ''}` : null,
+          b.weight_count
+            ? `${b.weight_count} mesure${b.weight_count > 1 ? 's' : ''} corporelle${b.weight_count > 1 ? 's' : ''}`
+            : null,
         ].filter(Boolean);
         return (
           <View key={b.id} className="gap-[2px]">
@@ -277,4 +281,9 @@ export function BatchHistory({
       })}
     </View>
   );
+}
+
+/** « (dont 3 avec masse grasse) » ; vide sans masse grasse. */
+function bodyFatLabel(n: number): string {
+  return n ? ` (dont ${n} avec masse grasse)` : '';
 }
