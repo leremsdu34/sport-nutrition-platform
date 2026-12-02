@@ -7,6 +7,7 @@
     "@hookform/resolvers": "^7.0.10",
     "@supabase/supabase-js": "^2.120.0",
     "@tandem/api-client": "workspace:*",
+    "@tandem/body-composition-engine": "workspace:*",
     "@tandem/coach-coordination": "workspace:*",
     "@tandem/domain": "workspace:*",
     "@tandem/integrations": "workspace:*",
