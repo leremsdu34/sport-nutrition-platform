@@ -5,6 +5,7 @@ import { View, useWindowDimensions } from 'react-native';
 import { CoachButton, QuickAddSheet } from '@/features/navigation/Overlays';
 import { TabBar } from '@/features/navigation/TabBar';
 import { useReminders } from '@/features/notifications/hooks';
+import { LegalGate } from '@/features/privacy/LegalGate';
 
 /**
  * Navigation (spec et maquettes Phase 1) : 5 onglets en bas sur mobile, avec le bouton
@@ -15,21 +16,23 @@ export default function AppLayout() {
   useReminders();
 
   return (
-    <View className="flex-1 bg-bg">
-      <Tabs
-        tabBar={(props) => <TabBar {...props} wide={wide} />}
-        screenOptions={{ headerShown: false, tabBarPosition: wide ? 'left' : 'bottom' }}
-      >
-        <Tabs.Screen name="index" options={{ title: 'Accueil' }} />
-        <Tabs.Screen name="sport" options={{ title: 'Sport' }} />
-        <Tabs.Screen name="nutrition" options={{ title: 'Nutrition' }} />
-        <Tabs.Screen name="recuperation" options={{ title: 'Récupération' }} />
-        <Tabs.Screen name="progression" options={{ title: 'Progression' }} />
-        <Tabs.Screen name="coach" options={{ title: 'Coach IA' }} />
-        <Tabs.Screen name="profil" options={{ title: 'Profil' }} />
-      </Tabs>
-      {wide ? null : <CoachButton />}
-      <QuickAddSheet />
-    </View>
+    <LegalGate>
+      <View className="flex-1 bg-bg">
+        <Tabs
+          tabBar={(props) => <TabBar {...props} wide={wide} />}
+          screenOptions={{ headerShown: false, tabBarPosition: wide ? 'left' : 'bottom' }}
+        >
+          <Tabs.Screen name="index" options={{ title: 'Accueil' }} />
+          <Tabs.Screen name="sport" options={{ title: 'Sport' }} />
+          <Tabs.Screen name="nutrition" options={{ title: 'Nutrition' }} />
+          <Tabs.Screen name="recuperation" options={{ title: 'Récupération' }} />
+          <Tabs.Screen name="progression" options={{ title: 'Progression' }} />
+          <Tabs.Screen name="coach" options={{ title: 'Coach IA' }} />
+          <Tabs.Screen name="profil" options={{ title: 'Profil' }} />
+        </Tabs>
+        {wide ? null : <CoachButton />}
+        <QuickAddSheet />
+      </View>
+    </LegalGate>
   );
 }

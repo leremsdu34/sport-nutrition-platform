@@ -28,6 +28,7 @@ export default function ProfileLayout() {
       <Stack.Screen name="parametres" options={{ title: 'Paramètres' }} />
       <Stack.Screen name="memoire" options={{ title: 'Mémoire du coach' }} />
       <Stack.Screen name="decisions" options={{ title: 'Journal des décisions' }} />
+      <Stack.Screen name="donnees" options={{ title: 'Mes données' }} />
     </Stack>
   );
 }

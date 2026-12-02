@@ -42,7 +42,8 @@ type Route =
   | '/profil/sources'
   | '/profil/parametres'
   | '/profil/memoire'
-  | '/profil/decisions';
+  | '/profil/decisions'
+  | '/profil/donnees';
 
 function ProfileHomeContent({
   bundle: b,
@@ -175,6 +176,11 @@ function ProfileHomeContent({
           title="Paramètres"
           summary="Unités, fuseau, notifications, confidentialité"
           onPress={() => onOpen('/profil/parametres')}
+        />
+        <ListRow
+          title="Mes données"
+          summary="Exporter, accords donnés, appareils connectés, suppression du compte"
+          onPress={() => onOpen('/profil/donnees')}
         />
       </View>
 

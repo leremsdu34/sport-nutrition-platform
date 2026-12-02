@@ -347,6 +347,10 @@ export interface Database {
         Args: { p_id: string; p_decision: 'accept' | 'dismiss' };
         Returns: Json;
       };
+      export_my_data: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
       set_user_goals: {
         Args: { p_goals: GoalType[] };
         Returns: { id: string; user_id: string; goal_type: GoalType; priority: number; created_at: string; updated_at: string }[];

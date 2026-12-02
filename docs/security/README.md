@@ -77,3 +77,41 @@ le jeton de l'utilisateur (RLS, consentement santé respecté) ; écritures de `
 et de `domain_events` avec la clé serveur. Le client lit ses alertes (RLS) et ne peut les changer
 que par `decide_coordination_alert` (security definer, `auth.uid()`, type de journée vérifié).
 L'événement `recovery.flag_raised` ne contient que le niveau et le nombre de signaux.
+
+## Module sécurité et RGPD
+
+Détail produit : `docs/product/securite-rgpd.md`. Registre des traitements et durées :
+`docs/security/registre.md`.
+
+- Inscription : case « J’accepte les conditions et la politique de confidentialité » obligatoire ;
+  la version acceptée part dans les métadonnées d'inscription et le trigger `handle_new_user`
+  l'enregistre comme consentements `terms` et `privacy_policy`. Comptes plus anciens ou nouvelle
+  version des textes : écran d'acceptation avant l'app (`LegalGate`).
+- Accès et portabilité (art. 15 et 20) : RPC `export_my_data()` (security definer, `auth.uid()`),
+  toutes les tables liées au compte par clé étrangère vers `auth.users` (les futures tables sont
+  incluses d'office), la liste des fichiers stockés et le compte. 5 exports par 24 heures (verrou
+  par utilisateur, code `PT429`), chaque export tracé (`privacy_requests`, `privacy.export` sans
+  contenu). Le fichier JSON est créé sur l'appareil.
+- Effacement (art. 17) : Edge Function `privacy`. Phrase `SUPPRIMER` et mot de passe redonné ; le
+  serveur exige une connexion de moins de 10 minutes (`last_sign_in_at`, impossible à falsifier
+  côté client). Clé serveur : demande tracée, fichiers du Storage effacés, compte Auth supprimé,
+  cascade sur toutes les tables ; ligne anonyme `account.deleted` dans le journal d'audit.
+  `PRIVACY_DISABLED=true` pour couper.
+- Correctif : un compte avec des données de santé ou des types de journée nutritionnels ne pouvait
+  pas être supprimé (les triggers de journal écrivaient une ligne pour un compte en cours de
+  suppression). Test pgTAP : un compte rempli dans toutes les rubriques se supprime sans laisser
+  une ligne.
+- Conservation : la tâche quotidienne purge aussi les événements traités (90 jours), le journal
+  d'audit (12 mois, seule exception à l'append-only, réglage local à la transaction), les demandes
+  RGPD traitées (12 mois) et les conversations du coach sans activité depuis 12 mois.
+- Déconnexion de tous les appareils (`signOut({ scope: 'global' })`) dans Mes données.
+
+### Avant le lancement public
+
+- Renseigner `EXPO_PUBLIC_PRIVACY_CONTACT` (adresse de contact RGPD affichée dans la politique) et
+  l'identité de l'éditeur ; faire relire les textes (`apps/mobile/src/features/privacy/policy.ts`).
+- AIPD (données de santé à grande échelle) ; décision sur le chiffrement par colonne.
+- Offre payante du fournisseur d'IA (voir Coach IA) et contrat de sous-traitance (art. 28) avec
+  chaque sous-traitant.
+- Comptes inactifs : durée à fixer (par exemple 3 ans sans connexion, avec un e-mail de
+  prévenance) ; pas encore automatisé.

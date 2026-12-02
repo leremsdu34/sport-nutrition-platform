@@ -60,6 +60,8 @@ function ThemedStack({ session }: { session: boolean }) {
         <Stack.Protected guard={!session}>
           <Stack.Screen name="(auth)" />
         </Stack.Protected>
+        {/* Lisible connecté ou non (lien depuis l'inscription). */}
+        <Stack.Screen name="confidentialite" />
       </Stack>
     </TandemTheme>
   );
