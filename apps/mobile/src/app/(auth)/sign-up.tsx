@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, Card, Text } from '@tandem/ui';
+import { LEGAL_DOCUMENT_VERSION } from '@tandem/domain';
+import { Button, Card, Text, Toggle } from '@tandem/ui';
 import { signUpSchema, type SignUpInput } from '@tandem/validation';
 import { Link } from 'expo-router';
 import { useState } from 'react';
@@ -12,13 +13,21 @@ import { supabase } from '@/lib/supabase';
 
 export default function SignUpScreen() {
   const [status, setStatus] = useState<'idle' | 'sent' | 'error'>('idle');
+  const [accepted, setAccepted] = useState(false);
+  const [acceptError, setAcceptError] = useState(false);
   const { control, handleSubmit, formState } = useForm<SignUpInput>({
     resolver: zodResolver(signUpSchema),
     defaultValues: { email: '', password: '', passwordConfirm: '' },
   });
 
   const onSubmit = handleSubmit(async ({ email, password }) => {
-    const { error } = await supabase!.auth.signUp({ email, password });
+    if (!accepted) return setAcceptError(true);
+    // La version acceptée part avec l'inscription : la base l'enregistre comme consentement.
+    const { error } = await supabase!.auth.signUp({
+      email,
+      password,
+      options: { data: { legal_version: LEGAL_DOCUMENT_VERSION } },
+    });
     setStatus(error ? 'error' : 'sent');
   });
 
@@ -68,6 +77,22 @@ export default function SignUpScreen() {
               )}
             />
           ))}
+          <Toggle
+            label="J’accepte les conditions d’utilisation et la politique de confidentialité"
+            value={accepted}
+            onValueChange={(v) => {
+              setAccepted(v);
+              setAcceptError(false);
+            }}
+          />
+          <Link href="/confidentialite" className="font-medium text-body text-sport">
+            Lire les conditions et la politique de confidentialité
+          </Link>
+          {acceptError ? (
+            <Text variant="caption" className="text-error" accessibilityRole="alert">
+              Accepte les conditions pour créer ton compte.
+            </Text>
+          ) : null}
           {status === 'error' ? (
             <Text variant="caption" className="text-error" accessibilityRole="alert">
               Inscription impossible pour le moment. Réessaie.

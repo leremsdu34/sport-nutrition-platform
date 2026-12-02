@@ -72,6 +72,16 @@ Les tables métier (sport, nutrition, corps, coach) arrivent avec leurs phases.
 | `import_health_data(source, lot, fuseau)` | exécution (connecté)                          | seule voie d'écriture des imports : provenance, idempotence, consentements                       |
 | `delete_imported_data(source)`            | exécution (connecté)                          | supprime ce qu'une source a importé, restaure les saisies complétées                             |
 
+## Sécurité et RGPD (`20261210090000_privacy.sql`)
+
+| Fonction / changement                      | Accès client         | Rôle                                                                                 |
+| ------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------ |
+| `export_my_data()`                         | exécution (connecté) | export JSON de toutes les tables liées au compte, fichiers, compte ; 5 par 24 h      |
+| `handle_new_user` (+ documents légaux)     | —                    | `terms` et `privacy_policy` enregistrés depuis `legal_version` à l'inscription       |
+| `audit_health_write`, `log_target_change`  | —                    | ne journalisent plus une suppression pendant la cascade de suppression du compte     |
+| `audit_logs` append-only                   | —                    | sauf purge de conservation (`tandem.retention_purge`, local à la tâche quotidienne)  |
+| `run_daily_maintenance()` (+ conservation) | aucun (service_role) | événements traités 90 j, audit 12 mois, demandes RGPD 12 mois, conversations 12 mois |
+
 ## Schéma (DBML)
 
 ```dbml

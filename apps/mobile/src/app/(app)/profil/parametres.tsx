@@ -271,7 +271,10 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
         error={error}
       />
 
-      <PrivacySection onHealth={() => router.push('/profil/sante')} />
+      <PrivacySection
+        onHealth={() => router.push('/profil/sante')}
+        onMyData={() => router.push('/profil/donnees')}
+      />
     </>
   );
 }
@@ -287,7 +290,7 @@ const consentCopy: Partial<Record<ConsentType, { label: string; description: str
   },
 };
 
-function PrivacySection({ onHealth }: { onHealth: () => void }) {
+function PrivacySection({ onHealth, onMyData }: { onHealth: () => void; onMyData: () => void }) {
   const consents = useConsents();
   const photos = useMealPhotoService();
   const userId = useSessionStore((st) => st.session?.user.id);
@@ -317,6 +320,7 @@ function PrivacySection({ onHealth }: { onHealth: () => void }) {
         />
       ))}
       <Button label="Données de santé" variant="secondary" onPress={onHealth} />
+      <Button label="Exporter ou supprimer mes données" variant="secondary" onPress={onMyData} />
     </Section>
   );
 }
