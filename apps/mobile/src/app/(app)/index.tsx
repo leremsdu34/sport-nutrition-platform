@@ -3,6 +3,7 @@ import { Link } from 'expo-router';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { Screen } from '@/components/Screen';
+import { CoordinationCard } from '@/features/coordination/AlertCard';
 import { TodayNutritionCard } from '@/features/nutrition/TodayCard';
 import { ReadinessCard } from '@/features/recovery/components';
 import { useRecoveryAnalysis } from '@/features/recovery/hooks';
@@ -12,7 +13,7 @@ import { longDate, sportLabels } from '@/features/sport/labels';
 
 /** Prototype d'Accueil (validation NativeWind sur iOS, Android et web, spec Phase 1). */
 export default function HomeScreen() {
-  const { today } = useSportContext();
+  const { today, ready } = useSportContext();
   const date = longDate(today);
   return (
     <Screen>
@@ -25,6 +26,8 @@ export default function HomeScreen() {
         <TodayNutritionCard />
         <TodayRecoveryCard />
       </View>
+      {/* Moteur de coordination (Phase 8) : contradictions sport ↔ nutrition ↔ récupération. */}
+      {ready ? <CoordinationCard today={today} /> : null}
     </Screen>
   );
 }

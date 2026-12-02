@@ -79,8 +79,8 @@ Migration `20261130230000_recovery.sql` :
   (EWMA 28 j) est sous-estimée et le rapport gonflé.
 - `sleep_records` et `fatigue_records` non créées : le sommeil et la fatigue déclarés vivent
   dans le check-in ; le sommeil mesuré arrivera avec les imports (Phase 10).
-- Événement `recovery.flag_raised` non émis : les signaux sont calculés à l'affichage ; leur
-  émission côté serveur arrivera avec le moteur de coordination (Phase 8).
+- Événement `recovery.flag_raised` : émis côté serveur par le moteur de coordination (Phase 8)
+  quand l'état du jour est « à ménager », une fois par jour.
 - **Temps de récupération estimé** non affiché : il n'existe pas de méthode validée à partir des
   seules données déclarées. Celui d'une montre sera importé (et étiqueté) en Phase 10.
 

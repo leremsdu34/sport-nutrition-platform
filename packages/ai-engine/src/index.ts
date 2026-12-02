@@ -41,3 +41,4 @@ export const ALGORITHMS: readonly AlgorithmRef[] = [
   MEAL_PHOTO_PROMPT,
   COACH_DOCUMENT_PROMPT,
 ];
+export * from './coordination/handler';

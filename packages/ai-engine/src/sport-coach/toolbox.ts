@@ -301,6 +301,10 @@ export function createSportToolbox(opts: SportToolboxOptions) {
       // Séances de la fenêtre utile : semaines touchées, de la semaine en cours à 13 semaines.
       const planned = await data.planned(addDays(today, -7), addDays(today, 98));
       const s = await status();
+      // Coordination : plan nutritionnel déjà prévu (sans lui, le contrôle reste celui du sport).
+      const nutritionDays = await Promise.resolve(
+        data.nutritionDays?.(today, addDays(today, 98)) ?? [],
+      ).catch(() => []);
       const ctx: TrainingProposalContext = {
         today,
         planned: planned.map(plannedInfo),
@@ -310,6 +314,7 @@ export function createSportToolbox(opts: SportToolboxOptions) {
           sensitivity: s.sensitivity,
           readiness: { level: s.readiness.level, signals: s.readiness.signals },
         },
+        nutritionDays: new Map(nutritionDays.map((d) => [d.date, d])),
       };
       return finish('training_change', input, validateTrainingChange(input, ctx));
     },

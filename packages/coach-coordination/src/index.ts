@@ -5,6 +5,7 @@
  * des coachs IA avec les résultats des moteurs ; il ne parle jamais au modèle.
  */
 import type { AlgorithmRef } from '@tandem/domain';
+import { CROSS_CHECK_ALGORITHM } from './coordination';
 import { FOOD_SAFETY_ALGORITHM } from './food-safety';
 import { GOAL_COHERENCE_ALGORITHM } from './goals';
 import { TRAINING_VALIDATION_ALGORITHM } from './training-proposals';
@@ -13,9 +14,11 @@ export * from './goals';
 export * from './food-safety';
 export * from './nutrition-proposals';
 export * from './training-proposals';
+export * from './coordination';
 
 export const ALGORITHMS: readonly AlgorithmRef[] = [
   GOAL_COHERENCE_ALGORITHM,
   FOOD_SAFETY_ALGORITHM,
   TRAINING_VALIDATION_ALGORITHM,
+  CROSS_CHECK_ALGORITHM,
 ];

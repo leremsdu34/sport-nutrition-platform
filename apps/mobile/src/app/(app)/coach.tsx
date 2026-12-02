@@ -33,8 +33,10 @@ const COACHES: readonly CoachKind[] = ['nutrition', 'sport'];
  */
 export default function CoachScreen() {
   const consent = useAiConsent();
-  const params = useLocalSearchParams<{ coach?: string }>();
+  const params = useLocalSearchParams<{ coach?: string; question?: string }>();
   const coach: CoachKind = params.coach === 'sport' ? 'sport' : 'nutrition';
+  // Question préparée par une autre rubrique (ex. alerte de coordination) : pré-remplie, jamais envoyée seule.
+  const question = typeof params.question === 'string' ? params.question.slice(0, 500) : '';
   return (
     <SportScreen title="Coach IA" intro={coachIntros[coach]}>
       <View className="flex-row gap-s8" accessibilityRole="tablist">
@@ -50,7 +52,7 @@ export default function CoachScreen() {
       {consent.isPending ? (
         <ActivityIndicator accessibilityLabel="Chargement" />
       ) : consent.granted ? (
-        <Chat key={coach} coach={coach} />
+        <Chat key={`${coach}-${question}`} coach={coach} initialDraft={question} />
       ) : (
         <Card className="gap-s12">
           <CardHeader title="Activer le coach IA" />
@@ -73,14 +75,14 @@ export default function CoachScreen() {
   );
 }
 
-function Chat({ coach }: { coach: CoachKind }) {
+function Chat({ coach, initialDraft = '' }: { coach: CoachKind; initialDraft?: string }) {
   const chat = useCoachChat(coach);
   const conversations = useConversations(coach);
   const messages = useMessages(chat.conversationId);
   const proposals = useProposals(chat.conversationId);
   const documents = useConversationDocuments(chat.conversationId);
   const attachments = useAttachments(coach);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(initialDraft);
 
   const submit = (typed = draft) => {
     const docs = attachments.ready;
@@ -280,7 +282,9 @@ function AttachmentRow({ a, onRemove }: { a: Attachment; onRemove: () => void })
           className={a.status === 'error' ? 'text-error' : undefined}
           accessibilityRole={a.status === 'error' ? 'alert' : undefined}
         >
-          {a.status === 'error' ? (a.error ?? ATTACHMENT_STATUS.error) : ATTACHMENT_STATUS[a.status]}
+          {a.status === 'error'
+            ? (a.error ?? ATTACHMENT_STATUS.error)
+            : ATTACHMENT_STATUS[a.status]}
         </Text>
       </View>
       <Button
