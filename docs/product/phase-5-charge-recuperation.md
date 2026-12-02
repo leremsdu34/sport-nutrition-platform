@@ -86,6 +86,6 @@ Migration `20261130230000_recovery.sql` :
 
 ## Hors périmètre
 
-- Notifications de rappel du check-in et du RPE manquant (module notifications).
+- Notifications de rappel du check-in et du RPE manquant : faites (voir notifications.md).
 - Poids et composition corporelle sur la page Progression (module dédié).
 - Interprétation en langage naturel par le coach (Phase 8).

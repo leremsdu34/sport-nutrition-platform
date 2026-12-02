@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { consentInputSchema, profileUpdateSchema, signUpSchema } from './index';
+import {
+  consentInputSchema,
+  preferencesUpdateSchema,
+  profileUpdateSchema,
+  signUpSchema,
+} from './index';
 
 describe('signUpSchema', () => {
   it('accepte un mot de passe fort et normalise l’e-mail', () => {
@@ -124,5 +129,18 @@ describe('profil Phase 3', () => {
     expect(trainingPreferencesUpdateSchema.safeParse({ available_days: [1, 1] }).success).toBe(
       false,
     );
+  });
+});
+
+describe('preferencesUpdateSchema : rappels', () => {
+  it('accepte des heures dans les plages et retire les secondes lues en base', () => {
+    expect(
+      preferencesUpdateSchema.parse({ reminder_morning: '07:15:00', reminder_evening: '21:00' }),
+    ).toEqual({ reminder_morning: '07:15', reminder_evening: '21:00' });
+  });
+  it('refuse une heure hors plage ou mal écrite', () => {
+    expect(preferencesUpdateSchema.safeParse({ reminder_morning: '04:30' }).success).toBe(false);
+    expect(preferencesUpdateSchema.safeParse({ reminder_evening: '23:15' }).success).toBe(false);
+    expect(preferencesUpdateSchema.safeParse({ reminder_morning: '8h' }).success).toBe(false);
   });
 });

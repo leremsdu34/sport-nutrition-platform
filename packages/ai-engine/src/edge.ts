@@ -7,3 +7,4 @@ export { createSportCoachHandler } from './sport-coach/handler';
 export { createMealPhotoHandler, mealPhotoEnvFrom } from './meal-photo/handler';
 export { createCoachDocumentHandler, coachDocumentEnvFrom } from './coach-document/handler';
 export { createCoordinationHandler, coordinationEnvFrom } from './coordination/handler';
+export { createMaintenanceHandler, maintenanceEnvFrom } from './maintenance/handler';

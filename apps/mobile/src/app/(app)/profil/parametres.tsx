@@ -12,10 +12,17 @@ import { Button, Text, Toggle } from '@tandem/ui';
 import { preferencesUpdateSchema, profileUpdateSchema } from '@tandem/validation';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
+import { Linking, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
 import { COACH_AI_PROVIDER } from '@/features/coach/labels';
 import { useMealPhotoService } from '@/features/meal-photo/hooks';
+import {
+  useAskReminderPermission,
+  useReminderPermission,
+  useResyncReminders,
+} from '@/features/notifications/hooks';
+import { remindersSupported } from '@/features/notifications/reminders';
 import { useSessionStore } from '@/lib/session';
 import {
   ChipGroup,
@@ -42,6 +49,49 @@ const themeLabels: Record<ThemePreference, string> = {
 };
 const weekStartLabels: Record<1 | 7, string> = { 1: 'Lundi', 7: 'Dimanche' };
 
+const MORNING_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30', '09:00'] as const;
+const EVENING_TIMES = ['19:00', '20:00', '20:30', '21:00', '21:30', '22:00'] as const;
+/** Heures proposées, plus l'heure enregistrée si elle n'en fait pas partie. */
+const withCurrent = (times: readonly string[], current: string): string[] =>
+  (times.includes(current) ? [...times] : [...times, current]).sort();
+const timeLabels = (times: readonly string[]): Record<string, string> =>
+  Object.fromEntries(
+    times.map((t) => {
+      const [h = '0', m = '00'] = t.split(':');
+      return [t, `${Number(h)} h${m === '00' ? '' : ` ${m}`}`];
+    }),
+  );
+
+/** État de l'autorisation des notifications du téléphone, avec l'action qui va avec. */
+function ReminderPermission() {
+  const permission = useReminderPermission();
+  const ask = useAskReminderPermission();
+  if (!remindersSupported) {
+    return (
+      <Text variant="caption">
+        Les rappels arrivent sur l’app Android ou iPhone ; tes réglages valent pour tous tes
+        appareils.
+      </Text>
+    );
+  }
+  if (permission.data === 'granted') return null;
+  if (permission.data === 'denied') {
+    return (
+      <View className="gap-s8">
+        <Text variant="caption">
+          Les notifications de Tandem sont bloquées sur ce téléphone : aucun rappel ne s’affichera.
+        </Text>
+        <Button
+          label="Ouvrir les réglages du téléphone"
+          variant="outline"
+          onPress={() => void Linking.openSettings()}
+        />
+      </View>
+    );
+  }
+  return <Button label="Autoriser les rappels" variant="outline" onPress={() => void ask()} />;
+}
+
 function deviceTimezone(): string | null {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone ?? null;
@@ -59,10 +109,14 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
   const [reduceMotion, setReduceMotion] = useState(p.reduce_motion);
   const [weekStart, setWeekStart] = useState<1 | 7>(p.week_starts_on === 7 ? 7 : 1);
   const [notify, setNotify] = useState({
+    notify_checkin: p.notify_checkin,
     notify_training: p.notify_training,
     notify_nutrition: p.notify_nutrition,
     notify_weekly_review: p.notify_weekly_review,
   });
+  const [morning, setMorning] = useState(p.reminder_morning.slice(0, 5));
+  const [evening, setEvening] = useState(p.reminder_evening.slice(0, 5));
+  const resyncReminders = useResyncReminders();
   const [timezone, setTimezone] = useState(b.profile.timezone);
   const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +143,8 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
       reduce_motion: reduceMotion,
       week_starts_on: weekStart,
       ...notify,
+      reminder_morning: morning,
+      reminder_evening: evening,
     });
     const profile = profileUpdateSchema.safeParse({ timezone: timezone.trim() });
     if (!prefs.success) return setError(firstIssue(prefs.error));
@@ -97,6 +153,7 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
     try {
       await save.mutateAsync({ prefs: prefs.data, profile: profile.data });
       setStatus('success');
+      resyncReminders();
     } catch {
       setStatus('error');
     }
@@ -167,16 +224,22 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
       </Section>
 
       <Section
-        title="Notifications"
-        hint="Tes choix sont enregistrés dès maintenant ; les rappels arriveront avec le calendrier sportif et nutritionnel."
+        title="Rappels"
+        hint="Programmés sur ton téléphone pour les 7 prochains jours, et mis à jour à chaque ouverture : un rappel disparaît quand c’est déjà fait."
       >
+        <ReminderPermission />
         <Toggle
-          label="Séances prévues"
+          label="Check-in du matin"
+          value={notify.notify_checkin}
+          onValueChange={(v) => setNotify((n) => ({ ...n, notify_checkin: v }))}
+        />
+        <Toggle
+          label="Séances prévues et ressenti"
           value={notify.notify_training}
           onValueChange={(v) => setNotify((n) => ({ ...n, notify_training: v }))}
         />
         <Toggle
-          label="Repas et apports"
+          label="Journal alimentaire du soir"
           value={notify.notify_nutrition}
           onValueChange={(v) => setNotify((n) => ({ ...n, notify_nutrition: v }))}
         />
@@ -184,6 +247,20 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
           label="Bilan de la semaine"
           value={notify.notify_weekly_review}
           onValueChange={(v) => setNotify((n) => ({ ...n, notify_weekly_review: v }))}
+        />
+        <Text variant="caption">Rappels du matin</Text>
+        <ChipGroup
+          options={withCurrent(MORNING_TIMES, morning)}
+          labels={timeLabels(withCurrent(MORNING_TIMES, morning))}
+          selected={[morning]}
+          onToggle={one(setMorning)}
+        />
+        <Text variant="caption">Rappels du soir</Text>
+        <ChipGroup
+          options={withCurrent(EVENING_TIMES, evening)}
+          labels={timeLabels(withCurrent(EVENING_TIMES, evening))}
+          selected={[evening]}
+          onToggle={one(setEvening)}
         />
       </Section>
 

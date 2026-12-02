@@ -37,3 +37,18 @@ grant select on storage.buckets to authenticated, service_role;
 create function storage.foldername(name text) returns text[] language sql immutable as $$
   select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1]
 $$;
+-- Vault (sous-ensemble) : secrets en clair ici, chiffrés sur Supabase. Même interface :
+-- vault.create_secret() et la vue vault.decrypted_secrets.
+create schema vault;
+create table vault.secrets (
+  id uuid primary key default gen_random_uuid(), name text unique, description text default '',
+  secret text not null, created_at timestamptz default now()
+);
+create view vault.decrypted_secrets as
+  select id, name, description, secret, secret as decrypted_secret, created_at from vault.secrets;
+create function vault.create_secret(new_secret text, new_name text default null,
+                                    new_description text default '', new_key_id uuid default null)
+returns uuid language sql as $$
+  insert into vault.secrets (name, description, secret) values (new_name, new_description, new_secret)
+  returning id
+$$;

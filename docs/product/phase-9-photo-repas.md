@@ -61,9 +61,8 @@ défaut (Flash est souvent surchargé sur l'offre gratuite), puis Flash en repli
 
 ## Écarts assumés
 
-- Pas de tâche planifiée pour les photos expirées d'un utilisateur inactif : elles sont
-  illisibles mais restent stockées jusqu'à sa prochaine analyse. Tâche quotidienne à ajouter
-  avant l'ouverture publique.
+- Photos expirées d'un utilisateur inactif : supprimées chaque nuit par la tâche quotidienne
+  (voir notifications.md).
 - Pas de portion nommée dans la correction : les quantités sont en grammes (ou ml) ; la saisie
   peut être ajustée ensuite depuis le journal.
 - Évaluation de la reconnaissance sur un jeu de photos : à faire pendant la bêta avec les retours
