@@ -383,6 +383,7 @@ var profileUpdateSchema = z.object({
   sport_level: z.enum(SPORT_LEVELS).nullable()
 }).partial();
 var decimalInputSchema = z.string().trim().regex(/^\d+([.,]\d+)?$/, { message: "Nombre attendu" }).transform((v) => Number(v.replace(",", ".")));
+var reminderTime = (min, max, message) => z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d(:00)?$/, { message: "Heure attendue (ex. 08:00)" }).transform((v) => v.slice(0, 5)).refine((v) => v >= min && v <= max, { message });
 var preferencesUpdateSchema = z.object({
   unit_system: z.enum(UNIT_SYSTEMS),
   locale: z.string().min(2).max(16),
@@ -392,6 +393,9 @@ var preferencesUpdateSchema = z.object({
   notify_training: z.boolean(),
   notify_nutrition: z.boolean(),
   notify_weekly_review: z.boolean(),
+  notify_checkin: z.boolean(),
+  reminder_morning: reminderTime("05:00", "11:59", "Rappel du matin : entre 05:00 et 11:59"),
+  reminder_evening: reminderTime("17:00", "22:59", "Rappel du soir : entre 17:00 et 22:59"),
   week_starts_on: z.union([z.literal(1), z.literal(7)])
 }).partial();
 var consentInputSchema = z.object({
@@ -7014,11 +7018,11 @@ function createMealPhotoHandler(deps) {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     Vary: "Origin"
   });
-  const reply = (req, status, body) => new Response(JSON.stringify(body), {
+  const reply2 = (req, status, body) => new Response(JSON.stringify(body), {
     status,
     headers: { ...cors(req), "Content-Type": "application/json", "Cache-Control": "no-store" }
   });
-  const fail = (req, status, code) => reply(req, status, { error: { code, message: MESSAGES2[code] } });
+  const fail = (req, status, code) => reply2(req, status, { error: { code, message: MESSAGES2[code] } });
   return async function handle(req) {
     if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
     if (req.method !== "POST") return fail(req, 405, "VALIDATION_ERROR");
@@ -7143,7 +7147,7 @@ function createMealPhotoHandler(deps) {
     } catch (e) {
       console.error("meal photo purge failed", e instanceof Error ? e.message : e);
     }
-    return reply(req, 200, { analysis: row });
+    return reply2(req, 200, { analysis: row });
   };
 }
 
@@ -7242,11 +7246,11 @@ function createCoachDocumentHandler(deps) {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     Vary: "Origin"
   });
-  const reply = (req, status, body) => new Response(JSON.stringify(body), {
+  const reply2 = (req, status, body) => new Response(JSON.stringify(body), {
     status,
     headers: { ...cors(req), "Content-Type": "application/json", "Cache-Control": "no-store" }
   });
-  const fail = (req, status, code) => reply(req, status, { error: { code, message: MESSAGES3[code] } });
+  const fail = (req, status, code) => reply2(req, status, { error: { code, message: MESSAGES3[code] } });
   return async function handle(req) {
     if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
     if (req.method !== "POST") return fail(req, 405, "VALIDATION_ERROR");
@@ -7378,7 +7382,7 @@ function createCoachDocumentHandler(deps) {
     } catch (e) {
       console.error("coach document purge failed", e instanceof Error ? e.message : e);
     }
-    return reply(req, 200, { document: row });
+    return reply2(req, 200, { document: row });
   };
 }
 
@@ -7619,14 +7623,76 @@ function createCoordinationHandler(deps) {
     }
   };
 }
+
+// packages/ai-engine/src/maintenance/handler.ts
+import { createClient as createClient5 } from "npm:@supabase/supabase-js@2";
+function maintenanceEnvFrom(get) {
+  return {
+    supabaseUrl: get("SUPABASE_URL") ?? "",
+    serviceRoleKey: get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    disabled: get("MAINTENANCE_DISABLED") === "true"
+  };
+}
+var reply = (status, body) => new Response(JSON.stringify(body), {
+  status,
+  headers: { "Content-Type": "application/json" }
+});
+function createMaintenanceHandler(deps) {
+  const { env } = deps;
+  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
+  const batchSize = deps.batchSize ?? 200;
+  const maxBatches = deps.maxBatches ?? 10;
+  const serviceClient = deps.createServiceClient ?? (() => createClient5(env.supabaseUrl, env.serviceRoleKey, { auth: { persistSession: false } }));
+  return async (req) => {
+    if (req.method !== "POST") return reply(405, { error: { code: "METHOD_NOT_ALLOWED" } });
+    const token = /^Bearer\s+(\S+)$/i.exec(req.headers.get("Authorization") ?? "")?.[1] ?? "";
+    if (!token) return reply(401, { error: { code: "UNAUTHENTICATED" } });
+    const service = serviceClient();
+    const { data: valid, error: tokenError } = await service.rpc("verify_maintenance_token", {
+      p_token: token
+    });
+    if (tokenError || valid !== true) return reply(401, { error: { code: "UNAUTHENTICATED" } });
+    if (env.disabled) return reply(200, { disabled: true });
+    const cutoff = new Date(now().getTime() - MEAL_PHOTO_RETENTION_DAYS * 864e5).toISOString();
+    let deleted = 0;
+    let more = false;
+    try {
+      for (let i = 0; i < maxBatches; i++) {
+        const { data, error } = await service.from("meal_photo_analyses").select("id, photo_path").eq("keep_photo", false).lt("created_at", cutoff).not("photo_path", "is", null).limit(batchSize);
+        if (error) throw error;
+        const rows = (data ?? []).filter(
+          (r) => !!r.photo_path
+        );
+        if (!rows.length) break;
+        const { error: removeError } = await service.storage.from(MEAL_PHOTO_BUCKET).remove(rows.map((r) => r.photo_path));
+        if (removeError) throw removeError;
+        const { error: updateError } = await service.from("meal_photo_analyses").update({ photo_path: null, photo_deleted_at: now().toISOString() }).in(
+          "id",
+          rows.map((r) => r.id)
+        );
+        if (updateError) throw updateError;
+        deleted += rows.length;
+        more = rows.length === batchSize && i === maxBatches - 1;
+        if (rows.length < batchSize) break;
+      }
+    } catch (e) {
+      console.error("maintenance photo purge failed", e instanceof Error ? e.message : e);
+      return reply(500, { error: { code: "INTERNAL_ERROR" }, photos_deleted: deleted });
+    }
+    console.log(`maintenance: ${deleted} photo(s) supprim\xE9e(s)${more ? ", reste \xE0 faire" : ""}`);
+    return reply(200, { photos_deleted: deleted, more });
+  };
+}
 export {
   coachDocumentEnvFrom,
   coordinationEnvFrom,
   createCoachDocumentHandler,
   createCoordinationHandler,
+  createMaintenanceHandler,
   createMealPhotoHandler,
   createNutritionCoachHandler,
   createSportCoachHandler,
   envFrom,
+  maintenanceEnvFrom,
   mealPhotoEnvFrom
 };

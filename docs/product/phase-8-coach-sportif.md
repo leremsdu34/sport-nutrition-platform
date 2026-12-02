@@ -123,7 +123,8 @@ commande `pnpm --filter @tandem/ai-engine eval`, `EVAL_COACH=sport` pour ce seul
   peut différer légèrement de celui de la rubrique Récupération quand une nuit mesurée existe.
 - Charge prévue par la méthode sRPE seulement (pas de TRIMP pour une séance future).
 - Envoi direct vers Garmin Connect : écarté (choix « fichier FIT seulement »).
-- Événements traités à l'ouverture de l'app, pas par une tâche planifiée : pas d'alerte ni de
-  bilan programmé hors de l'app (module notifications).
+- Événements traités à l'ouverture de l'app, pas par une tâche planifiée. Les alertes connues et
+  le bilan de la semaine font l'objet d'un rappel sur le téléphone ; une alerte créée hors de
+  l'app attend toujours son ouverture (pas de push, voir notifications.md).
 - Les coachs n'ont pas encore d'outil pour lire les alertes de coordination : l'alerte « Demander
   au coach sportif » leur transmet la question toute prête.

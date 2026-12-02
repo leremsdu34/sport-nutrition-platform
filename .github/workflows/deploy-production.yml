@@ -43,6 +43,8 @@ jobs:
         run: |
           supabase link --project-ref "$PROJECT_REF"
           supabase db push --remote --yes
+          # Tâche quotidienne (pg_cron) : URL du projet dans le Vault, pour l'Edge Function maintenance.
+          scripts/set-project-url.sh || echo "::warning::URL du projet non enregistrée dans le Vault : la purge quotidienne des photos ne tournera pas (voir docs/product/notifications.md)."
           set_secret() { if [ -n "$2" ]; then supabase secrets set --project-ref "$PROJECT_REF" --yes "$1=$2"; fi; }
           set_secret GEMINI_API_KEY "$GEMINI_API_KEY"
           set_secret ANTHROPIC_API_KEY "$ANTHROPIC_API_KEY"

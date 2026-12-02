@@ -4,6 +4,7 @@ import { View, useWindowDimensions } from 'react-native';
 
 import { CoachButton, QuickAddSheet } from '@/features/navigation/Overlays';
 import { TabBar } from '@/features/navigation/TabBar';
+import { useReminders } from '@/features/notifications/hooks';
 
 /**
  * Navigation (spec et maquettes Phase 1) : 5 onglets en bas sur mobile, avec le bouton
@@ -11,6 +12,7 @@ import { TabBar } from '@/features/navigation/TabBar';
  */
 export default function AppLayout() {
   const wide = useWindowDimensions().width >= breakpoints.sidebar;
+  useReminders();
 
   return (
     <View className="flex-1 bg-bg">

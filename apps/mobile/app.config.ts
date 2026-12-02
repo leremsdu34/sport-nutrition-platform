@@ -44,9 +44,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: `Tandem${nameSuffix[variant]}`,
   slug: 'tandem',
-  // 0.2.0 : modules natifs ajoutés (Health Connect, sélecteur de fichiers). La version d'exécution
-  // suit la version de l'app : une mise à jour OTA ne cible jamais un build sans ces modules.
-  version: '0.2.0',
+  // 0.2.0 : modules natifs ajoutés (Health Connect, sélecteur de fichiers) ; 0.3.0 : rappels
+  // (expo-notifications). La version d'exécution suit la version de l'app : une mise à jour OTA
+  // ne cible jamais un build sans ces modules.
+  version: '0.3.0',
   orientation: 'default',
   icon: './assets/images/icon.png',
   scheme: variant === 'production' ? 'tandem' : `tandem-${variant}`,
@@ -94,6 +95,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         cameraPermission:
           'Tandem utilise l’appareil photo pour photographier ton repas et estimer son contenu, quand tu le demandes.',
         microphonePermission: false,
+      },
+    ],
+    // Rappels : notifications locales programmées sur le téléphone (aucun service push). Icône
+    // de la barre d'état : le pictogramme monochrome de l'icône, teinte « piste » (jetons UI).
+    [
+      'expo-notifications',
+      {
+        icon: './assets/images/notification-icon.png',
+        color: '#2440D6',
+        defaultChannel: 'rappels',
       },
     ],
     // Health Connect : écran de justification des autorisations (lien « politique de
