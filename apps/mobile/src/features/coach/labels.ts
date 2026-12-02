@@ -6,8 +6,13 @@ import type {
   TrainingOperationKind,
 } from '@tandem/domain';
 
-/** Fournisseur du modèle, nommé dans le consentement (à changer avec COACH_PROVIDER). */
-export const COACH_AI_PROVIDER = 'Gemini (Google)';
+/**
+ * Fournisseur du modèle, nommé dans le consentement et la politique de confidentialité.
+ * EXPO_PUBLIC_COACH_PROVIDER reprend au build la variable serveur COACH_PROVIDER (workflows de
+ * déploiement et d'EAS) : le texte affiché suit le fournisseur réellement appelé.
+ */
+export const COACH_AI_PROVIDER =
+  process.env.EXPO_PUBLIC_COACH_PROVIDER === 'anthropic' ? 'Claude (Anthropic)' : 'Gemini (Google)';
 
 export const memoryCategoryLabels: Record<MemoryCategory, string> = {
   goals: 'Objectifs',

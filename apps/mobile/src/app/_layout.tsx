@@ -62,6 +62,8 @@ function ThemedStack({ session }: { session: boolean }) {
         </Stack.Protected>
         {/* Lisible connecté ou non (lien depuis l'inscription). */}
         <Stack.Screen name="confidentialite" />
+        {/* Page publique de suppression du compte (lien de la fiche Google Play). */}
+        <Stack.Screen name="suppression-compte" />
       </Stack>
     </TandemTheme>
   );
