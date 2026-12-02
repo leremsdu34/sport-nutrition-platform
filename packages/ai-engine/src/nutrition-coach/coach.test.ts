@@ -1,3 +1,4 @@
+import type { PlanDay, TemplateDetail } from '@tandem/api-client';
 import type { CoachStreamEvent } from '@tandem/domain';
 import { coachToolInputSchemas, type CoachToolName } from '@tandem/validation';
 import { describe, expect, it } from 'vitest';
@@ -139,6 +140,177 @@ describe('outils', () => {
     expect(ok.proposal?.kind).toBe('meal');
     expect(saved[0]?.computed.totals?.energy_kcal).toBe(474);
     expect(saved[0]?.computed.dayTargets?.energy_kcal).toBe(2200);
+  });
+});
+
+describe('plan alimentaire daté (propose_nutrition_plan)', () => {
+  const T0 = '2026-11-30T08:00:00Z';
+  const existing = [
+    {
+      day: {
+        id: 'pd1',
+        user_id: 'u',
+        local_date: '2026-12-02',
+        day_type_id: I.repos,
+        template_id: null,
+        notes: null,
+        created_at: T0,
+        updated_at: T0,
+      },
+      items: [
+        {
+          id: 'pi-b',
+          plan_day_id: 'pd1',
+          meal_slot: 'lunch',
+          meal_label: null,
+          food_item_id: I.poulet,
+          recipe_id: null,
+          grams: 150,
+          position: 1,
+        },
+      ],
+    },
+  ] as unknown as PlanDay[];
+  const template = {
+    template: { id: 'a0000000-0000-4000-8000-000000000001', kind: 'day', name: 'Jour de course' },
+    items: [
+      {
+        meal_slot: 'breakfast',
+        meal_label: null,
+        food_item_id: I.flocons,
+        recipe_id: null,
+        grams: 80,
+        position: 1,
+      },
+      {
+        meal_slot: 'lunch',
+        meal_label: null,
+        food_item_id: I.riz,
+        recipe_id: null,
+        grams: 250,
+        position: 2,
+      },
+      {
+        meal_slot: 'lunch',
+        meal_label: null,
+        food_item_id: I.poulet,
+        recipe_id: null,
+        grams: 150,
+        position: 3,
+      },
+    ],
+  } as unknown as TemplateDetail;
+  const day = (over: Record<string, unknown>) => ({
+    date: '2026-12-02',
+    day_type_id: null,
+    template_id: null,
+    replace_meals: false,
+    meals: [],
+    notes: null,
+    ...over,
+  });
+
+  it('lit le plan daté : types, séances, suggestion du moteur', async () => {
+    const { toolbox } = setup({ plan: existing });
+    const out = await toolbox.run('get_nutrition_plan', { from: '2026-12-01', to: '2026-12-03' });
+    const j = JSON.parse(out.content);
+    expect(j.days).toHaveLength(3);
+    expect(j.days[1].day_type).toMatchObject({ name: 'Repos', from_plan: true });
+    expect(j.days[1].planned_meals[0].items[0]).toMatchObject({ grams: 150 });
+    expect(j.days[2].sessions[0]).toMatchObject({ sport: 'running', rpe: 8 });
+  });
+
+  it('refuse des glucides bas un jour de fractionné, accepte la semaine corrigée', async () => {
+    const { toolbox, saved } = setup({ plan: existing, templates: [template] });
+    const base = { title: 'Ta semaine', rationale: 'Selon tes séances.' };
+    const refused = await toolbox.run('propose_nutrition_plan', {
+      ...base,
+      days: [day({ date: '2026-12-03', day_type_id: I.repos })],
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toMatch(/glucides bas/);
+
+    const ok = await toolbox.run('propose_nutrition_plan', {
+      ...base,
+      days: [
+        day({ date: '2026-12-03', day_type_id: I.course, template_id: template.template.id }),
+        day({
+          date: '2026-12-02',
+          day_type_id: I.muscu,
+          replace_meals: true,
+          meals: [
+            {
+              meal_slot: 'dinner',
+              meal_label: null,
+              items: [{ food_item_id: I.pates, recipe_id: null, grams: 200 }],
+            },
+          ],
+        }),
+      ],
+    });
+    expect(ok.isError).toBe(false);
+    expect(ok.proposal?.kind).toBe('nutrition_plan');
+    const p = saved[0];
+    // Un remplacement de repas déjà prévus demande une confirmation explicite.
+    expect(p?.validationLevel).toBe('confirm_explicit');
+    const payload = p?.payload as {
+      days: {
+        date: string;
+        base_item_ids: string[];
+        meals: unknown[];
+        base_updated_at: string | null;
+      }[];
+    };
+    expect(payload.days.map((d) => d.date)).toEqual(['2026-12-02', '2026-12-03']);
+    expect(payload.days[0]).toMatchObject({ base_item_ids: ['pi-b'], base_updated_at: T0 });
+    expect(payload.days[1]?.meals).toHaveLength(2);
+    const view = p?.computed.plan?.days[1];
+    expect(view).toMatchObject({
+      template_name: 'Jour de course',
+      sessions: ['Fractionné 6 × 800 m · 50 min · effort 8/10'],
+    });
+    expect(view?.day_type).toMatchObject({ name: 'Course longue', changed: true });
+    expect(p?.computed.plan?.days[0]?.day_type).toMatchObject({ previous: 'Repos' });
+    expect(p?.computed.warnings.join(' ')).toMatch(/remplacés/);
+  });
+
+  it('allergie et journée complète trop basse refusées', async () => {
+    const { toolbox } = setup({ allergies: [{ allergen: 'fish', label: 'Poisson' }] });
+    const meals = (id: string, g: number) =>
+      ['breakfast', 'lunch', 'dinner'].map((slot) => ({
+        meal_slot: slot,
+        meal_label: null,
+        items: [{ food_item_id: id, recipe_id: null, grams: g }],
+      }));
+    const fish = await toolbox.run('propose_nutrition_plan', {
+      title: 'Plan',
+      rationale: 'Test.',
+      days: [day({ meals: meals(I.saumon, 100) })],
+    });
+    expect(fish.isError).toBe(true);
+    const low = await toolbox.run('propose_nutrition_plan', {
+      title: 'Plan',
+      rationale: 'Test.',
+      days: [day({ meals: meals(I.brocoli, 100) })],
+    });
+    expect(low.isError).toBe(true);
+    expect(low.content).toMatch(/1200 kcal/);
+  });
+
+  it('date hors fenêtre et dates en double refusées', async () => {
+    const { toolbox } = setup();
+    const past = await toolbox.run('propose_nutrition_plan', {
+      title: 'Plan',
+      rationale: 'Test.',
+      days: [day({ date: '2026-11-30', day_type_id: I.muscu })],
+    });
+    expect(past.isError).toBe(true);
+    const dup = await toolbox.run('propose_nutrition_plan', {
+      title: 'Plan',
+      rationale: 'Test.',
+      days: [day({ day_type_id: I.muscu }), day({ day_type_id: I.course })],
+    });
+    expect(dup.content).toMatch(/double/);
   });
 });
 

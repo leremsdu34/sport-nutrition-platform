@@ -22,6 +22,13 @@ const sportSql = readFileSync(
   ),
   'utf8',
 );
+// Puis par la migration des plans du coach (plan alimentaire daté).
+const plansSql = readFileSync(
+  fileURLToPath(
+    new URL('../../../supabase/migrations/20261209090000_coach_plans.sql', import.meta.url),
+  ),
+  'utf8',
+);
 const quoted = (s: string) => [...s.matchAll(/'([^']+)'/g)].map((x) => x[1] as string);
 function checkValues(column: string): string[] {
   const m = new RegExp(`check \\(${column} in \\(([^)]*)`, 'i').exec(sql);
@@ -33,7 +40,9 @@ describe('listes contrôlées ↔ migration du coach', () => {
   it('coachs', () => expect(checkValues('coach')).toEqual([...COACH_KINDS]));
   it('types de proposition', () => {
     const m = /check \(kind in \(([^)]*)/i.exec(sportSql);
-    expect(quoted(m?.[1] ?? '')).toEqual([...PROPOSAL_KINDS]);
+    expect(quoted(m?.[1] ?? '')).toEqual(PROPOSAL_KINDS.filter((k) => k !== 'nutrition_plan'));
+    const p = /check \(kind in \(([^)]*)/i.exec(plansSql);
+    expect(quoted(p?.[1] ?? '')).toEqual([...PROPOSAL_KINDS]);
   });
   it('statuts', () => expect(checkValues('status')).toEqual(['complete', 'error', 'refused']));
   it('statuts de proposition', () => {

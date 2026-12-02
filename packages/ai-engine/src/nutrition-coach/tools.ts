@@ -184,9 +184,53 @@ export const NUTRITION_COACH_TOOLS: readonly ToolDefinition[] = [
       },
     }),
   ),
+  tool(
+    'get_nutrition_plan',
+    'Plan alimentaire daté sur une période (14 jours au plus) : pour chaque date, type de journée (prévu ou par défaut) et objectif d’énergie, type suggéré par le moteur selon les séances, séances du calendrier, repas déjà prévus avec leurs totaux, note. À lire avant de proposer un plan.',
+    range(14),
+  ),
+  tool(
+    'propose_nutrition_plan',
+    'Crée une carte « plan alimentaire » sur 1 à 14 jours (d’aujourd’hui à J+14), en lien avec le calendrier sportif. Pour chaque date : type de journée (day_type_id de get_nutrition_library, null = inchangé), repas (meals) OU journée type copiée (template_id), remplacement ou ajout aux repas déjà prévus (replace_meals), note. Le serveur recalcule les valeurs, vérifie allergies, exclusions et régime, refuse un type à glucides bas un jour de séance intense ou longue et une journée complète (3 repas ou plus) sous 1200 kcal. Validé par l’utilisateur, le plan s’inscrit dans l’app (pas dans le journal).',
+    obj({
+      title,
+      rationale,
+      days: {
+        type: 'array',
+        description: 'De 1 à 14 dates différentes ; 150 lignes d’aliments au plus en tout.',
+        items: obj({
+          date: date('Date (AAAA-MM-JJ).'),
+          day_type_id: {
+            type: ['string', 'null'],
+            format: 'uuid',
+            description:
+              'Type de journée à poser (get_nutrition_library), ou null pour garder l’actuel.',
+          },
+          template_id: {
+            type: ['string', 'null'],
+            format: 'uuid',
+            description:
+              'Journée type à copier ce jour-là (templates de get_nutrition_library, kind day), ou null. Pas en même temps que meals.',
+          },
+          replace_meals: {
+            type: 'boolean',
+            description:
+              'true : remplace les repas déjà prévus ce jour-là ; false : les repas proposés s’ajoutent.',
+          },
+          meals: {
+            type: 'array',
+            description: 'Repas du jour (0 à 8), vide si template_id ou si seul le type change.',
+            items: obj({ meal_slot: mealSlot, meal_label: mealLabel, items: lines(15) }),
+          },
+          notes: nullable('string', 'Conseil pratique pour ce jour (1000 caractères), ou null.'),
+        }),
+      },
+    }),
+  ),
 ];
 
 export const PROPOSAL_TOOLS: readonly CoachToolName[] = [
+  'propose_nutrition_plan',
   'create_meal_proposal',
   'create_day_template_proposal',
   'propose_target_change',

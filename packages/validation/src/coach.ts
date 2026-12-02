@@ -68,6 +68,53 @@ export const proposalLineSchema = z
   .refine((l) => (l.food_item_id === null) !== (l.recipe_id === null), 'un aliment OU une recette');
 
 const mealLabel = text(1, 40).nullable();
+const plannedMealSchema = z
+  .object({
+    meal_slot: z.enum(MEAL_SLOTS),
+    meal_label: mealLabel,
+    items: z.array(proposalLineSchema).min(1).max(15),
+  })
+  .strict();
+
+/** Plan alimentaire daté : 14 jours au plus, 150 lignes d'aliments au plus en tout. */
+export const NUTRITION_PLAN_LIMITS = { maxDays: 14, maxMealsPerDay: 8, maxLines: 150 } as const;
+
+export const nutritionPlanDaySchema = z
+  .object({
+    date: isoDate,
+    day_type_id: uuid.nullable(),
+    template_id: uuid.nullable(),
+    replace_meals: z.boolean(),
+    meals: z.array(plannedMealSchema).max(NUTRITION_PLAN_LIMITS.maxMealsPerDay),
+    notes: text(1, 1000).nullable(),
+  })
+  .strict()
+  .refine((d) => !(d.template_id && d.meals.length), 'une journée type OU des repas, pas les deux')
+  .refine(
+    (d) =>
+      d.day_type_id !== null || d.template_id !== null || d.meals.length > 0 || d.notes !== null,
+    'aucun changement pour cette date',
+  )
+  .refine(
+    (d) => !d.replace_meals || d.template_id !== null || d.meals.length > 0,
+    'replace_meals demande des repas ou une journée type',
+  );
+
+export const nutritionPlanInputSchema = z
+  .object({
+    title: text(1, 120),
+    rationale: text(1, 1500),
+    days: z.array(nutritionPlanDaySchema).min(1).max(NUTRITION_PLAN_LIMITS.maxDays),
+  })
+  .strict()
+  .refine((v) => new Set(v.days.map((d) => d.date)).size === v.days.length, 'dates en double')
+  .refine(
+    (v) =>
+      v.days.reduce((n, d) => n + d.meals.reduce((m, x) => m + x.items.length, 0), 0) <=
+      NUTRITION_PLAN_LIMITS.maxLines,
+    `au plus ${NUTRITION_PLAN_LIMITS.maxLines} lignes d’aliments en tout`,
+  );
+export type NutritionPlanInput = z.infer<typeof nutritionPlanInputSchema>;
 
 export const coachToolInputSchemas = {
   get_user_profile: z.object({}).strict(),
@@ -133,6 +180,8 @@ export const coachToolInputSchemas = {
       replaces_id: uuid.nullable(),
     })
     .strict(),
+  get_nutrition_plan: dayRange(NUTRITION_PLAN_LIMITS.maxDays),
+  propose_nutrition_plan: nutritionPlanInputSchema,
 } as const;
 
 export type CoachToolName = keyof typeof coachToolInputSchemas;

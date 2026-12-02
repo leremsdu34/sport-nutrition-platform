@@ -22,6 +22,7 @@ export const PROPOSAL_KINDS = [
   'target_change',
   'memory',
   'training_change',
+  'nutrition_plan',
 ] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
@@ -157,6 +158,56 @@ export interface TrainingComputed {
   readiness: ReadinessLevel | null;
 }
 
+/**
+ * Plan alimentaire daté (coach alimentaire) : pour chaque date, type de journée, repas prévus
+ * et note, appliqués ensemble ou pas du tout. Chaque jour porte l'état du plan lu par le serveur
+ * (date de mise à jour, lignes déjà prévues) : un plan modifié depuis n'est pas réécrit.
+ */
+export interface NutritionPlanDayPayload {
+  date: string;
+  /** Type de journée à poser (null : inchangé). */
+  day_type_id: string | null;
+  /** Journée type d'origine, quand les repas en sont copiés. */
+  template_id: string | null;
+  notes: string | null;
+  /** true : les repas déjà prévus ce jour-là sont remplacés ; false : les repas s'ajoutent. */
+  replace_meals: boolean;
+  meals: { meal_slot: MealSlot; meal_label: string | null; items: ProposalLine[] }[];
+  /** null : pas de plan pour cette date au moment de la proposition. */
+  base_updated_at: string | null;
+  /** Lignes déjà prévues au moment de la proposition (triées), contrôlées avant un remplacement. */
+  base_item_ids: string[];
+}
+
+export interface NutritionPlanPayload {
+  days: NutritionPlanDayPayload[];
+}
+
+/** Ligne de la carte d'un plan alimentaire, calculée par le moteur. */
+export interface NutritionPlanDayView {
+  date: string;
+  /** Type de journée après validation, et l'ancien quand il change. */
+  day_type: { name: string; changed: boolean; previous: string | null } | null;
+  /** Type suggéré par le moteur nutritionnel selon les séances du jour. */
+  suggested_day_type: string | null;
+  /** Séances prévues ce jour-là (libellés courts). */
+  sessions: string[];
+  template_name: string | null;
+  meals: {
+    meal_slot: MealSlot;
+    meal_label: string | null;
+    totals: ProposalTotals;
+    lines: ComputedLine[];
+  }[];
+  /** Total des repas proposés (null sans repas). */
+  totals: ProposalTotals | null;
+  /** Objectif d'énergie du type de journée retenu. */
+  target_kcal: number | null;
+  /** Lignes déjà prévues remplacées par le plan. */
+  replaced_items: number;
+  notes: string | null;
+}
+
 /** Ce que la carte affiche, calculé par le moteur au moment de la proposition. */
 export interface ProposalComputed {
   lines?: ComputedLine[];
@@ -175,6 +226,8 @@ export interface ProposalComputed {
   dayTypeName?: string;
   /** Modification du programme sportif. */
   training?: TrainingComputed;
+  /** Plan alimentaire daté. */
+  plan?: { days: NutritionPlanDayView[] };
   /** Contrôles appliqués (texte court, affiché sous « Pourquoi ? »). */
   checks: string[];
   warnings: string[];
@@ -224,4 +277,6 @@ export const COACH_TOOL_LABELS: Record<string, string> = {
   get_exercise_library: 'la bibliothèque d’exercices',
   get_training_calendar: 'ton calendrier sportif',
   propose_training_change: 'une proposition de programme',
+  get_nutrition_plan: 'ton plan alimentaire',
+  propose_nutrition_plan: 'une proposition de plan alimentaire',
 };

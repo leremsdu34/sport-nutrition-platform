@@ -4,8 +4,11 @@ import {
   validateDayTemplateProposal,
   validateMealProposal,
   validateMemoryProposal,
+  validateNutritionPlanProposal,
   validateTargetChange,
   type CatalogFood,
+  type PlanSession,
+  type PlanTemplate,
   type ProposalCheck,
   type ProposalContext,
 } from '@tandem/coach-coordination';
@@ -13,6 +16,7 @@ import {
   COACH_TOOL_LABELS,
   type ProposalComputed,
   type ProposalKind,
+  type MealSlot,
   type ProposalLine,
   type ValidationLevel,
 } from '@tandem/domain';
@@ -106,6 +110,12 @@ function datesBetween(from: string, to: string): string[] {
   for (let d = from; d <= to && out.length < 62; d = addDays(d, 1)) out.push(d);
   return out;
 }
+
+const planLine = (i: { food_item_id: string | null; recipe_id: string | null; grams: number }) => ({
+  food_item_id: i.food_item_id,
+  recipe_id: i.recipe_id,
+  grams: Number(i.grams),
+});
 
 const targetsJson = (t: DayTypeRow) => ({
   energy_kcal: t.energy_kcal,
@@ -204,6 +214,12 @@ export function createToolbox(opts: ToolboxOptions) {
         meals:
           check.computed.meals?.map((m) => ({ meal_slot: m.meal_slot, totals: m.totals })) ??
           undefined,
+        plan: check.computed.plan?.days.map((d) => ({
+          date: d.date,
+          day_type: d.day_type?.name ?? null,
+          totals: d.totals,
+          target_kcal: d.target_kcal,
+        })),
         before: check.computed.before,
         after: check.computed.after,
         warnings: check.computed.warnings,
@@ -280,6 +296,7 @@ export function createToolbox(opts: ToolboxOptions) {
           ...(r.missing ? { missing_ingredients: r.missing } : {}),
         })),
         templates: templates.map((t) => ({
+          id: t.template.id,
           name: t.template.name,
           kind: t.template.kind,
           category: t.template.category,
@@ -501,6 +518,156 @@ export function createToolbox(opts: ToolboxOptions) {
         'memory',
         { title: 'Mémoire du coach', rationale: input.content },
         validateMemoryProposal(input, ids),
+      );
+    },
+    async get_nutrition_plan({ from, to }) {
+      const [types, plan, acts, planned] = await Promise.all([
+        dayTypes(),
+        data.plan(from, to),
+        data.activities(from, to),
+        data.planned(from, to),
+      ]);
+      const lines = plan.flatMap((d) => d.items.map(planLine));
+      const ctx = await proposalContext(lines);
+      return {
+        days: datesBetween(from, to).map((date) => {
+          const day = plan.find((p) => p.day.local_date === date);
+          const { type, fromPlan } = dayTypeFor(day?.day.day_type_id, types);
+          const sessions = sessionsOf(
+            planned.filter((p) => p.scheduled_on === date),
+            acts.filter((a) => a.local_date === date),
+          );
+          const suggestion = types.length ? suggestDayType(sessions, types).value : null;
+          const items = day?.items ?? [];
+          const slots = [...new Set(items.map((i) => `${i.meal_slot}|${i.meal_label ?? ''}`))];
+          return {
+            date,
+            day_type: type
+              ? {
+                  id: type.id,
+                  name: type.name,
+                  carb_level: type.carb_level,
+                  energy_kcal: type.energy_kcal,
+                  from_plan: fromPlan,
+                }
+              : null,
+            suggested_day_type: suggestion
+              ? { id: suggestion.dayTypeId, reasons: suggestion.reasons }
+              : null,
+            sessions: sessions.map((x) => ({
+              sport: x.sport,
+              duration_min: x.durationMin,
+              rpe: x.rpe,
+              done: x.done,
+            })),
+            notes: day?.day.notes ?? null,
+            planned_meals: slots.map((key) => {
+              const [slot, label] = key.split('|');
+              const r = computeProposalLines(
+                items
+                  .filter((i) => i.meal_slot === slot && (i.meal_label ?? '') === label)
+                  .map(planLine),
+                ctx,
+              );
+              return {
+                meal_slot: slot,
+                meal_label: label || null,
+                items: r.lines.map((l) => ({ name: l.name, grams: l.grams })),
+                totals: r.totals,
+              };
+            }),
+            planned_totals: items.length
+              ? computeProposalLines(items.map(planLine), ctx).totals
+              : null,
+          };
+        }),
+        algorithm: algorithmTag(DAY_TOTALS_ALGORITHM),
+      };
+    },
+    async propose_nutrition_plan(input) {
+      const dates = input.days.map((d) => d.date).sort();
+      const from = dates[0] as string;
+      const to = dates[dates.length - 1] as string;
+      const [types, plan, acts, planned, templateRows] = await Promise.all([
+        dayTypes(),
+        data.plan(from, to),
+        data.activities(from, to),
+        data.planned(from, to),
+        once('templates', () => data.templates()),
+      ]);
+      const templates = new Map<string, PlanTemplate>();
+      for (const t of templateRows) {
+        if (t.template.kind !== 'day') continue;
+        const meals: PlanTemplate['meals'] = [];
+        for (const i of [...t.items].sort((a, b) => a.position - b.position)) {
+          const label = i.meal_label ?? null;
+          let m = meals.find((x) => x.meal_slot === i.meal_slot && x.meal_label === label);
+          if (!m) {
+            m = { meal_slot: i.meal_slot as MealSlot, meal_label: label, items: [] };
+            meals.push(m);
+          }
+          m.items.push({
+            food_item_id: i.food_item_id,
+            recipe_id: i.recipe_id,
+            grams: Number(i.grams),
+          });
+        }
+        templates.set(t.template.id, { id: t.template.id, name: t.template.name, meals });
+      }
+      const lines = input.days.flatMap((d) => [
+        ...d.meals.flatMap((m) => m.items),
+        ...(d.template_id
+          ? (templates.get(d.template_id)?.meals.flatMap((m) => m.items) ?? [])
+          : []),
+      ]);
+      const base = await proposalContext(lines);
+      const doneIds = new Set(acts.map((a) => a.planned_session_id).filter(Boolean));
+      const sessions = new Map<string, PlanSession[]>();
+      const push = (date: string, x: PlanSession) =>
+        sessions.set(date, [...(sessions.get(date) ?? []), x]);
+      for (const a of acts)
+        push(a.local_date, {
+          sport: a.sport,
+          title: a.title,
+          durationMin: Math.round(a.duration_s / 60),
+          rpe: a.rpe,
+          done: true,
+        });
+      for (const p of planned)
+        if (p.status === 'planned' && !doneIds.has(p.id))
+          push(p.scheduled_on, {
+            sport: p.sport,
+            title: p.title,
+            durationMin: p.planned_duration_min,
+            rpe: p.target_rpe,
+            done: false,
+          });
+      return finishProposal(
+        'nutrition_plan',
+        input,
+        validateNutritionPlanProposal(input, {
+          ...base,
+          planDayTypes: types.map((t) => ({
+            id: t.id,
+            name: t.name,
+            category: t.category,
+            carb_level: t.carb_level,
+            is_default: t.is_default,
+            energy_kcal: t.energy_kcal,
+          })),
+          existing: new Map(
+            plan.map((p) => [
+              p.day.local_date,
+              {
+                updated_at: p.day.updated_at,
+                day_type_id: p.day.day_type_id,
+                item_ids: p.items.map((i) => i.id),
+              },
+            ]),
+          ),
+          sessions,
+          templates,
+        }),
       );
     },
   };

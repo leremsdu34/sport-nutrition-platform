@@ -272,6 +272,8 @@ export interface FixtureOptions {
   healthConsent?: boolean;
   dayTypes?: DayTypeRow[];
   memory?: MemoryRow[];
+  plan?: PlanDay[];
+  templates?: TemplateDetail[];
 }
 
 export interface FixtureData extends CoachData {
@@ -446,7 +448,7 @@ export function createFixtureData(opts: FixtureOptions = {}): FixtureData {
       ),
     dayTypes: () => log('dayTypes', dayTypes),
     recipes: () => log('recipes', recipes),
-    templates: () => log('templates', [] as TemplateDetail[]),
+    templates: () => log('templates', opts.templates ?? ([] as TemplateDetail[])),
     foods: (ids) =>
       log(
         'foods',
@@ -471,7 +473,9 @@ export function createFixtureData(opts: FixtureOptions = {}): FixtureData {
         ([] as HydrationRow[]).filter((h) => within(h.local_date, from, to)),
       ),
     plan: (from, to) =>
-      log('plan', [] as PlanDay[]).then((p) => p.filter((d) => within(d.day.local_date, from, to))),
+      log('plan', opts.plan ?? ([] as PlanDay[])).then((p) =>
+        p.filter((d) => within(d.day.local_date, from, to)),
+      ),
     activities: (from, to) =>
       log(
         'activities',
