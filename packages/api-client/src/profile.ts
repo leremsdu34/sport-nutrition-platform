@@ -139,6 +139,7 @@ export function createProfileService(client: TandemClient, userId: string) {
     async latestWeight(): Promise<MeasurementRow | null> {
       const rows = (await own('body_measurements')
         .select('*')
+        .not('weight_kg', 'is', null)
         .order('measured_at', { ascending: false })
         .limit(1)
         .then(unwrap)) as MeasurementRow[];

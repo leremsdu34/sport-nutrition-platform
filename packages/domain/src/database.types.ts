@@ -90,9 +90,15 @@ export interface Database {
         Relationships: [];
       };
       body_measurements: {
-        Row: { id: string; user_id: string; measured_at: string; weight_kg: number; source_type: SourceType; data_quality: 'measured' | 'estimated' | 'declared'; external_id: string | null; origin: string | null; imported_at: string | null; created_at: string };
-        Insert: { measured_at?: string; weight_kg: number };
+        Row: { id: string; user_id: string; measured_at: string; weight_kg: number | null; body_fat_pct: number | null; body_fat_method: string | null; muscle_mass_kg: number | null; waist_cm: number | null; hip_cm: number | null; chest_cm: number | null; arm_cm: number | null; thigh_cm: number | null; source_type: SourceType; data_quality: 'measured' | 'estimated' | 'declared'; external_id: string | null; origin: string | null; imported_at: string | null; created_at: string };
+        Insert: { measured_at?: string; weight_kg?: number | null; body_fat_pct?: number | null; body_fat_method?: string | null; muscle_mass_kg?: number | null; waist_cm?: number | null; hip_cm?: number | null; chest_cm?: number | null; arm_cm?: number | null; thigh_cm?: number | null };
         Update: never;
+        Relationships: [];
+      };
+      body_composition_goals: {
+        Row: { user_id: string; target_weight_kg: number | null; target_body_fat_pct: number | null; target_waist_cm: number | null; target_date: string | null; created_at: string; updated_at: string };
+        Insert: { target_weight_kg?: number | null; target_body_fat_pct?: number | null; target_waist_cm?: number | null; target_date?: string | null };
+        Update: { target_weight_kg?: number | null; target_body_fat_pct?: number | null; target_waist_cm?: number | null; target_date?: string | null };
         Relationships: [];
       };
       exercises: {

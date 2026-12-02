@@ -44,7 +44,7 @@ const meal: Entry[] = [
 const other: Entry[] = [
   { title: 'Séance', hint: 'course, muscu, tennis', href: '/sport/saisie' },
   { title: 'Programmer', hint: 'une séance à venir', href: '/sport/seance' },
-  { title: 'Pesée', hint: 'poids, tour de taille', href: '/profil/informations' },
+  { title: 'Pesée', hint: 'poids, tour de taille', href: '/progression/mesure' },
   { title: 'Check-in', hint: 'sommeil, fatigue', href: '/recuperation' },
 ];
 

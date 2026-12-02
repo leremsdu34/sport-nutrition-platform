@@ -264,6 +264,11 @@ function WeightSection({ bundle: b }: { bundle: ProfileBundle }) {
         status={status}
         label="Ajouter la pesée"
       />
+      <Button
+        label="Évolution, composition et mensurations"
+        variant="outline"
+        onPress={() => router.push('/progression/corps')}
+      />
     </Section>
   );
 }

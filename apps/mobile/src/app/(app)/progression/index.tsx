@@ -18,11 +18,14 @@ import {
   weeklyTotals,
   type ExerciseTrend,
 } from '@tandem/training-engine';
-import { ChoiceChip, EmptyState, ListRow, ProvenanceBadge, Text } from '@tandem/ui';
+import { Button, ChoiceChip, EmptyState, ListRow, ProvenanceBadge, Text } from '@tandem/ui';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { WeightChart } from '@/features/body/components';
+import { useBodyAnalysis } from '@/features/body/hooks';
+import { signed, weightText } from '@/features/body/labels';
 import { BarChart, QueryState, SectionCard, SportScreen, Stat } from '@/features/sport/components';
 import { distanceText, durationText, fr, loadText } from '@/features/sport/format';
 import { useActivities, useExercises, useSets, useSportContext } from '@/features/sport/hooks';
@@ -52,6 +55,7 @@ export default function ProgressionScreen() {
           />
         ))}
       </View>
+      <BodyCard days={weeks * 7} />
       <QueryState query={activities} label="tes activités">
         {(acts) => (
           <QueryState query={sets} label="tes séries">
@@ -273,9 +277,65 @@ function Content({
         summary="État du jour, charge récente et habituelle"
         onPress={() => router.push('/recuperation')}
       />
-      <Text variant="caption">
-        Poids et composition corporelle rejoindront cette page avec leur module.
-      </Text>
     </>
+  );
+}
+
+/** Poids et composition (module dédié) : tendance et variation sur la période choisie. */
+function BodyCard({ days }: { days: number }) {
+  const ctx = useSportContext();
+  const router = useRouter();
+  const analysis = useBodyAnalysis(days);
+  const open = () => router.push('/progression/corps');
+  const s = analysis.data?.summary.value;
+  if (!ctx.healthConsent || !s?.latest)
+    return (
+      <ListRow
+        title="Poids et composition"
+        summary={
+          !ctx.healthConsent
+            ? 'Tendance du poids, masse grasse, tour de taille : avec ton accord santé'
+            : analysis.isPending
+              ? 'Chargement…'
+              : 'Ajoute une pesée pour suivre ta tendance'
+        }
+        onPress={open}
+      />
+    );
+  return (
+    <SectionCard
+      title="Poids et composition"
+      hint="Tendance lissée de tes pesées."
+      right={<Button label="Détails" variant="outline" size={36} onPress={open} />}
+    >
+      <View className="flex-row flex-wrap gap-s8">
+        <Stat
+          label="Tendance"
+          value={weightText(s.latest.trendKg, ctx.units)}
+          provenance="computed"
+        />
+        <Stat
+          label="Sur la période"
+          value={
+            s.periodChange ? signed(s.periodChange.deltaKg, (v) => weightText(v, ctx.units)) : '—'
+          }
+          provenance="computed"
+        />
+        {s.composition.latest ? (
+          <Stat
+            label="Masse grasse"
+            value={`${fr(s.composition.latest.bodyFatPct, 1)} %`}
+            provenance="declared"
+          />
+        ) : null}
+      </View>
+      <WeightChart
+        points={s.trend}
+        from={addDays(ctx.today, -days)}
+        to={ctx.today}
+        units={ctx.units}
+        targetKg={analysis.data?.goal?.target_weight_kg ?? null}
+      />
+    </SectionCard>
   );
 }
