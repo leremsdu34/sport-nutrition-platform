@@ -81,6 +81,15 @@ export const decimalInputSchema = z
   .regex(/^\d+([.,]\d+)?$/, { message: 'Nombre attendu' })
   .transform((v) => Number(v.replace(',', '.')));
 
+/** Heure « HH:MM » (ou « HH:MM:SS » lue en base) comprise entre deux bornes incluses. */
+const reminderTime = (min: string, max: string, message: string) =>
+  z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d(:00)?$/, { message: 'Heure attendue (ex. 08:00)' })
+    .transform((v) => v.slice(0, 5))
+    .refine((v) => v >= min && v <= max, { message });
+
 export const preferencesUpdateSchema = z
   .object({
     unit_system: z.enum(UNIT_SYSTEMS),
@@ -91,6 +100,9 @@ export const preferencesUpdateSchema = z
     notify_training: z.boolean(),
     notify_nutrition: z.boolean(),
     notify_weekly_review: z.boolean(),
+    notify_checkin: z.boolean(),
+    reminder_morning: reminderTime('05:00', '11:59', 'Rappel du matin : entre 05:00 et 11:59'),
+    reminder_evening: reminderTime('17:00', '22:59', 'Rappel du soir : entre 17:00 et 22:59'),
     week_starts_on: z.union([z.literal(1), z.literal(7)]),
   })
   .partial();

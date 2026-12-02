@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { View } from 'react-native';
 
 import { ProfileLoader } from '@/features/profile/components';
+import { clearReminders } from '@/features/notifications/reminders';
 import { useLatestWeight } from '@/features/profile/hooks';
 import { dietLabels, goalLabels, levelLabels, sportLabels } from '@/features/profile/labels';
 import { useSessionStore } from '@/lib/session';
@@ -177,7 +178,11 @@ function ProfileHomeContent({
         />
       </View>
 
-      <Button label="Se déconnecter" variant="outline" onPress={() => supabase?.auth.signOut()} />
+      <Button
+        label="Se déconnecter"
+        variant="outline"
+        onPress={() => void clearReminders().finally(() => supabase?.auth.signOut())}
+      />
     </>
   );
 }

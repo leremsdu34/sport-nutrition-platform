@@ -42,9 +42,9 @@ export interface Database {
         Relationships: [];
       };
       user_preferences: {
-        Row: { user_id: string; unit_system: 'metric' | 'imperial'; locale: string; coach_tone: 'tu' | 'vous'; theme: 'system' | 'light' | 'dark'; reduce_motion: boolean; notify_training: boolean; notify_nutrition: boolean; notify_weekly_review: boolean; week_starts_on: number; created_at: string; updated_at: string };
-        Insert: { user_id: string; unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; week_starts_on?: number };
-        Update: { unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; week_starts_on?: number };
+        Row: { user_id: string; unit_system: 'metric' | 'imperial'; locale: string; coach_tone: 'tu' | 'vous'; theme: 'system' | 'light' | 'dark'; reduce_motion: boolean; notify_training: boolean; notify_nutrition: boolean; notify_weekly_review: boolean; notify_checkin: boolean; reminder_morning: string; reminder_evening: string; week_starts_on: number; created_at: string; updated_at: string };
+        Insert: { user_id: string; unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number };
+        Update: { unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number };
         Relationships: [];
       };
       user_consents: {
@@ -327,6 +327,14 @@ export interface Database {
       replace_planned_session: { Args: { p_id: string; p_session: Json }; Returns: string };
       decide_coach_proposal: {
         Args: { p_id: string; p_decision: 'accept' | 'reject'; p_explicit?: boolean };
+        Returns: Json;
+      };
+      verify_maintenance_token: {
+        Args: { p_token: string };
+        Returns: boolean;
+      };
+      run_daily_maintenance: {
+        Args: Record<string, never>;
         Returns: Json;
       };
       decide_coordination_alert: {

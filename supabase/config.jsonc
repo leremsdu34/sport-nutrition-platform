@@ -466,6 +466,14 @@
     // },
   },
 
+  // Fonction appelée par pg_cron avec le jeton du Vault (pas un JWT) : elle vérifie le jeton
+  // elle-même (public.verify_maintenance_token).
+  "functions": {
+    "maintenance": {
+      "verify_jwt": false
+    }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,

@@ -11,3 +11,4 @@ export * from './coach';
 export * from './meal-photo';
 export * from './coach-document';
 export * from './coordination';
+export * from './reminders';
