@@ -81,14 +81,10 @@ export function parseCiqualValue(raw: string | null | undefined): CiqualValue {
   if (/^traces$/i.test(s)) return { value: 0, belowLimit: true };
   if (s.startsWith('<')) {
     const limit = Number(s.slice(1).trim().replace(',', '.'));
-    return Number.isFinite(limit)
-      ? { value: 0, belowLimit: true }
-      : { value: null, belowLimit: false };
+    return Number.isFinite(limit) ? { value: 0, belowLimit: true } : { value: null, belowLimit: false };
   }
   const n = Number(s.replace(',', '.'));
-  return Number.isFinite(n) && n >= 0
-    ? { value: n, belowLimit: false }
-    : { value: null, belowLimit: false };
+  return Number.isFinite(n) && n >= 0 ? { value: n, belowLimit: false } : { value: null, belowLimit: false };
 }
 
 export interface CiqualAlim {
@@ -185,12 +181,7 @@ export interface CiqualFood {
   confidence: number | null;
 }
 
-const CONFIDENCE_KEYS: readonly CiqualNutrientKey[] = [
-  'energy_kcal',
-  'protein_g',
-  'carbs_g',
-  'fat_g',
-];
+const CONFIDENCE_KEYS: readonly CiqualNutrientKey[] = ['energy_kcal', 'protein_g', 'carbs_g', 'fat_g'];
 
 export function buildCiqualFoods(
   alims: readonly CiqualAlim[],

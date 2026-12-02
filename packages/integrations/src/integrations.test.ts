@@ -98,16 +98,7 @@ describe('Open Food Facts', () => {
     expect(f?.missing).toEqual([]);
   });
   it('énergie en kJ seulement : convertie ; produit sans nom : ignoré', () => {
-    const f = normalizeOffProduct(
-      {
-        product: {
-          product_name: 'Jus',
-          product_quantity_unit: 'ml',
-          nutriments: { energy_100g: 184 },
-        },
-      },
-      '96385074',
-    );
+    const f = normalizeOffProduct({ product: { product_name: 'Jus', product_quantity_unit: 'ml', nutriments: { energy_100g: 184 } } }, '96385074');
     expect(f?.nutrients.energy_kcal).toBe(44);
     expect(f?.basis).toBe('ml');
     expect(f?.missing).toEqual(['protein_g', 'carbs_g', 'fat_g']);
@@ -124,11 +115,7 @@ describe('Open Food Facts', () => {
     expect(found.status).toBe('found');
     expect(calls[0]).toContain('/api/v2/product/3017620422003.json');
     expect(calls[0]).toContain('Tandem');
-    const notFound: FetchLike = async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 0 }),
-    });
+    const notFound: FetchLike = async () => ({ ok: true, status: 200, json: async () => ({ status: 0 }) });
     expect((await lookupOffProduct('3017620422003', notFound)).status).toBe('not_found');
     const down: FetchLike = async () => {
       throw new Error('réseau');

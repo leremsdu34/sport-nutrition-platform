@@ -32,7 +32,9 @@ export function isValidGtin(code: string): boolean {
   if (!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(code)) return false;
   const digits = code.split('').map(Number);
   const check = digits.pop() as number;
-  const sum = digits.reverse().reduce((s, d, i) => s + d * (i % 2 === 0 ? 3 : 1), 0);
+  const sum = digits
+    .reverse()
+    .reduce((s, d, i) => s + d * (i % 2 === 0 ? 3 : 1), 0);
   return (10 - (sum % 10)) % 10 === check;
 }
 
@@ -126,10 +128,7 @@ export function normalizeOffProduct(payload: unknown, barcode: string): OffFood 
     nutrients,
     serving:
       servingQty !== null && servingQty > 0 && servingQty <= 5000
-        ? {
-            label: (str(p.serving_size) ?? `${servingQty} ${basis}`).slice(0, 40),
-            quantity: servingQty,
-          }
+        ? { label: (str(p.serving_size) ?? `${servingQty} ${basis}`).slice(0, 40), quantity: servingQty }
         : null,
     missing,
     perServingOnly: str(p.nutrition_data_per) === 'serving' && missing.length === 4,
@@ -170,8 +169,7 @@ export async function lookupOffProduct(
       ...(controller ? { signal: controller.signal } : {}),
     });
     if (res.status === 404) return { status: 'not_found' };
-    if (!res.ok)
-      return { status: 'error', message: `Open Food Facts indisponible (${res.status})` };
+    if (!res.ok) return { status: 'error', message: `Open Food Facts indisponible (${res.status})` };
     const body = await res.json();
     if (isDict(body) && body.status === 0) return { status: 'not_found' };
     const food = normalizeOffProduct(body, code);
