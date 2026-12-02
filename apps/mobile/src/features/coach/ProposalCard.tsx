@@ -1,6 +1,7 @@
 import type { CoachProposalRow } from '@tandem/api-client';
 import type {
   ComputedLine,
+  NutritionPlanDayView,
   ProposalComputed,
   ProposalTotals,
   TargetField,
@@ -13,6 +14,7 @@ import { Pressable, View } from 'react-native';
 import { mealSlotLabels } from '@/features/nutrition/labels';
 import { sportLabels } from '@/features/sport/labels';
 
+import { appliedSessionIds, GarminFiles } from './GarminFiles';
 import { useDecideProposal } from './hooks';
 import {
   DECISION_ERRORS,
@@ -110,6 +112,65 @@ function Training({ t }: { t: TrainingComputed }) {
   );
 }
 
+function PlanDay({ d }: { d: NutritionPlanDayView }) {
+  const [open, setOpen] = useState(false);
+  const lines = d.meals.reduce((n, m) => n + m.lines.length, 0);
+  return (
+    <View className="gap-s4 rounded-control bg-surface-2 p-s8">
+      <View className="flex-row items-center justify-between gap-s8">
+        <Text variant="body" className="shrink font-semibold">
+          {dateText(d.date)}
+        </Text>
+        {d.day_type ? (
+          <Chip label={d.day_type.name} variant={d.day_type.changed ? 'nutrition' : 'neutral'} />
+        ) : null}
+      </View>
+      {d.day_type?.previous ? (
+        <Text variant="caption">
+          Type de journée : {d.day_type.previous} → {d.day_type.name}
+        </Text>
+      ) : null}
+      <Text variant="caption">
+        {d.sessions.length ? `Séances : ${d.sessions.join(' ; ')}` : 'Pas de séance prévue'}
+        {d.suggested_day_type && d.suggested_day_type !== d.day_type?.name
+          ? ` · type suggéré par le moteur : ${d.suggested_day_type}`
+          : ''}
+      </Text>
+      {d.template_name ? (
+        <Text variant="caption">Journée type copiée : {d.template_name}</Text>
+      ) : null}
+      {d.totals ? (
+        <Text variant="caption">
+          {d.meals.length} repas · {n0(d.totals.energy_kcal)} kcal · P {n1(d.totals.protein_g)} g ·
+          G {n1(d.totals.carbs_g)} g{d.target_kcal ? ` (objectif ${n0(d.target_kcal)} kcal)` : ''}
+          {d.replaced_items ? ' · remplace les repas déjà prévus' : ''}
+        </Text>
+      ) : null}
+      {d.notes ? <Text variant="caption">{d.notes}</Text> : null}
+      {lines ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={() => setOpen((v) => !v)}
+          className="min-h-touch justify-center"
+        >
+          <Text variant="label" className="text-nutrition">
+            {open ? 'Masquer les repas' : 'Voir les repas'}
+          </Text>
+        </Pressable>
+      ) : null}
+      {open
+        ? d.meals.map((m, i) => (
+            <View key={`${m.meal_slot}-${i}`} className="gap-s4">
+              <Text variant="label">{m.meal_label ?? mealSlotLabels[m.meal_slot]}</Text>
+              <Lines lines={m.lines} />
+            </View>
+          ))
+        : null}
+    </View>
+  );
+}
+
 /**
  * Carte de proposition du coach (Phase 0 § 12) : chiffres recalculés par le moteur, contrôles
  * appliqués sous « Pourquoi ? », et la décision de l'utilisateur. Rien n'est appliqué sans elle.
@@ -189,6 +250,14 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
 
       {p.kind === 'training_change' && c.training ? <Training t={c.training} /> : null}
 
+      {p.kind === 'nutrition_plan' && c.plan ? (
+        <View className="gap-s8">
+          {c.plan.days.map((d) => (
+            <PlanDay key={d.date} d={d} />
+          ))}
+        </View>
+      ) : null}
+
       {c.warnings.map((w) => (
         <Text key={w} variant="caption" className="text-warn">
           {w}
@@ -229,12 +298,16 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
               label={
                 p.kind === 'training_change'
                   ? 'Je confirme ce changement de programme'
-                  : 'Je confirme ce changement d’objectif'
+                  : p.kind === 'nutrition_plan'
+                    ? 'Je confirme ce plan alimentaire'
+                    : 'Je confirme ce changement d’objectif'
               }
               description={
                 p.kind === 'training_change'
                   ? 'Toutes les séances listées seront créées, modifiées ou annulées ensemble.'
-                  : 'Il remplace l’objectif actuel ; l’ancien reste dans l’historique.'
+                  : p.kind === 'nutrition_plan'
+                    ? 'Tous les jours listés seront inscrits ensemble dans ton plan (pas dans ton journal).'
+                    : 'Il remplace l’objectif actuel ; l’ancien reste dans l’historique.'
               }
               value={confirmed}
               onValueChange={setConfirmed}
@@ -266,16 +339,21 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
           ) : null}
         </View>
       ) : (
-        <Chip
-          label={
-            p.status === 'accepted'
-              ? acceptedLabel(p.kind)
-              : p.status === 'rejected'
-                ? 'Refusée'
-                : 'Expirée'
-          }
-          variant={p.status === 'accepted' ? accent : 'neutral'}
-        />
+        <View className="gap-s8">
+          <Chip
+            label={
+              p.status === 'accepted'
+                ? acceptedLabel(p.kind)
+                : p.status === 'rejected'
+                  ? 'Refusée'
+                  : 'Expirée'
+            }
+            variant={p.status === 'accepted' ? accent : 'neutral'}
+          />
+          {p.kind === 'training_change' && p.status === 'accepted' ? (
+            <GarminFiles ids={appliedSessionIds(p)} />
+          ) : null}
+        </View>
       )}
     </Card>
   );
@@ -286,5 +364,6 @@ function acceptedLabel(kind: CoachProposalRow['kind']) {
   if (kind === 'day_template') return 'Journée type enregistrée';
   if (kind === 'target_change') return 'Objectif mis à jour';
   if (kind === 'training_change') return 'Programme mis à jour';
+  if (kind === 'nutrition_plan') return 'Plan alimentaire inscrit';
   return 'Gardé en mémoire';
 }

@@ -165,6 +165,17 @@ export function createTrainingService(client: TandemClient) {
         .then(unwrap)) as PlannedSessionRow[];
     },
 
+    /** Séances prévues par identifiant (carte du coach : export Garmin des séances créées). */
+    async listPlannedByIds(ids: readonly string[]): Promise<PlannedSessionRow[]> {
+      if (!ids.length) return [];
+      return (await client
+        .from('planned_sessions')
+        .select('*')
+        .in('id', [...ids])
+        .order('scheduled_on')
+        .then(unwrap)) as PlannedSessionRow[];
+    },
+
     async getPlanned(id: string): Promise<PlannedSessionRow> {
       return (await client
         .from('planned_sessions')

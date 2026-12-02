@@ -14,6 +14,7 @@ export const sportKeys = {
   activity: (id: string) => ['sport', 'activity', id] as const,
   planned: (from: string, to: string) => ['sport', 'planned', from, to] as const,
   plannedOne: (id: string) => ['sport', 'planned-one', id] as const,
+  plannedIds: (ids: readonly string[]) => ['sport', 'planned-ids', ...ids] as const,
   sets: (exerciseId?: string) => ['sport', 'sets', exerciseId ?? 'all'] as const,
 };
 
@@ -88,6 +89,15 @@ export function usePlanned(from: string, to: string) {
     queryKey: sportKeys.planned(from, to),
     queryFn: () => s!.listPlanned(from, to),
     enabled: enabled(s),
+  });
+}
+
+export function usePlannedByIds(ids: readonly string[]) {
+  const s = useTrainingService();
+  return useQuery({
+    queryKey: sportKeys.plannedIds(ids),
+    queryFn: () => s!.listPlannedByIds(ids),
+    enabled: enabled(s, ids.length > 0),
   });
 }
 
