@@ -452,6 +452,49 @@ var weightInputSchema = z.object({
   weight_kg: z.number().min(20).max(400),
   measured_at: z.iso.datetime({ offset: true }).optional()
 });
+var BODY_FAT_METHOD_VALUES = ["smart_scale", "skinfold", "dexa", "tape", "other"];
+var bodyMeasurementInputSchema = z.object({
+  measured_at: z.iso.datetime({ offset: true }).optional(),
+  weight_kg: z.number().min(20).max(400).nullable(),
+  body_fat_pct: z.number().min(2).max(70).nullable(),
+  body_fat_method: z.enum(BODY_FAT_METHOD_VALUES).nullable(),
+  muscle_mass_kg: z.number().min(5).max(200).nullable(),
+  waist_cm: z.number().min(30).max(250).nullable(),
+  hip_cm: z.number().min(40).max(250).nullable(),
+  chest_cm: z.number().min(40).max(250).nullable(),
+  arm_cm: z.number().min(10).max(100).nullable(),
+  thigh_cm: z.number().min(20).max(150).nullable()
+}).refine(
+  (v) => [
+    v.weight_kg,
+    v.body_fat_pct,
+    v.muscle_mass_kg,
+    v.waist_cm,
+    v.hip_cm,
+    v.chest_cm,
+    v.arm_cm,
+    v.thigh_cm
+  ].some((x) => x != null),
+  { message: "Renseigne au moins une valeur", path: ["weight_kg"] }
+).refine((v) => v.body_fat_method == null || v.body_fat_pct != null, {
+  message: "Indique la masse grasse mesur\xE9e",
+  path: ["body_fat_pct"]
+}).refine(
+  (v) => v.muscle_mass_kg == null || v.weight_kg == null || v.muscle_mass_kg < v.weight_kg,
+  {
+    message: "La masse musculaire d\xE9passe le poids",
+    path: ["muscle_mass_kg"]
+  }
+);
+var bodyGoalInputSchema = z.object({
+  target_weight_kg: z.number().min(20).max(400).nullable(),
+  target_body_fat_pct: z.number().min(3).max(60).nullable(),
+  target_waist_cm: z.number().min(30).max(250).nullable(),
+  target_date: z.iso.date().nullable()
+}).refine(
+  (v) => [v.target_weight_kg, v.target_body_fat_pct, v.target_waist_cm].some((x) => x != null),
+  { message: "Fixe au moins une cible", path: ["target_weight_kg"] }
+);
 
 // packages/validation/src/training.ts
 import { z as z2 } from "npm:zod@4";
@@ -1092,7 +1135,7 @@ function createProfileService(client, userId) {
       await own("user_constraints").delete().eq("id", id).then(unwrap);
     },
     async latestWeight() {
-      const rows = await own("body_measurements").select("*").order("measured_at", { ascending: false }).limit(1).then(unwrap);
+      const rows = await own("body_measurements").select("*").not("weight_kg", "is", null).order("measured_at", { ascending: false }).limit(1).then(unwrap);
       return rows[0] ?? null;
     },
     async addWeight(input) {

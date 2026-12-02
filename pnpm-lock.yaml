@@ -53,6 +53,9 @@ importers:
       '@tandem/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@tandem/body-composition-engine':
+        specifier: workspace:*
+        version: link:../../packages/body-composition-engine
       '@tandem/coach-coordination':
         specifier: workspace:*
         version: link:../../packages/coach-coordination

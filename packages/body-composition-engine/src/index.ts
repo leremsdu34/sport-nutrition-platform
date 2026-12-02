@@ -1,8 +1,15 @@
 /**
- * @tandem/body-composition-engine — squelette Phase 2.
- * Règle de dépendance : n'importe que @tandem/domain, @tandem/shared et @tandem/validation
- * (vérifié par scripts/check-deps.mjs). Le code métier arrive dans les phases suivantes.
+ * @tandem/body-composition-engine — poids, tendance, composition corporelle et cibles.
+ * Règle de dépendance : n'importe que @tandem/domain et @tandem/shared
+ * (vérifié par scripts/check-deps.mjs). Fonctions pures, sans I/O.
  */
 import type { AlgorithmRef } from '@tandem/domain';
+import { BODY_COMPOSITION_ALGORITHMS } from './algorithms';
 
-export const ALGORITHMS: readonly AlgorithmRef[] = [];
+export * from './algorithms';
+export * from './weight';
+export * from './composition';
+export * from './goal';
+export * from './summary';
+
+export const ALGORITHMS: readonly AlgorithmRef[] = BODY_COMPOSITION_ALGORITHMS;
