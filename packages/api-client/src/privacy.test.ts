@@ -45,7 +45,11 @@ const input = { email: 'a@test.local', password: 'bon', confirm: 'SUPPRIMER' };
 
 describe('PrivacyService', () => {
   it('documents légaux : les deux, version courante, accordés', () => {
-    const c = (consent_type: string, granted = true, document_version = LEGAL_DOCUMENT_VERSION) => ({
+    const c = (
+      consent_type: string,
+      granted = true,
+      document_version = LEGAL_DOCUMENT_VERSION,
+    ) => ({
       consent_type,
       granted,
       document_version,
