@@ -3,6 +3,7 @@ import { Link } from 'expo-router';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { Screen } from '@/components/Screen';
+import { AutoReviewCard } from '@/features/coach/autoReview';
 import { CoordinationCard } from '@/features/coordination/AlertCard';
 import { TodayNutritionCard } from '@/features/nutrition/TodayCard';
 import { ReadinessCard } from '@/features/recovery/components';
@@ -28,6 +29,8 @@ export default function HomeScreen() {
       </View>
       {/* Moteur de coordination (Phase 8) : contradictions sport ↔ nutrition ↔ récupération. */}
       {ready ? <CoordinationCard today={today} /> : null}
+      {/* Initiative des coachs : bilan de la semaine préparé à la première ouverture. */}
+      {ready ? <AutoReviewCard /> : null}
     </Screen>
   );
 }

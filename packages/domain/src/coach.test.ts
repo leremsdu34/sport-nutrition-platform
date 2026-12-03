@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  autoReviewWeek,
   COACH_KINDS,
   MEMORY_CATEGORIES,
   PROPOSAL_KINDS,
@@ -53,4 +54,16 @@ describe('listes contrôlées ↔ migration du coach', () => {
     expect(checkValues('validation_level')).toEqual([...VALIDATION_LEVELS]));
   it('catégories de mémoire', () =>
     expect(checkValues('category')).toEqual([...MEMORY_CATEGORIES]));
+});
+
+describe('bilan automatique de la semaine', () => {
+  it('dernière semaine complète', () => {
+    // Semaine du lundi : le dimanche 29 novembre, la semaine en cours n'est pas finie.
+    expect(autoReviewWeek('2026-11-29', 1)).toBe('2026-11-16');
+    expect(autoReviewWeek('2026-11-30', 1)).toBe('2026-11-23');
+    expect(autoReviewWeek('2026-12-06', 1)).toBe('2026-11-23');
+    // Semaine du dimanche.
+    expect(autoReviewWeek('2026-11-29', 7)).toBe('2026-11-22');
+    expect(autoReviewWeek('2026-12-05', 7)).toBe('2026-11-22');
+  });
 });

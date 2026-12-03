@@ -38,6 +38,8 @@ export const coachMessageRequestSchema = z.object({
   preset: z.enum(COACH_PRESETS).nullable().optional(),
   /** Documents importés (coach-document) joints à ce message. */
   document_ids: z.array(uuid).max(COACH_DOCUMENT_MAX_PER_MESSAGE).optional(),
+  /** Bilan de la semaine demandé par l'app (pas par l'utilisateur) : une fois par semaine. */
+  automatic: z.boolean().optional(),
 });
 export type CoachMessageRequest = z.infer<typeof coachMessageRequestSchema>;
 

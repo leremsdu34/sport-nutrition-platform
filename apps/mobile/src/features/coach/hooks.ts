@@ -122,10 +122,10 @@ export interface PendingTurn {
 }
 
 /** Conversation avec un coach : envoi, flux de la réponse, rechargement à la fin. */
-export function useCoachChat(coach: CoachKind) {
+export function useCoachChat(coach: CoachKind, initialConversation: string | null = null) {
   const qc = useQueryClient();
   const session = useSessionStore((s) => s.session);
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(initialConversation);
   const [pending, setPending] = useState<PendingTurn | null>(null);
   const busy = useRef(false);
 

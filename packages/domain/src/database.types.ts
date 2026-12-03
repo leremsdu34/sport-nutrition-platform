@@ -42,9 +42,9 @@ export interface Database {
         Relationships: [];
       };
       user_preferences: {
-        Row: { user_id: string; unit_system: 'metric' | 'imperial'; locale: string; coach_tone: 'tu' | 'vous'; theme: 'system' | 'light' | 'dark'; reduce_motion: boolean; notify_training: boolean; notify_nutrition: boolean; notify_weekly_review: boolean; notify_checkin: boolean; reminder_morning: string; reminder_evening: string; week_starts_on: number; created_at: string; updated_at: string };
-        Insert: { user_id: string; unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number };
-        Update: { unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number };
+        Row: { user_id: string; unit_system: 'metric' | 'imperial'; locale: string; coach_tone: 'tu' | 'vous'; theme: 'system' | 'light' | 'dark'; reduce_motion: boolean; notify_training: boolean; notify_nutrition: boolean; notify_weekly_review: boolean; notify_checkin: boolean; reminder_morning: string; reminder_evening: string; week_starts_on: number; coach_auto_review: boolean; created_at: string; updated_at: string };
+        Insert: { user_id: string; unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number; coach_auto_review?: boolean };
+        Update: { unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number; coach_auto_review?: boolean };
         Relationships: [];
       };
       user_consents: {
@@ -258,7 +258,7 @@ export interface Database {
         Relationships: [];
       };
       coach_conversations: {
-        Row: { id: string; user_id: string; coach: CoachKind; title: string | null; created_at: string; last_message_at: string };
+        Row: { id: string; user_id: string; coach: CoachKind; title: string | null; origin: 'user' | 'auto_weekly'; review_week: string | null; created_at: string; last_message_at: string };
         Insert: never;
         Update: { title?: string | null };
         Relationships: [];

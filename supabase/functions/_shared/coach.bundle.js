@@ -340,6 +340,9 @@ var COACH_TOOL_LABELS = {
   get_nutrition_plan: "ton plan alimentaire",
   propose_nutrition_plan: "une proposition de plan alimentaire"
 };
+function autoReviewWeek(today, weekStartsOn) {
+  return addDays(startOfWeek(today, weekStartsOn), -7);
+}
 
 // packages/domain/src/meal-photo.ts
 var MEAL_PHOTO_BUCKET = "meal-photos";
@@ -427,6 +430,7 @@ var preferencesUpdateSchema = z.object({
   notify_nutrition: z.boolean(),
   notify_weekly_review: z.boolean(),
   notify_checkin: z.boolean(),
+  coach_auto_review: z.boolean(),
   reminder_morning: reminderTime("05:00", "11:59", "Rappel du matin : entre 05:00 et 11:59"),
   reminder_evening: reminderTime("17:00", "22:59", "Rappel du soir : entre 17:00 et 22:59"),
   week_starts_on: z.union([z.literal(1), z.literal(7)])
@@ -867,7 +871,9 @@ var coachMessageRequestSchema = z5.object({
   /** Bilan demandé depuis un bouton : effort plus élevé, mêmes règles. */
   preset: z5.enum(COACH_PRESETS).nullable().optional(),
   /** Documents importés (coach-document) joints à ce message. */
-  document_ids: z5.array(uuid2).max(COACH_DOCUMENT_MAX_PER_MESSAGE).optional()
+  document_ids: z5.array(uuid2).max(COACH_DOCUMENT_MAX_PER_MESSAGE).optional(),
+  /** Bilan de la semaine demandé par l'app (pas par l'utilisateur) : une fois par semaine. */
+  automatic: z5.boolean().optional()
 });
 var coachMemoryInputSchema = z5.object({
   category: z5.enum(MEMORY_CATEGORIES),
@@ -2793,18 +2799,30 @@ var MAX_TOKENS = { medium: 8e3, high: 16e3 };
 var textMessage = (role, text2) => role === "user" ? { role, text: text2 } : { role, blocks: [{ type: "text", text: text2 }], raw: null };
 async function runCoachTurn(input) {
   const maxCalls = input.maxModelCalls ?? 10;
+  const toolsUsed = [];
+  const prefetched = [];
+  const pre = await Promise.all(
+    (input.prefetch ?? []).map(async (name) => ({ name, out: await input.toolbox.run(name, {}) }))
+  );
+  for (const { name, out } of pre) {
+    if (out.isError) continue;
+    toolsUsed.push(name);
+    prefetched.push(`<${name}>
+${out.content}
+</${name}>`);
+  }
+  const context = prefetched.length ? `${input.context}
+
+D\xE9j\xE0 lu pour ce tour (r\xE9sultats d\u2019outils, inutile de rappeler ces outils) :
+${prefetched.join("\n")}` : input.context;
   const messages = [
     ...input.history.map((m) => textMessage(m.role, m.content)),
     { role: "user", text: input.userMessage },
-    { role: "system", text: input.context }
+    { role: "system", text: context }
   ];
-  const sources = [
-    ...extractNumbers(input.userMessage),
-    ...extractNumbers(input.context)
-  ];
+  const sources = [...extractNumbers(input.userMessage), ...extractNumbers(context)];
   for (const m of input.history) sources.push(...extractNumbers(m.content));
   const usage = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, requests: 0 };
-  const toolsUsed = [];
   const proposals = [];
   let model = null;
   let text2 = "";
@@ -2859,19 +2877,29 @@ async function runCoachTurn(input) {
       (b) => b.type === "tool_use"
     );
     if (res.stopReason === "tool_use" && toolUses.length) {
-      const results = [];
       for (const use of toolUses) {
         input.emit({ type: "status", tool: use.name, label: input.toolbox.label(use.name) });
         if (!toolsUsed.includes(use.name)) toolsUsed.push(use.name);
-        const out = await input.toolbox.run(use.name, use.input);
+      }
+      const isRead = (name) => name.startsWith("get_") || name === "search_foods";
+      const outcomes = /* @__PURE__ */ new Map();
+      await Promise.all(
+        toolUses.map(async (use, i2) => {
+          if (isRead(use.name)) outcomes.set(i2, await input.toolbox.run(use.name, use.input));
+        })
+      );
+      for (const [i2, use] of toolUses.entries())
+        if (!outcomes.has(i2)) outcomes.set(i2, await input.toolbox.run(use.name, use.input));
+      const results = toolUses.map((use, i2) => {
+        const out = outcomes.get(i2);
         sources.push(...extractNumbers(out.content));
         if (!out.isError) collectNumbers(use.input, sources);
         if (out.proposal) {
           proposals.push(out.proposal);
           input.emit({ type: "proposal", proposalId: out.proposal.id, kind: out.proposal.kind });
         }
-        results.push({ id: use.id, name: use.name, content: out.content, isError: out.isError });
-      }
+        return { id: use.id, name: use.name, content: out.content, isError: out.isError };
+      });
       messages.push({ role: "tool_results", results });
       continue;
     }
@@ -3051,12 +3079,36 @@ var REFUSALS = /* @__PURE__ */ new Set([
   "RECITATION",
   "IMAGE_SAFETY"
 ]);
+async function* sseEvents(body) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  const parse = (event) => {
+    const data = event.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n");
+    return data ? JSON.parse(data) : null;
+  };
+  for (; ; ) {
+    const { done, value } = await reader.read();
+    if (value) buf += decoder.decode(value, { stream: !done });
+    let i;
+    while ((i = buf.search(/\r?\n\r?\n/)) >= 0) {
+      const event = buf.slice(0, i);
+      buf = buf.slice(buf.slice(i).match(/^\r?\n\r?\n/)[0].length + i);
+      const chunk = parse(event);
+      if (chunk) yield chunk;
+    }
+    if (done) break;
+  }
+  const last = parse(buf.trim());
+  if (last) yield last;
+}
 function createGeminiModel(apiKey, opts = {}) {
   const doFetch = opts.fetch ?? fetch;
   const chain = [
     .../* @__PURE__ */ new Set([opts.model ?? GEMINI_COACH_MODEL, ...opts.fallbacks ?? GEMINI_FALLBACK_MODELS])
   ];
   const delay = opts.retryDelayMs ?? 800;
+  const stream = opts.stream ?? true;
   let current = 0;
   return async (req, onText) => {
     const body = {
@@ -3080,7 +3132,8 @@ function createGeminiModel(apiKey, opts = {}) {
       model = chain[i];
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          res = await doFetch(`${BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+          const method = stream ? "streamGenerateContent?alt=sse" : "generateContent";
+          res = await doFetch(`${BASE}/models/${encodeURIComponent(model)}:${method}`, {
             method: "POST",
             headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
             body: JSON.stringify(body),
@@ -3113,26 +3166,50 @@ function createGeminiModel(apiKey, opts = {}) {
       const f = failure ?? { status: 500, detail: "" };
       throw new ModelError(`Gemini ${f.status}${f.detail ? ` : ${f.detail}` : ""}`, f.status);
     }
-    const data = await res.json();
-    const cand = data.candidates?.[0];
-    const parts = cand?.content?.parts ?? [];
+    const parts = [];
     let n2 = 0;
     const blocks = [];
-    for (const p of parts) {
-      if (p.functionCall) {
-        n2 += 1;
-        blocks.push({
-          type: "tool_use",
-          id: p.functionCall.id ?? `call_${n2}`,
-          name: p.functionCall.name,
-          input: p.functionCall.args ?? {}
-        });
-      } else if (p.text && !p.thought) {
-        blocks.push({ type: "text", text: p.text });
-        onText(p.text);
+    const take = (chunk) => {
+      for (const p of chunk.candidates?.[0]?.content?.parts ?? []) {
+        parts.push(p);
+        if (p.functionCall) {
+          n2 += 1;
+          blocks.push({
+            type: "tool_use",
+            id: p.functionCall.id ?? `call_${n2}`,
+            name: p.functionCall.name,
+            input: p.functionCall.args ?? {}
+          });
+        } else if (p.text && !p.thought) {
+          const last = blocks[blocks.length - 1];
+          if (last?.type === "text") last.text += p.text;
+          else blocks.push({ type: "text", text: p.text });
+          onText(p.text);
+        }
       }
+    };
+    let data = {};
+    let reason = "";
+    try {
+      if ((res.headers.get("content-type") ?? "").includes("text/event-stream") && res.body) {
+        for await (const chunk of sseEvents(res.body)) {
+          take(chunk);
+          reason = chunk.candidates?.[0]?.finishReason ?? reason;
+          data = {
+            ...data,
+            ...chunk.usageMetadata ? { usageMetadata: chunk.usageMetadata } : {},
+            ...chunk.modelVersion ? { modelVersion: chunk.modelVersion } : {},
+            ...chunk.promptFeedback ? { promptFeedback: chunk.promptFeedback } : {}
+          };
+        }
+      } else {
+        data = await res.json();
+        take(data);
+        reason = data.candidates?.[0]?.finishReason ?? "";
+      }
+    } catch (e) {
+      throw new ModelError(`Gemini flux interrompu : ${e instanceof Error ? e.message : e}`, 504);
     }
-    const reason = cand?.finishReason ?? "";
     const stopReason = data.promptFeedback?.blockReason || REFUSALS.has(reason) ? "refusal" : blocks.some((b) => b.type === "tool_use") ? "tool_use" : reason === "MAX_TOKENS" ? "max_tokens" : "end_turn";
     const u = data.usageMetadata ?? {};
     return {
@@ -6255,7 +6332,8 @@ var MESSAGES = {
   VALIDATION_ERROR: "Message invalide.",
   REFUSED: "Le coach ne peut pas r\xE9pondre \xE0 cette demande.",
   UPSTREAM_ERROR: "Le coach n\u2019a pas pu r\xE9pondre. R\xE9essaie dans un instant.",
-  INTERNAL_ERROR: "Une erreur est survenue."
+  INTERNAL_ERROR: "Une erreur est survenue.",
+  ALREADY_DONE: "Le bilan de cette semaine est d\xE9j\xE0 pr\xEAt."
 };
 function localDate(now, timeZone) {
   try {
@@ -6270,6 +6348,11 @@ function localDate(now, timeZone) {
   }
 }
 var WEEKDAYS2 = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+function autoReviewTitle(week) {
+  const d = /* @__PURE__ */ new Date(`${week}T12:00:00Z`);
+  const day = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
+  return `Bilan de la semaine du ${day}`;
+}
 function turnContext(today, req) {
   const d = /* @__PURE__ */ new Date(`${today}T12:00:00Z`);
   const lines2 = [
@@ -6298,7 +6381,8 @@ function createNutritionCoachHandler(deps) {
       today,
       saveProposal
     }),
-    context: turnContext
+    context: turnContext,
+    prefetch: ["get_user_profile", "get_coach_memory"]
   });
 }
 function documentsContext(docs) {
@@ -6367,11 +6451,9 @@ function proposalsContext(coach, own, other) {
   if (other.length) {
     const o = OTHER_COACH[coach];
     parts.push(
-      [
-        `Valid\xE9 r\xE9cemment par l\u2019utilisateur aupr\xE8s du ${o.name} :`,
-        ...other.map(line2),
-        o.read
-      ].join("\n")
+      [`Valid\xE9 r\xE9cemment par l\u2019utilisateur aupr\xE8s du ${o.name} :`, ...other.map(line2), o.read].join(
+        "\n"
+      )
     );
   }
   return parts.join("\n\n");
@@ -6442,12 +6524,29 @@ function createCoachHandler(deps, spec) {
       at,
       profile?.timezone ?? "Europe/Paris"
     );
+    let autoWeek = null;
+    if (body.automatic) {
+      if (body.conversation_id || body.document_ids?.length || body.preset !== "weekly_review")
+        return fail(req, 400, "VALIDATION_ERROR", ["automatic"]);
+      const { data: prefs } = await client.from("user_preferences").select("week_starts_on, coach_auto_review").eq("user_id", userId).maybeSingle();
+      const pr = prefs;
+      if (pr?.coach_auto_review === false) return fail(req, 409, "ALREADY_DONE");
+      autoWeek = autoReviewWeek(today, pr?.week_starts_on === 7 ? 7 : 1);
+      const { data: done } = await service.from("coach_conversations").select("id").eq("user_id", userId).eq("coach", spec.kind).eq("origin", "auto_weekly").eq("review_week", autoWeek).maybeSingle();
+      if (done) return fail(req, 409, "ALREADY_DONE");
+    }
     let conversationId = body.conversation_id ?? null;
     if (conversationId) {
       const { data: conv } = await client.from("coach_conversations").select("id").eq("id", conversationId).eq("coach", spec.kind).maybeSingle();
       if (!conv) return fail(req, 400, "VALIDATION_ERROR", ["conversation_id"]);
     } else {
-      const { data: conv, error } = await service.from("coach_conversations").insert({ user_id: userId, coach: spec.kind, title: body.message.slice(0, 80) }).select("id").single();
+      const { data: conv, error } = await service.from("coach_conversations").insert({
+        user_id: userId,
+        coach: spec.kind,
+        title: autoWeek ? autoReviewTitle(autoWeek) : body.message.slice(0, 80),
+        ...autoWeek ? { origin: "auto_weekly", review_week: autoWeek } : {}
+      }).select("id").single();
+      if (autoWeek && error?.code === "23505") return fail(req, 409, "ALREADY_DONE");
       if (error || !conv) {
         console.error("coach conversation insert failed", error?.code ?? "no-row", error?.message);
         return fail(req, 500, "INTERNAL_ERROR");
@@ -6479,6 +6578,7 @@ function createCoachHandler(deps, spec) {
     });
     const { data: convDocs } = await service.from("coach_documents").select("name, kind, title, content, truncated, created_at").eq("conversation_id", convId).order("created_at", { ascending: false }).limit(COACH_DOCUMENT_MAX_PER_MESSAGE);
     const documentsBlock = documentsContext(convDocs ?? []);
+    const autoBlock = autoWeek ? `Bilan pr\xE9par\xE9 automatiquement par l\u2019app (l\u2019utilisateur ne l\u2019a pas tap\xE9) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette p\xE9riode-l\xE0 (pas les 7 derniers jours). Commence par une phrase qui dit que c\u2019est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concr\xE8te pour la semaine qui vient.` : "";
     const proposalCols = "coach, kind, status, title, created_at, decided_at";
     const { data: ownProposals } = await service.from("coach_proposals").select(proposalCols).eq("user_id", userId).eq("conversation_id", convId).order("created_at", { ascending: false }).limit(PROPOSAL_CONTEXT.conversation);
     const since = new Date(at);
@@ -6511,9 +6611,7 @@ function createCoachHandler(deps, spec) {
       }
     });
     const apiKey = env.apiKey;
-    const model = (deps.createModel ?? ((e) => createModel(e.provider, apiKey, e.model, e.fallbackModels)))(
-      env
-    );
+    const model = (deps.createModel ?? ((e) => createModel(e.provider, apiKey, e.model, e.fallbackModels)))(env);
     const effort = body.preset === "weekly_review" ? "high" : "medium";
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
@@ -6531,9 +6629,10 @@ function createCoachHandler(deps, spec) {
             system: spec.system,
             tools: spec.tools,
             numberGuard: spec.numberGuard ?? "nutrition",
+            prefetch: spec.prefetch ?? [],
             history,
             userMessage: body.message,
-            context: [spec.context(today, body), proposalsBlock, documentsBlock].filter(Boolean).join("\n\n"),
+            context: [spec.context(today, body), autoBlock, proposalsBlock, documentsBlock].filter(Boolean).join("\n\n"),
             effort,
             emit
           });
@@ -7195,7 +7294,8 @@ function createSportCoachHandler(deps) {
       saveProposal
     }),
     context: sportTurnContext,
-    numberGuard: "sport"
+    numberGuard: "sport",
+    prefetch: ["get_user_profile", "get_coach_memory", "get_training_status"]
   });
 }
 

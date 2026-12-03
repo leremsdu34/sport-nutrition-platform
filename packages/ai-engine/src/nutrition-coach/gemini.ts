@@ -13,8 +13,9 @@ import type { ToolDefinition } from './tools';
  * L'offre gratuite renvoie souvent « modèle surchargé » (503) sur Flash : le coach bascule alors
  * sur les modèles de repli (GEMINI_FALLBACK_MODELS, par défaut l'alias « dernier Flash-Lite »)
  * et garde ce modèle pour la suite du tour.
- * Réponse non diffusée au fil de l'eau : le contenu du modèle (signatures de réflexion
- * comprises) est renvoyé tel quel dans le tour, ce qui demande la réponse complète.
+ * Réponse diffusée au fil de l'eau (streamGenerateContent, SSE) : le texte s'affiche dès
+ * qu'il arrive. Les morceaux sont gardés tels quels (signatures de réflexion comprises) et
+ * renvoyés ensemble dans le tour. Une réponse JSON classique reste acceptée.
  */
 export const GEMINI_COACH_MODEL = 'gemini-flash-latest';
 export const GEMINI_FALLBACK_MODELS: readonly string[] = ['gemini-flash-lite-latest'];
@@ -124,6 +125,35 @@ const REFUSALS = new Set([
   'IMAGE_SAFETY',
 ]);
 
+/** Événements SSE « data: {…} » d'une réponse streamGenerateContent?alt=sse. */
+export async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<GeminiResponse> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  const parse = (event: string): GeminiResponse | null => {
+    const data = event
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith('data:'))
+      .map((l) => l.slice(5).trimStart())
+      .join('\n');
+    return data ? (JSON.parse(data) as GeminiResponse) : null;
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (value) buf += decoder.decode(value, { stream: !done });
+    let i: number;
+    while ((i = buf.search(/\r?\n\r?\n/)) >= 0) {
+      const event = buf.slice(0, i);
+      buf = buf.slice(buf.slice(i).match(/^\r?\n\r?\n/)![0].length + i);
+      const chunk = parse(event);
+      if (chunk) yield chunk;
+    }
+    if (done) break;
+  }
+  const last = parse(buf.trim());
+  if (last) yield last;
+}
+
 export function createGeminiModel(
   apiKey: string,
   opts: {
@@ -133,6 +163,8 @@ export function createGeminiModel(
     fetch?: typeof fetch;
     /** Pause avant un nouvel essai (tests : 0). */
     retryDelayMs?: number;
+    /** Diffusion au fil de l'eau (par défaut) ; false : réponse complète. */
+    stream?: boolean;
   } = {},
 ): ModelCall {
   const doFetch = opts.fetch ?? fetch;
@@ -140,6 +172,7 @@ export function createGeminiModel(
     ...new Set([opts.model ?? GEMINI_COACH_MODEL, ...(opts.fallbacks ?? GEMINI_FALLBACK_MODELS)]),
   ];
   const delay = opts.retryDelayMs ?? 800;
+  const stream = opts.stream ?? true;
   // Modèle courant : après un repli, le tour continue sur le modèle qui a répondu.
   let current = 0;
   return async (req, onText) => {
@@ -167,7 +200,8 @@ export function createGeminiModel(
       // Deux essais par modèle sur une erreur passagère, puis le modèle suivant.
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          res = await doFetch(`${BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+          const method = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
+          res = await doFetch(`${BASE}/models/${encodeURIComponent(model)}:${method}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
             body: JSON.stringify(body),
@@ -203,26 +237,51 @@ export function createGeminiModel(
       const f = failure ?? { status: 500, detail: '' };
       throw new ModelError(`Gemini ${f.status}${f.detail ? ` : ${f.detail}` : ''}`, f.status);
     }
-    const data = (await res.json()) as GeminiResponse;
-    const cand = data.candidates?.[0];
-    const parts = cand?.content?.parts ?? [];
+    const parts: GeminiPart[] = [];
     let n = 0;
     const blocks: AssistantBlock[] = [];
-    for (const p of parts) {
-      if (p.functionCall) {
-        n += 1;
-        blocks.push({
-          type: 'tool_use',
-          id: p.functionCall.id ?? `call_${n}`,
-          name: p.functionCall.name,
-          input: p.functionCall.args ?? {},
-        });
-      } else if (p.text && !p.thought) {
-        blocks.push({ type: 'text', text: p.text });
-        onText(p.text);
+    const take = (chunk: GeminiResponse) => {
+      for (const p of chunk.candidates?.[0]?.content?.parts ?? []) {
+        parts.push(p);
+        if (p.functionCall) {
+          n += 1;
+          blocks.push({
+            type: 'tool_use',
+            id: p.functionCall.id ?? `call_${n}`,
+            name: p.functionCall.name,
+            input: p.functionCall.args ?? {},
+          });
+        } else if (p.text && !p.thought) {
+          const last = blocks[blocks.length - 1];
+          if (last?.type === 'text') last.text += p.text;
+          else blocks.push({ type: 'text', text: p.text });
+          onText(p.text);
+        }
       }
+    };
+    let data: GeminiResponse = {};
+    let reason = '';
+    try {
+      if ((res.headers.get('content-type') ?? '').includes('text/event-stream') && res.body) {
+        for await (const chunk of sseEvents(res.body)) {
+          take(chunk);
+          reason = chunk.candidates?.[0]?.finishReason ?? reason;
+          data = {
+            ...data,
+            ...(chunk.usageMetadata ? { usageMetadata: chunk.usageMetadata } : {}),
+            ...(chunk.modelVersion ? { modelVersion: chunk.modelVersion } : {}),
+            ...(chunk.promptFeedback ? { promptFeedback: chunk.promptFeedback } : {}),
+          };
+        }
+      } else {
+        data = (await res.json()) as GeminiResponse;
+        take(data);
+        reason = data.candidates?.[0]?.finishReason ?? '';
+      }
+    } catch (e) {
+      // Flux coupé (délai, réseau) : le tour échoue proprement.
+      throw new ModelError(`Gemini flux interrompu : ${e instanceof Error ? e.message : e}`, 504);
     }
-    const reason = cand?.finishReason ?? '';
     const stopReason: StopReason =
       data.promptFeedback?.blockReason || REFUSALS.has(reason)
         ? 'refusal'

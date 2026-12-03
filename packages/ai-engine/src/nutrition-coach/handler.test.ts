@@ -247,9 +247,20 @@ describe('Edge Function coach-nutrition', () => {
       ...over,
     });
     db.rows('coach_proposals').push(
-      card({ title: 'Déjeuner riz poulet', status: 'rejected', decided_at: '2026-11-30T09:00:00Z' }),
-      card({ title: 'Plan de la semaine', kind: 'nutrition_plan', created_at: '2026-11-30T10:00:00Z' }),
-      card({ title: 'Autre conversation', conversation_id: 'c0000000-0000-4000-8000-000000000099' }),
+      card({
+        title: 'Déjeuner riz poulet',
+        status: 'rejected',
+        decided_at: '2026-11-30T09:00:00Z',
+      }),
+      card({
+        title: 'Plan de la semaine',
+        kind: 'nutrition_plan',
+        created_at: '2026-11-30T10:00:00Z',
+      }),
+      card({
+        title: 'Autre conversation',
+        conversation_id: 'c0000000-0000-4000-8000-000000000099',
+      }),
       card({
         conversation_id: 'c0000000-0000-4000-8000-000000000098',
         coach: 'sport',
@@ -278,6 +289,38 @@ describe('Edge Function coach-nutrition', () => {
     expect(sys.text).toContain('auprès du coach sportif');
     expect(sys.text).toContain('programme « Bloc 10 km : semaine 1 » : validée');
     expect(sys.text).not.toContain('Ancien programme');
+  });
+
+  it('bilan automatique : une conversation par semaine, réglage respecté', async () => {
+    const auto = {
+      message: 'Fais-moi le bilan de ma semaine.',
+      preset: 'weekly_review',
+      automatic: true,
+    };
+    const { db, handler, model } = setup([{ text: 'Voici ton bilan de la semaine.' }]);
+    const ev = await events(await handler(post(auto)));
+    expect(ev.at(-1)?.type).toBe('done');
+    expect(db.rows('coach_conversations')[0]).toMatchObject({
+      coach: 'nutrition',
+      origin: 'auto_weekly',
+      // Mardi 1er décembre : la dernière semaine terminée commence le lundi 23 novembre.
+      review_week: '2026-11-23',
+      title: 'Bilan de la semaine du 23 novembre',
+    });
+    const sys = model.requests[0]!.messages.find((m) => m.role === 'system') as { text: string };
+    expect(sys.text).toContain('semaine du 2026-11-23 au 2026-11-29');
+    const again = await handler(post(auto));
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: { code: string } }).error.code).toBe('ALREADY_DONE');
+    expect(db.rows('coach_conversations')).toHaveLength(1);
+    expect((await handler(post({ ...auto, preset: null }))).status).toBe(400);
+
+    const off = setup([{ text: 'x' }]);
+    off.db
+      .rows('user_preferences')
+      .push({ user_id: USER, week_starts_on: 1, coach_auto_review: false });
+    expect((await off.handler(post(auto))).status).toBe(409);
+    expect(off.db.rows('coach_conversations')).toHaveLength(0);
   });
 
   it('conversation inconnue refusée', async () => {

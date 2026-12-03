@@ -55,6 +55,15 @@ export function createCoachService(client: TandemClient) {
         .limit(limit)
         .then(unwrap)) as CoachConversationRow[];
     },
+    /** Bilans automatiques d'une semaine (un par coach au plus). */
+    async listAutoReviews(week: string): Promise<CoachConversationRow[]> {
+      return (await client
+        .from('coach_conversations')
+        .select('*')
+        .eq('origin', 'auto_weekly')
+        .eq('review_week', week)
+        .then(unwrap)) as CoachConversationRow[];
+    },
     async listMessages(conversationId: string): Promise<CoachMessageRow[]> {
       return (await client
         .from('coach_messages')
