@@ -264,6 +264,8 @@ export const COACH_TOOL_LABELS: Record<string, string> = {
   get_nutrition_targets: 'tes objectifs du jour',
   get_food_diary: 'ton journal alimentaire',
   get_weekly_nutrition_summary: 'ton bilan nutritionnel',
+  get_body_composition: 'ton poids et ta composition',
+  get_recovery_status: 'ta récupération',
   search_foods: 'la base alimentaire',
   get_nutrition_library: 'tes recettes et journées types',
   calculate_nutrition_summary: 'le moteur nutritionnel',

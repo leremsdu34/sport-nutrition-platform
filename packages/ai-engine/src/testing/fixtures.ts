@@ -1,5 +1,8 @@
 import type {
   ActivityRow,
+  BodyGoalRow,
+  BodyMeasurementRow,
+  CheckinRow,
   ConstraintRow,
   DayTypeRow,
   FoodEntryRow,
@@ -7,6 +10,7 @@ import type {
   HydrationRow,
   PlanDay,
   PlannedSessionRow,
+  RecoveryMetricRow,
   ProfileBundle,
   RecipeDetail,
   TemplateDetail,
@@ -274,6 +278,17 @@ export interface FixtureOptions {
   memory?: MemoryRow[];
   plan?: PlanDay[];
   templates?: TemplateDetail[];
+  /** Pesées (kg), une tous les deux jours, la dernière aujourd'hui. */
+  weights?: number[];
+  bodyGoal?: { weightKg: number | null; date: string | null } | null;
+  /** Check-in du jour : fatigue de 1 à 5, sommeil en minutes. */
+  checkinToday?: { fatigue: number; sleepMin: number } | null;
+}
+
+function addDaysFix(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 export interface FixtureData extends CoachData {
@@ -426,6 +441,60 @@ export function createFixtureData(opts: FixtureOptions = {}): FixtureData {
     planned('2026-12-06', 'running', 100, 5, 'Sortie longue'),
   ];
   const within = (d: string, from: string, to: string) => d >= from && d <= to;
+  const weights = opts.weights ?? [];
+  const measurements: BodyMeasurementRow[] = weights.map(
+    (w, i) =>
+      ({
+        id: `90000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        user_id: 'u',
+        measured_at: `${addDaysFix(FIX.today, -2 * (weights.length - 1 - i))}T06:30:00Z`,
+        weight_kg: w,
+        body_fat_pct: null,
+        body_fat_method: null,
+        muscle_mass_kg: null,
+        waist_cm: null,
+        hip_cm: null,
+        chest_cm: null,
+        arm_cm: null,
+        thigh_cm: null,
+        source_type: 'manual',
+        data_quality: 'measured',
+        external_id: null,
+        origin: null,
+        imported_at: null,
+        created_at: T,
+      }) as BodyMeasurementRow,
+  );
+  const goal: BodyGoalRow | null = opts.bodyGoal
+    ? {
+        user_id: 'u',
+        target_weight_kg: opts.bodyGoal.weightKg,
+        target_body_fat_pct: null,
+        target_waist_cm: null,
+        target_date: opts.bodyGoal.date,
+        created_at: T,
+        updated_at: T,
+      }
+    : null;
+  const checkins: CheckinRow[] = opts.checkinToday
+    ? [
+        {
+          id: '91000000-0000-4000-8000-000000000001',
+          user_id: 'u',
+          local_date: FIX.today,
+          sleep_duration_min: opts.checkinToday.sleepMin,
+          sleep_quality: 2,
+          fatigue: opts.checkinToday.fatigue,
+          stress: 3,
+          soreness: 3,
+          note: null,
+          source_type: 'manual',
+          data_quality: 'declared',
+          created_at: T,
+          updated_at: T,
+        } as CheckinRow,
+      ]
+    : [];
   return {
     calls,
     profile: () => log('profile', bundle),
@@ -486,5 +555,17 @@ export function createFixtureData(opts: FixtureOptions = {}): FixtureData {
         'planned',
         plannedSessions.filter((p) => within(p.scheduled_on, from, to)),
       ),
+    bodyMeasurements: (fromIso) =>
+      log(
+        'bodyMeasurements',
+        bundle.healthConsent ? measurements.filter((m) => m.measured_at >= fromIso) : [],
+      ),
+    bodyGoal: () => log('bodyGoal', bundle.healthConsent ? goal : null),
+    checkins: (from, to) =>
+      log(
+        'checkins',
+        checkins.filter((c) => within(c.local_date, from, to)),
+      ),
+    metrics: () => log('metrics', [] as RecoveryMetricRow[]),
   };
 }

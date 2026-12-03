@@ -43,5 +43,6 @@ export function createSportCoachHandler(deps: CoachHandlerDeps) {
         saveProposal,
       }),
     context: sportTurnContext,
+    numberGuard: 'sport',
   });
 }

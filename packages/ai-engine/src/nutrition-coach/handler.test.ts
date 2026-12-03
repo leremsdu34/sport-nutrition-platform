@@ -1,3 +1,4 @@
+import { NUTRITION_PROMPT } from './prompt';
 import type { CoachStreamEvent } from '@tandem/domain';
 import { describe, expect, it } from 'vitest';
 import { FakeDb, fakeClient } from '../testing/fake-supabase';
@@ -105,7 +106,7 @@ describe('Edge Function coach-nutrition', () => {
     expect(msgs[1]).toMatchObject({
       status: 'complete',
       content: 'Je te propose un déjeuner à 474 kcal. Valide la carte si ça te va.',
-      prompt_version: '1.2.0',
+      prompt_version: NUTRITION_PROMPT.version,
     });
     expect(db.rows('coach_proposals')[0]).toMatchObject({
       kind: 'meal',

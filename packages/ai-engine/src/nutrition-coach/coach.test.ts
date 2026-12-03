@@ -65,6 +65,21 @@ describe('contrôle des chiffres', () => {
     expect(r.ok).toBe(false);
     expect(r.unsupported).toEqual([620]);
   });
+  it('coach sportif : les recommandations de séance ne sont pas contrôlées', () => {
+    const text =
+      'Je te propose 15 min d’échauffement, puis 6 × 800 m à 4:35/km avec 2 min 30 de récupération, et 3 séries de 12 répétitions à 40 kg. Entre 45 et 60 min en tout, 80 % de ta VMA, 10 000 m au total.';
+    expect(checkNumbers(text, [], 'sport')).toMatchObject({ ok: true, checked: 0 });
+    // Le profil nutrition, lui, contrôle tout.
+    expect(checkNumbers(text, [], 'nutrition').ok).toBe(false);
+  });
+  it('coach sportif : charge, rapport et évolution restent contrôlés', () => {
+    const r = checkNumbers(
+      'Ta charge de la semaine est de 1 850, ton rapport à 1,6 et ta charge en hausse de 35 %. Garde 45 min de footing.',
+      [1850],
+      'sport',
+    );
+    expect(r.unsupported).toEqual([1.6, 35]);
+  });
 });
 
 describe('outils', () => {
@@ -106,6 +121,39 @@ describe('outils', () => {
     );
     expect(j.days_in_period).toBe(7);
     expect(j.days_logged).toBe(6);
+  });
+  it('poids : tendance, rythme et projection calculés par le moteur', async () => {
+    const weights = [80, 79.8, 79.9, 79.6, 79.5, 79.4, 79.2, 79.3, 79, 78.9, 78.8, 78.6, 78.6, 78.4];
+    const { toolbox } = setup({ weights, bodyGoal: { weightKg: 76, date: null } });
+    const out = await toolbox.run('get_body_composition', {});
+    expect(out.isError).toBe(false);
+    const j = JSON.parse(out.content);
+    expect(j.available).toBe(true);
+    expect(j.latest.date).toBe(FIX.today);
+    expect(j.latest.weight_kg).toBe(78.4);
+    expect(j.rate.kg_per_week).toBeLessThan(0);
+    expect(j.projection.remaining_kg).toBeLessThan(0);
+    expect(j.target.weight_kg).toBe(76);
+    expect(j.algorithms[0]).toMatch(/^body\.weight_trend@/);
+  });
+  it('poids : rien sans consentement santé ni sans pesée', async () => {
+    const sans = setup({ weights: [80, 79], healthConsent: false });
+    const a = JSON.parse((await sans.toolbox.run('get_body_composition', {})).content);
+    expect(a.available).toBe(false);
+    expect(a.reason).toMatch(/consentement/i);
+    expect(sans.data.calls).not.toContain('bodyMeasurements');
+    const vide = setup();
+    const b = JSON.parse((await vide.toolbox.run('get_body_composition', {})).content);
+    expect(b).toMatchObject({ available: false, reason: expect.stringMatching(/pesée/) });
+  });
+  it('récupération : état du jour et check-in', async () => {
+    const { toolbox } = setup({ checkinToday: { fatigue: 5, sleepMin: 300 } });
+    const j = JSON.parse((await toolbox.run('get_recovery_status', {})).content);
+    expect(j.date).toBe(FIX.today);
+    expect(j.readiness.checkin_today).toBe(true);
+    expect(j.readiness.signals.length).toBeGreaterThan(0);
+    expect(j.checkins_last_7_days[0]).toMatchObject({ fatigue: 5, sleep_duration_min: 300 });
+    expect(j.algorithms.some((t: string) => t.startsWith('recovery.'))).toBe(true);
   });
   it('allergies non lues sans consentement santé', async () => {
     const { toolbox } = setup({

@@ -3,7 +3,9 @@ import {
   checkNumbers,
   collectNumbers,
   extractNumbers,
+  NUMBER_CHECK,
   type NumberCheckResult,
+  type NumberGuardProfile,
 } from './number-guard';
 import { NUTRITION_COACH_SYSTEM } from './prompt';
 import type { ToolOutcome } from './toolbox';
@@ -93,6 +95,8 @@ export interface TurnInput {
   /** Prompt système et outils du coach (alimentaire par défaut). */
   system?: string;
   tools?: readonly ToolDefinition[];
+  /** Contrôle des chiffres : « sport » exempte les recommandations de séance. */
+  numberGuard?: NumberGuardProfile;
   /** Messages précédents de la conversation (texte seul, du plus ancien au plus récent). */
   history: readonly { role: 'user' | 'assistant'; content: string }[];
   userMessage: string;
@@ -182,7 +186,7 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
     ok: true,
     checked: 0,
     unsupported: [],
-    version: 'coach.number_check@1.0.0',
+    version: `${NUMBER_CHECK.id}@${NUMBER_CHECK.version}`,
   });
 
   for (let i = 0; i < maxCalls; i++) {
@@ -219,7 +223,8 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
 
     // Réponse finale (end_turn, ou max_tokens : texte gardé tel quel).
     const answer = text.trim() || LIMIT_TEXT;
-    const check = checkNumbers(answer, sources);
+    const guard = input.numberGuard ?? 'nutrition';
+    const check = checkNumbers(answer, sources, guard);
     if (check.ok) return finish('complete', answer, check);
     if (!retried) {
       // Le texte affiché est remplacé : on retire la réponse finale et on redemande, avec la
@@ -236,10 +241,10 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
       continue;
     }
     // Second échec : on retire les phrases aux chiffres non vérifiés.
-    const masked = maskUnsupported(answer, check.unsupported);
+    const masked = maskUnsupported(answer, check.unsupported, guard);
     input.emit({ type: 'reset' });
     input.emit({ type: 'text', delta: masked });
-    return finish('complete', masked, checkNumbers(masked, sources), true);
+    return finish('complete', masked, checkNumbers(masked, sources, guard), true);
   }
   input.emit({ type: 'reset' });
   input.emit({ type: 'text', delta: LIMIT_TEXT });
@@ -247,10 +252,14 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
 }
 
 /** Retire les phrases qui contiennent un nombre non vérifié, et le signale. */
-export function maskUnsupported(text: string, unsupported: readonly number[]): string {
+export function maskUnsupported(
+  text: string,
+  unsupported: readonly number[],
+  profile: NumberGuardProfile = 'nutrition',
+): string {
   const bad = new Set(unsupported);
   const sentences = text.split(/(?<=[.!?…])\s+|\n/);
-  const kept = sentences.filter((s) => !extractNumbers(s).some((n) => bad.has(n)));
+  const kept = sentences.filter((s) => !extractNumbers(s, profile).some((n) => bad.has(n)));
   const body = kept.join(' ').replace(/\s+\n/g, '\n').trim();
   return `${body}${body ? '\n\n' : ''}(J’ai retiré un chiffre que je n’ai pas pu vérifier avec tes données.)`;
 }

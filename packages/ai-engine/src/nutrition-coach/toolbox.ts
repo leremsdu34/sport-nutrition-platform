@@ -1,6 +1,13 @@
 import type { DayTypeRow, FoodItemRow } from '@tandem/api-client';
 import {
+  bodyCompositionSummary,
+  GOAL_PROGRESS_ALGORITHM,
+  WEIGHT_TREND_ALGORITHM,
+  COMPOSITION_ALGORITHM,
+} from '@tandem/body-composition-engine';
+import {
   computeProposalLines,
+  trainingStatus,
   validateDayTemplateProposal,
   validateMealProposal,
   validateMemoryProposal,
@@ -13,7 +20,11 @@ import {
   type ProposalContext,
 } from '@tandem/coach-coordination';
 import {
+  addDays as addDaysIso,
+  CHECKIN_SCALE_MAX,
+  CHECKIN_SCALE_MIN,
   COACH_TOOL_LABELS,
+  type LoadSensitivity,
   type ProposalComputed,
   type ProposalKind,
   type MealSlot,
@@ -32,6 +43,11 @@ import {
   type NutrientTotals,
   type ReviewDayInput,
 } from '@tandem/nutrition-engine';
+import {
+  LOAD_METRICS_ALGORITHM,
+  mergeMetricsByDay,
+  READINESS_ALGORITHM,
+} from '@tandem/recovery-engine';
 import { coachToolInputSchemas, type CoachToolInput, type CoachToolName } from '@tandem/validation';
 import {
   asFood,
@@ -110,6 +126,15 @@ function datesBetween(from: string, to: string): string[] {
   for (let d = from; d <= to && out.length < 62; d = addDays(d, 1)) out.push(d);
   return out;
 }
+
+const r2 = (v: number | null | undefined) =>
+  v === null || v === undefined ? null : Math.round(v * 100) / 100;
+const tagOf = (a: { id: string; version: string }) => `${a.id}@${a.version}`;
+
+/** Historique lu pour le poids (tendance, rythme, projection) et pour l'état du jour. */
+const BODY_HISTORY_DAYS = 180;
+const BODY_PERIOD_DAYS = 28;
+const RECOVERY_WINDOW_DAYS = 90;
 
 const planLine = (i: { food_item_id: string | null; recipe_id: string | null; grams: number }) => ({
   food_item_id: i.food_item_id,
@@ -404,6 +429,166 @@ export function createToolbox(opts: ToolboxOptions) {
           };
         }),
         algorithm: algorithmTag(DAY_TOTALS_ALGORITHM),
+      };
+    },
+    async get_body_composition() {
+      const p = await profile();
+      if (!p.healthConsent)
+        return {
+          available: false,
+          reason:
+            'Consentement santé non donné : poids et mensurations ne sont pas visibles par le coach. L’utilisateur peut l’activer dans Profil > Confidentialité.',
+        };
+      const from = addDaysIso(today, -BODY_HISTORY_DAYS);
+      const [measurements, goal] = await Promise.all([
+        data.bodyMeasurements(`${from}T00:00:00Z`),
+        data.bodyGoal(),
+      ]);
+      const goals = [...p.goals].sort((a, b) => a.priority - b.priority).map((g) => g.goal_type);
+      const target = goal
+        ? {
+            weight_kg: goal.target_weight_kg,
+            body_fat_pct: goal.target_body_fat_pct,
+            waist_cm: goal.target_waist_cm,
+            date: goal.target_date,
+          }
+        : null;
+      if (!measurements.length)
+        return {
+          available: false,
+          reason: 'Aucune pesée ni mensuration sur les 180 derniers jours.',
+          goals,
+          target,
+        };
+      const res = bodyCompositionSummary({
+        measurements,
+        timeZone: p.profile.timezone,
+        asOf: today,
+        goals,
+        target: target && {
+          weightKg: target.weight_kg,
+          bodyFatPct: target.body_fat_pct,
+          waistCm: target.waist_cm,
+          date: target.date,
+        },
+        periodDays: BODY_PERIOD_DAYS,
+      });
+      const s = res.value;
+      const comp = s.composition.latest;
+      const change = s.composition.change;
+      const recent = s.daily.filter((d) => d.date > addDaysIso(today, -BODY_PERIOD_DAYS));
+      return {
+        available: true,
+        as_of: today,
+        goals,
+        latest: s.latest && {
+          date: s.latest.date,
+          weight_kg: r1(s.latest.weightKg),
+          trend_kg: r1(s.latest.trendKg),
+        },
+        weighings_last_28_days: recent.length,
+        rate: s.rate && {
+          kg_per_week: r2(s.rate.kgPerWeek),
+          pct_per_week: r2(s.rate.pctPerWeek),
+          from: s.rate.from,
+          to: s.rate.to,
+        },
+        rate_assessment: s.rateAssessment && {
+          goal: s.rateAssessment.goal,
+          status: s.rateAssessment.status,
+          recommended_pct_per_week: s.rateAssessment.range,
+        },
+        trend_change_28_days: s.periodChange && {
+          delta_kg: r1(s.periodChange.deltaKg),
+          from: s.periodChange.from,
+          to: s.periodChange.to,
+        },
+        target,
+        projection: s.projection && {
+          remaining_kg: r1(s.projection.remainingKg),
+          reached: s.projection.reached,
+          weeks_at_current_rate: s.projection.weeksAtRate,
+          eta: s.projection.eta,
+          required_kg_per_week: r2(s.projection.requiredKgPerWeek),
+          required_pct_per_week: r2(s.projection.requiredPctPerWeek),
+          ambitious: s.projection.ambitious,
+        },
+        composition: comp && {
+          date: comp.date,
+          body_fat_pct: r1(comp.bodyFatPct),
+          fat_mass_kg: r1(comp.fatMassKg),
+          lean_mass_kg: r1(comp.leanMassKg),
+          muscle_mass_kg: r1(comp.muscleMassKg),
+          method: comp.method,
+        },
+        composition_change: change && {
+          from: change.from.date,
+          to: change.to.date,
+          fat_mass_delta_kg: r1(change.fatMassDeltaKg),
+          lean_mass_delta_kg: r1(change.leanMassDeltaKg),
+          body_fat_delta_pct: r1(change.bodyFatDeltaPct),
+        },
+        measurements: Object.fromEntries(
+          Object.entries(s.fields).map(([k, f]) => [
+            k,
+            { latest: r1(f.latest), date: f.date, change_28_days: r1(f.change) },
+          ]),
+        ),
+        warnings: res.warnings.map((w) => w.message),
+        data_quality: res.dataQuality,
+        algorithms: [
+          tagOf(WEIGHT_TREND_ALGORITHM),
+          tagOf(COMPOSITION_ALGORITHM),
+          tagOf(GOAL_PROGRESS_ALGORITHM),
+        ],
+      };
+    },
+    async get_recovery_status() {
+      const from = addDaysIso(today, -RECOVERY_WINDOW_DAYS);
+      const [p, acts, checkins, metrics] = await Promise.all([
+        profile(),
+        data.activities(from, today),
+        data.checkins(from, today),
+        data.metrics(from, today),
+      ]);
+      const st = trainingStatus({
+        today,
+        activities: acts,
+        checkins,
+        metrics: mergeMetricsByDay(metrics),
+        sensitivity: (p.training.load_sensitivity ?? 'standard') as LoadSensitivity,
+      });
+      const r = st.readiness;
+      const week = addDaysIso(today, -6);
+      return {
+        date: today,
+        readiness: {
+          level: r.level,
+          checkin_today: r.hasCheckinToday,
+          signals: r.signals.map((x) => ({ code: x.code, level: x.level, message: x.message })),
+        },
+        checkins_last_7_days: checkins
+          .filter((c) => c.local_date >= week)
+          .map((c) => ({
+            date: c.local_date,
+            sleep_duration_min: c.sleep_duration_min,
+            sleep_quality: c.sleep_quality,
+            fatigue: c.fatigue,
+            stress: c.stress,
+            soreness: c.soreness,
+          })),
+        checkin_scales: `notes de ${CHECKIN_SCALE_MIN} à ${CHECKIN_SCALE_MAX} : qualité du sommeil (haut = bon), fatigue, stress, courbatures (haut = élevé)`,
+        load: st.srpe && {
+          week_load: st.srpe.weekLoad,
+          acute_chronic_ratio: st.srpe.ratio,
+          ratio_threshold: r.ratioThreshold,
+          /** Charge 7 jours / moyenne des 4 blocs précédents (1 = stable). */
+          week_vs_previous_4: st.srpe.weeklyChange,
+        },
+        health_data: p.healthConsent
+          ? 'incluses (FC de repos, VFC, douleur)'
+          : 'non visibles : consentement santé non donné',
+        algorithms: [tagOf(LOAD_METRICS_ALGORITHM), tagOf(READINESS_ALGORITHM)],
       };
     },
     async get_weekly_nutrition_summary({ from, to }) {
