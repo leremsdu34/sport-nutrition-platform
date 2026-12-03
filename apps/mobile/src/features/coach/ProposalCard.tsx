@@ -8,6 +8,7 @@ import type {
   TrainingComputed,
 } from '@tandem/domain';
 import { Button, Card, CardHeader, Chip, ProvenanceBadge, Text, Toggle } from '@tandem/ui';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
@@ -351,13 +352,30 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
             variant={p.status === 'accepted' ? accent : 'neutral'}
           />
           {p.kind === 'training_change' && p.status === 'accepted' ? (
-            <GarminFiles ids={appliedSessionIds(p)} />
+            <>
+              <GarminFiles ids={appliedSessionIds(p)} />
+              <Button
+                label="Adapter mon plan alimentaire"
+                variant="nutrition"
+                size={36}
+                onPress={() =>
+                  router.setParams({ coach: 'nutrition', question: NUTRITION_HANDOFF_QUESTION })
+                }
+              />
+            </>
           ) : null}
         </View>
       )}
     </Card>
   );
 }
+
+/**
+ * Relais vers le coach alimentaire après un programme validé : question pré-remplie, jamais
+ * envoyée seule. Le coach alimentaire voit le programme validé dans son contexte.
+ */
+export const NUTRITION_HANDOFF_QUESTION =
+  'Mon programme d’entraînement vient de changer : prépare mon plan alimentaire des prochains jours en lien avec mes séances.';
 
 function acceptedLabel(kind: CoachProposalRow['kind']) {
   if (kind === 'meal') return 'Ajouté au plan du jour';

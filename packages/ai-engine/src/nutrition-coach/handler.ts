@@ -9,6 +9,8 @@ import {
   type CoachKind,
   type CoachStreamEvent,
   type Database,
+  type ProposalKind,
+  type ProposalStatus,
 } from '@tandem/domain';
 import { coachMessageRequestSchema, type CoachMessageRequest } from '@tandem/validation';
 import { createSupabaseCoachData, type CoachData } from './data';
@@ -212,6 +214,80 @@ export function documentsContext(docs: readonly ContextDocument[]): string {
   ].join('\n');
 }
 
+export interface ContextProposal {
+  coach: CoachKind;
+  kind: ProposalKind;
+  status: ProposalStatus;
+  title: string;
+  created_at: string;
+  decided_at: string | null;
+}
+
+const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
+  meal: 'repas',
+  day_template: 'journée type',
+  target_change: 'objectif',
+  memory: 'mémoire',
+  training_change: 'programme',
+  nutrition_plan: 'plan alimentaire',
+};
+const PROPOSAL_STATUS_LABELS: Record<ProposalStatus, string> = {
+  pending: 'en attente de sa réponse',
+  accepted: 'validée',
+  rejected: 'refusée',
+  expired: 'expirée',
+};
+const OTHER_COACH: Record<CoachKind, { name: string; read: string }> = {
+  nutrition: {
+    name: 'coach sportif',
+    read: 'Lis le calendrier sportif (get_training_schedule, get_nutrition_plan) et propose d’adapter le plan alimentaire si utile.',
+  },
+  sport: {
+    name: 'coach alimentaire',
+    read: 'Tiens-en compte (types de journée, glucides) dans tes séances ; le détail se lit dans get_training_calendar.',
+  },
+};
+
+/** Nombre de cartes de la conversation et de l'autre coach données au modèle. */
+export const PROPOSAL_CONTEXT = { conversation: 12, otherCoachDays: 7, otherCoach: 5 };
+
+/**
+ * Suivi des cartes, donné au coach à chaque tour (l'historique ne garde que le texte) :
+ * cartes de cette conversation avec leur statut, et cartes validées récemment chez l'autre
+ * coach (passage de relais programme ↔ plan alimentaire).
+ */
+export function proposalsContext(
+  coach: CoachKind,
+  own: readonly ContextProposal[],
+  other: readonly ContextProposal[],
+): string {
+  const line = (p: ContextProposal) => {
+    const title = p.title.replace(/[<>]/g, '').slice(0, 120);
+    const day = (p.decided_at ?? p.created_at).slice(0, 10);
+    return `- ${PROPOSAL_KIND_LABELS[p.kind] ?? p.kind} « ${title} » : ${PROPOSAL_STATUS_LABELS[p.status] ?? p.status} (${day})`;
+  };
+  const parts: string[] = [];
+  if (own.length)
+    parts.push(
+      [
+        'Cartes déjà proposées dans cette conversation (de la plus ancienne à la plus récente) :',
+        ...own.map(line),
+        'Ne repropose pas une carte en attente ; pour une carte refusée, ne la repropose pas à l’identique : demande ce qui n’allait pas ou propose autre chose. Une carte validée est appliquée dans l’app.',
+      ].join('\n'),
+    );
+  if (other.length) {
+    const o = OTHER_COACH[coach];
+    parts.push(
+      [
+        `Validé récemment par l’utilisateur auprès du ${o.name} :`,
+        ...other.map(line),
+        o.read,
+      ].join('\n'),
+    );
+  }
+  return parts.join('\n\n');
+}
+
 /** Requête HTTP d'un coach (alimentaire ou sportif). */
 export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
   const { env } = deps;
@@ -380,6 +456,33 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       .limit(COACH_DOCUMENT_MAX_PER_MESSAGE);
     const documentsBlock = documentsContext((convDocs ?? []) as ContextDocument[]);
 
+    const proposalCols = 'coach, kind, status, title, created_at, decided_at';
+    const { data: ownProposals } = await service
+      .from('coach_proposals')
+      .select(proposalCols)
+      .eq('user_id', userId)
+      .eq('conversation_id', convId)
+      .order('created_at', { ascending: false })
+      .limit(PROPOSAL_CONTEXT.conversation);
+    const since = new Date(at);
+    since.setUTCDate(since.getUTCDate() - PROPOSAL_CONTEXT.otherCoachDays);
+    const { data: otherProposals } = await service
+      .from('coach_proposals')
+      .select(proposalCols)
+      .eq('user_id', userId)
+      .eq('coach', spec.kind === 'sport' ? 'nutrition' : 'sport')
+      .eq('status', 'accepted')
+      .gte('decided_at', since.toISOString())
+      .order('decided_at', { ascending: false })
+      .limit(PROPOSAL_CONTEXT.otherCoach);
+    const proposalsBlock = proposalsContext(
+      spec.kind,
+      ((ownProposals ?? []) as ContextProposal[]).slice().reverse(),
+      ((otherProposals ?? []) as ContextProposal[])
+        .filter((p) => p.kind !== 'memory')
+        .reverse(),
+    );
+
     const toolbox = spec.createToolbox({
       client,
       userId,
@@ -428,7 +531,9 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             numberGuard: spec.numberGuard ?? 'nutrition',
             history,
             userMessage: body.message,
-            context: [spec.context(today, body), documentsBlock].filter(Boolean).join('\n\n'),
+            context: [spec.context(today, body), proposalsBlock, documentsBlock]
+              .filter(Boolean)
+              .join('\n\n'),
             effort,
             emit,
           });

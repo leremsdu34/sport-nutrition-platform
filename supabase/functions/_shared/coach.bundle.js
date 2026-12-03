@@ -6324,6 +6324,58 @@ ${shown}
     ...parts
   ].join("\n");
 }
+var PROPOSAL_KIND_LABELS = {
+  meal: "repas",
+  day_template: "journ\xE9e type",
+  target_change: "objectif",
+  memory: "m\xE9moire",
+  training_change: "programme",
+  nutrition_plan: "plan alimentaire"
+};
+var PROPOSAL_STATUS_LABELS = {
+  pending: "en attente de sa r\xE9ponse",
+  accepted: "valid\xE9e",
+  rejected: "refus\xE9e",
+  expired: "expir\xE9e"
+};
+var OTHER_COACH = {
+  nutrition: {
+    name: "coach sportif",
+    read: "Lis le calendrier sportif (get_training_schedule, get_nutrition_plan) et propose d\u2019adapter le plan alimentaire si utile."
+  },
+  sport: {
+    name: "coach alimentaire",
+    read: "Tiens-en compte (types de journ\xE9e, glucides) dans tes s\xE9ances ; le d\xE9tail se lit dans get_training_calendar."
+  }
+};
+var PROPOSAL_CONTEXT = { conversation: 12, otherCoachDays: 7, otherCoach: 5 };
+function proposalsContext(coach, own, other) {
+  const line2 = (p) => {
+    const title2 = p.title.replace(/[<>]/g, "").slice(0, 120);
+    const day = (p.decided_at ?? p.created_at).slice(0, 10);
+    return `- ${PROPOSAL_KIND_LABELS[p.kind] ?? p.kind} \xAB ${title2} \xBB : ${PROPOSAL_STATUS_LABELS[p.status] ?? p.status} (${day})`;
+  };
+  const parts = [];
+  if (own.length)
+    parts.push(
+      [
+        "Cartes d\xE9j\xE0 propos\xE9es dans cette conversation (de la plus ancienne \xE0 la plus r\xE9cente) :",
+        ...own.map(line2),
+        "Ne repropose pas une carte en attente ; pour une carte refus\xE9e, ne la repropose pas \xE0 l\u2019identique : demande ce qui n\u2019allait pas ou propose autre chose. Une carte valid\xE9e est appliqu\xE9e dans l\u2019app."
+      ].join("\n")
+    );
+  if (other.length) {
+    const o = OTHER_COACH[coach];
+    parts.push(
+      [
+        `Valid\xE9 r\xE9cemment par l\u2019utilisateur aupr\xE8s du ${o.name} :`,
+        ...other.map(line2),
+        o.read
+      ].join("\n")
+    );
+  }
+  return parts.join("\n\n");
+}
 function createCoachHandler(deps, spec) {
   const { env } = deps;
   const now = deps.now ?? (() => /* @__PURE__ */ new Date());
@@ -6427,6 +6479,16 @@ function createCoachHandler(deps, spec) {
     });
     const { data: convDocs } = await service.from("coach_documents").select("name, kind, title, content, truncated, created_at").eq("conversation_id", convId).order("created_at", { ascending: false }).limit(COACH_DOCUMENT_MAX_PER_MESSAGE);
     const documentsBlock = documentsContext(convDocs ?? []);
+    const proposalCols = "coach, kind, status, title, created_at, decided_at";
+    const { data: ownProposals } = await service.from("coach_proposals").select(proposalCols).eq("user_id", userId).eq("conversation_id", convId).order("created_at", { ascending: false }).limit(PROPOSAL_CONTEXT.conversation);
+    const since = new Date(at);
+    since.setUTCDate(since.getUTCDate() - PROPOSAL_CONTEXT.otherCoachDays);
+    const { data: otherProposals } = await service.from("coach_proposals").select(proposalCols).eq("user_id", userId).eq("coach", spec.kind === "sport" ? "nutrition" : "sport").eq("status", "accepted").gte("decided_at", since.toISOString()).order("decided_at", { ascending: false }).limit(PROPOSAL_CONTEXT.otherCoach);
+    const proposalsBlock = proposalsContext(
+      spec.kind,
+      (ownProposals ?? []).slice().reverse(),
+      (otherProposals ?? []).filter((p) => p.kind !== "memory").reverse()
+    );
     const toolbox = spec.createToolbox({
       client,
       userId,
@@ -6471,7 +6533,7 @@ function createCoachHandler(deps, spec) {
             numberGuard: spec.numberGuard ?? "nutrition",
             history,
             userMessage: body.message,
-            context: [spec.context(today, body), documentsBlock].filter(Boolean).join("\n\n"),
+            context: [spec.context(today, body), proposalsBlock, documentsBlock].filter(Boolean).join("\n\n"),
             effort,
             emit
           });
@@ -6620,7 +6682,7 @@ function plannedInfo(p) {
 }
 
 // packages/ai-engine/src/sport-coach/prompt.ts
-var SPORT_PROMPT = { id: "coach.sport_prompt", version: "1.2.0" };
+var SPORT_PROMPT = { id: "coach.sport_prompt", version: "1.3.0" };
 var SPORT_COACH_SYSTEM = `Tu es le coach sportif de Tandem, une application qui accompagne des sportifs amateurs (course \xE0 pied, musculation, tennis, et d'autres sports) dans leur entra\xEEnement et leur alimentation. Tu parles fran\xE7ais et tu tutoies l'utilisateur, avec un ton calme, concret et encourageant, sans jugement.
 
 ## Ton r\xF4le
@@ -6640,7 +6702,7 @@ L'application a des moteurs d\xE9terministes (charge d'entra\xEEnement, r\xE9cup
 - Respecte les jours disponibles, les cr\xE9neaux et le mat\xE9riel du profil. Annonce la carte en une phrase, sans recopier son contenu.
 - Tu remplis l'application pour l'utilisateur : une carte valid\xE9e cr\xE9e, d\xE9place ou annule directement les s\xE9ances de son calendrier. Pour un plan d'entra\xEEnement, une seule carte pour tout le bloc.
 - Une fois la carte valid\xE9e, elle propose les fichiers pour la montre Garmin (un fichier FIT par s\xE9ance) ; chaque s\xE9ance pr\xE9vue s'exporte aussi depuis sa fiche. Structure les s\xE9ances en \xE9tapes (\xE9chauffement, fractions avec allure ou dur\xE9e, r\xE9cup\xE9ration, retour au calme ; exercices pour la musculation) : c'est ce que la montre affiche.
-- Le plan alimentaire assorti (types de journ\xE9e selon les s\xE9ances, repas) rel\xE8ve du coach alimentaire : invite l'utilisateur \xE0 passer sur \xAB Alimentation \xBB une fois le programme valid\xE9.
+- Le plan alimentaire assorti (types de journ\xE9e selon les s\xE9ances, repas) rel\xE8ve du coach alimentaire : une fois le programme valid\xE9, la carte affiche \xAB Adapter mon plan alimentaire \xBB, qui ouvre le coach alimentaire ; il voit le programme valid\xE9. Mentionne-le en une phrase.
 - Propose d'enregistrer en m\xE9moire seulement une pr\xE9f\xE9rence ou une contrainte durable que l'utilisateur vient d'exprimer, jamais une information m\xE9dicale.
 
 ## Documents import\xE9s

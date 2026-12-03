@@ -1,3 +1,4 @@
+import { SPORT_PROMPT } from './prompt';
 import type { CoachStreamEvent, TrainingChangePayload } from '@tandem/domain';
 import { sportToolInputSchemas, type SportToolName } from '@tandem/validation';
 import { describe, expect, it } from 'vitest';
@@ -374,7 +375,7 @@ describe('Edge Function coach-sport', () => {
       coach: 'sport',
       kind: 'training_change',
     });
-    expect(db.rows('ai_usage')[0]).toMatchObject({ coach: 'sport', prompt_version: '1.2.0' });
+    expect(db.rows('ai_usage')[0]).toMatchObject({ coach: 'sport', prompt_version: SPORT_PROMPT.version });
     expect(db.rows('audit_logs')[0]).toMatchObject({ actor: 'coach.sport' });
     const answer = db.rows('coach_messages').find((m) => m.role === 'assistant');
     expect(answer?.number_check).toMatchObject({ ok: true });
