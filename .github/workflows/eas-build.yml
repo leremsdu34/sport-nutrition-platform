@@ -1,19 +1,21 @@
 name: Build mobile (EAS)
 
-# production-apk : APK installable directement (sans store), branché sur le backend de production.
+# Par défaut : production-apk (APK installable directement, sans store, branché sur le
+# backend de production) pour Android, le build qu'on installe sur le téléphone.
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Profil EAS
         type: choice
-        options: [development, staging, production, production-apk]
-        default: staging
+        options: [production-apk, staging, production, development]
+        default: production-apk
       platform:
         description: Plateforme
         type: choice
-        options: [all, ios, android]
-        default: all
+        # iOS demande un compte Apple Developer (pas encore) : Android par défaut.
+        options: [android, ios, all]
+        default: android
 
 permissions:
   contents: read
