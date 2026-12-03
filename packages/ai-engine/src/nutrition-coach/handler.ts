@@ -20,6 +20,7 @@ import {
   type ModelCall,
   type TurnResult,
 } from './loop';
+import type { NumberGuardProfile } from './number-guard';
 import { NUTRITION_COACH_SYSTEM, NUTRITION_PROMPT } from './prompt';
 import { NUTRITION_COACH_TOOLS, type ToolDefinition } from './tools';
 import { createModel, modelList, resolveProvider, type CoachProvider } from './provider';
@@ -154,6 +155,8 @@ export interface CoachSpec {
     saveProposal(p: NewProposal): Promise<string>;
   }): CoachToolbox;
   context(today: string, req: Pick<CoachMessageRequest, 'screen' | 'preset'>): string;
+  /** Profil du contrôle des chiffres (nutrition par défaut). */
+  numberGuard?: NumberGuardProfile;
 }
 
 export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
@@ -422,6 +425,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             toolbox,
             system: spec.system,
             tools: spec.tools,
+            numberGuard: spec.numberGuard ?? 'nutrition',
             history,
             userMessage: body.message,
             context: [spec.context(today, body), documentsBlock].filter(Boolean).join('\n\n'),

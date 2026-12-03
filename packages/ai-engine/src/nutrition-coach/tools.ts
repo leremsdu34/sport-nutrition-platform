@@ -113,6 +113,16 @@ export const NUTRITION_COACH_TOOLS: readonly ToolDefinition[] = [
     range(31),
   ),
   tool(
+    'get_body_composition',
+    'Poids et composition corporelle calculés par le moteur (180 derniers jours) : dernier poids et poids lissé (tendance), rythme en kg et en % par semaine, avis sur ce rythme selon l’objectif principal du profil, variation sur 28 jours, cible (poids, masse grasse, tour de taille, date) et projection, dernière composition (masse grasse, masse maigre) et mensurations. Vide sans consentement santé ou sans pesée. À lire pour un objectif de poids ou avant de proposer de changer un objectif d’énergie.',
+    obj({}),
+  ),
+  tool(
+    'get_recovery_status',
+    'Récupération du jour calculée par le moteur (même calcul que la rubrique Récupération) : état du jour (bon, à surveiller, à ménager), signaux, check-in du jour et des 7 derniers jours (sommeil, fatigue, stress, courbatures), rapport de charge aigu/chronique. À lire pour adapter les repas à la fatigue, au sommeil ou à une semaine chargée.',
+    obj({}),
+  ),
+  tool(
     'search_foods',
     'Recherche dans la base alimentaire (CIQUAL, Open Food Facts, aliments de l’utilisateur). Renvoie l’identifiant et les valeurs pour 100 g. Termes simples en français (« riz basmati », « skyr »).',
     obj({

@@ -222,6 +222,9 @@ importers:
       '@tandem/api-client':
         specifier: workspace:*
         version: link:../api-client
+      '@tandem/body-composition-engine':
+        specifier: workspace:*
+        version: link:../body-composition-engine
       '@tandem/coach-coordination':
         specifier: workspace:*
         version: link:../coach-coordination

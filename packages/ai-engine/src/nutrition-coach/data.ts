@@ -1,8 +1,13 @@
 import {
+  createBodyService,
   createNutritionService,
   createProfileService,
+  createRecoveryService,
   createTrainingService,
   type ActivityRow,
+  type BodyGoalRow,
+  type BodyMeasurementRow,
+  type CheckinRow,
   type ConstraintRow,
   type DayTypeRow,
   type FoodEntryRow,
@@ -12,6 +17,7 @@ import {
   type PlannedSessionRow,
   type ProfileBundle,
   type RecipeDetail,
+  type RecoveryMetricRow,
   type TandemClient,
   type TemplateDetail,
 } from '@tandem/api-client';
@@ -53,12 +59,20 @@ export interface CoachData {
   plan(from: string, to: string): Promise<PlanDay[]>;
   activities(from: string, to: string): Promise<ActivityRow[]>;
   planned(from: string, to: string): Promise<PlannedSessionRow[]>;
+  /** Pesées et mensurations depuis `fromIso` (vides sans consentement santé : RLS). */
+  bodyMeasurements(fromIso: string): Promise<BodyMeasurementRow[]>;
+  bodyGoal(): Promise<BodyGoalRow | null>;
+  /** Check-ins (sommeil, fatigue, stress, courbatures) et mesures de récupération. */
+  checkins(from: string, to: string): Promise<CheckinRow[]>;
+  metrics(from: string, to: string): Promise<RecoveryMetricRow[]>;
 }
 
 export function createSupabaseCoachData(client: TandemClient, userId: string): CoachData {
   const nutrition = createNutritionService(client);
   const profile = createProfileService(client, userId);
   const training = createTrainingService(client);
+  const body = createBodyService(client);
+  const recovery = createRecoveryService(client);
   return {
     profile: () => profile.load(),
     constraints: () => profile.listConstraints(),
@@ -79,8 +93,12 @@ export function createSupabaseCoachData(client: TandemClient, userId: string): C
     entries: (from, to) => nutrition.listEntries(from, to),
     hydration: (from, to) => nutrition.listHydration(from, to),
     plan: (from, to) => nutrition.listPlan(from, to),
-    activities: (from, to) => training.listActivities({ from, to, limit: 200 }),
+    activities: (from, to) => training.listActivities({ from, to, limit: 1000 }),
     planned: (from, to) => training.listPlanned(from, to),
+    bodyMeasurements: (fromIso) => body.listMeasurements(fromIso),
+    bodyGoal: () => body.getGoal(),
+    checkins: (from, to) => recovery.listCheckins(from, to),
+    metrics: (from, to) => recovery.listMetrics(from, to),
   };
 }
 

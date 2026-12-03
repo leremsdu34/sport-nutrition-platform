@@ -188,6 +188,33 @@ function expandRecurrence(weekdays, from, to, max = 182) {
   }
   return out;
 }
+function tzOffsetMinutes(instant, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  }).formatToParts(new Date(instant));
+  const get = (t) => Number(parts.find((p) => p.type === t)?.value);
+  const asUtc = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+    get("second")
+  );
+  return Math.round((asUtc - Math.floor(instant / 1e3) * 1e3) / 6e4);
+}
+function utcToZoned(iso, timeZone) {
+  const t = new Date(iso).getTime();
+  const local = new Date(t + tzOffsetMinutes(t, timeZone) * 6e4).toISOString();
+  return { date: local.slice(0, 10), time: local.slice(11, 16) };
+}
 
 // packages/domain/src/recovery.ts
 var LOAD_SENSITIVITIES = ["conservative", "standard", "relaxed"];
@@ -295,6 +322,8 @@ var COACH_TOOL_LABELS = {
   get_nutrition_targets: "tes objectifs du jour",
   get_food_diary: "ton journal alimentaire",
   get_weekly_nutrition_summary: "ton bilan nutritionnel",
+  get_body_composition: "ton poids et ta composition",
+  get_recovery_status: "ta r\xE9cup\xE9ration",
   search_foods: "la base alimentaire",
   get_nutrition_library: "tes recettes et journ\xE9es types",
   calculate_nutrition_summary: "le moteur nutritionnel",
@@ -890,6 +919,8 @@ var coachToolInputSchemas = {
   get_nutrition_targets: z5.object({ date: isoDate3 }).strict(),
   get_food_diary: dayRange(14),
   get_weekly_nutrition_summary: dayRange(31),
+  get_body_composition: z5.object({}).strict(),
+  get_recovery_status: z5.object({}).strict(),
   search_foods: z5.object({ query: text(2, 80), limit: z5.number().int().min(1).max(15).nullable() }).strict(),
   calculate_nutrition_summary: z5.object({ items: z5.array(proposalLineSchema).min(1).max(40) }).strict(),
   create_meal_proposal: z5.object({
@@ -1625,6 +1656,63 @@ function createNutritionService(client) {
   };
 }
 
+// packages/api-client/src/body.ts
+function unwrap5({ data, error }) {
+  if (error) throw error;
+  return data;
+}
+var NUMERIC = [
+  "weight_kg",
+  "body_fat_pct",
+  "muscle_mass_kg",
+  "waist_cm",
+  "hip_cm",
+  "chest_cm",
+  "arm_cm",
+  "thigh_cm"
+];
+function normalize(r) {
+  const out = { ...r };
+  for (const k of NUMERIC) out[k] = r[k] == null ? null : Number(r[k]);
+  return out;
+}
+function createBodyService(client) {
+  return {
+    /** Mesures depuis `fromIso` (incluse), de la plus ancienne à la plus récente. */
+    async listMeasurements(fromIso) {
+      const rows = await client.from("body_measurements").select("*").gte("measured_at", fromIso).order("measured_at").limit(2e3).then(unwrap5);
+      return rows.map(normalize);
+    },
+    async addMeasurement(input) {
+      const { measured_at, ...v } = bodyMeasurementInputSchema.parse(input);
+      const row = measured_at ? { ...v, measured_at } : v;
+      await client.from("body_measurements").insert(row).then(unwrap5);
+    },
+    async deleteMeasurement(id) {
+      await client.from("body_measurements").delete().eq("id", id).then(unwrap5);
+    },
+    async getGoal() {
+      const row = await client.from("body_composition_goals").select("*").maybeSingle().then(unwrap5);
+      return row ? {
+        ...row,
+        target_weight_kg: row.target_weight_kg == null ? null : Number(row.target_weight_kg),
+        target_body_fat_pct: row.target_body_fat_pct == null ? null : Number(row.target_body_fat_pct),
+        target_waist_cm: row.target_waist_cm == null ? null : Number(row.target_waist_cm)
+      } : null;
+    },
+    /** Une ligne par utilisateur : mise à jour si elle existe, sinon création. */
+    async saveGoal(input, exists) {
+      const v = bodyGoalInputSchema.parse(input);
+      if (exists)
+        await client.from("body_composition_goals").update(v).not("user_id", "is", null).then(unwrap5);
+      else await client.from("body_composition_goals").insert(v).then(unwrap5);
+    },
+    async deleteGoal() {
+      await client.from("body_composition_goals").delete().not("user_id", "is", null).then(unwrap5);
+    }
+  };
+}
+
 // packages/nutrition-engine/src/algorithms.ts
 var PORTION_ALGORITHM = { id: "nutrition.portion", version: "1.0.0" };
 var RECIPE_ALGORITHM = { id: "nutrition.recipe", version: "1.0.0" };
@@ -2240,6 +2328,8 @@ function createSupabaseCoachData(client, userId) {
   const nutrition = createNutritionService(client);
   const profile = createProfileService(client, userId);
   const training = createTrainingService(client);
+  const body = createBodyService(client);
+  const recovery = createRecoveryService(client);
   return {
     profile: () => profile.load(),
     constraints: () => profile.listConstraints(),
@@ -2256,8 +2346,12 @@ function createSupabaseCoachData(client, userId) {
     entries: (from, to) => nutrition.listEntries(from, to),
     hydration: (from, to) => nutrition.listHydration(from, to),
     plan: (from, to) => nutrition.listPlan(from, to),
-    activities: (from, to) => training.listActivities({ from, to, limit: 200 }),
-    planned: (from, to) => training.listPlanned(from, to)
+    activities: (from, to) => training.listActivities({ from, to, limit: 1e3 }),
+    planned: (from, to) => training.listPlanned(from, to),
+    bodyMeasurements: (fromIso) => body.listMeasurements(fromIso),
+    bodyGoal: () => body.getGoal(),
+    checkins: (from, to) => recovery.listCheckins(from, to),
+    metrics: (from, to) => recovery.listMetrics(from, to)
   };
 }
 function asFood(row) {
@@ -2371,12 +2465,33 @@ function safetyProfile(bundle, constraints) {
 }
 
 // packages/ai-engine/src/nutrition-coach/number-guard.ts
-var NUMBER_CHECK = { id: "coach.number_check", version: "1.0.0" };
+var NUMBER_CHECK = { id: "coach.number_check", version: "1.1.0" };
 var MONTHS = "janvier|f\xE9vrier|fevrier|mars|avril|mai|juin|juillet|ao\xFBt|aout|septembre|octobre|novembre|d\xE9cembre|decembre";
 var SEP = "[\\u0020\\u00a0\\u202f]";
-function extractNumbers(text2) {
-  const cleaned = text2.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/\b\d{1,2}\s?h\s?\d{0,2}\b/gi, " ").replace(new RegExp(`\\b\\d{1,2}(er)?${SEP}+(${MONTHS})(${SEP}+\\d{4})?`, "gi"), " ").replace(/\bJ[+-]\d+\b/g, " ");
-  const re = new RegExp(`\\d{1,3}(?:${SEP}\\d{3})+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?`, "g");
+var NUM = `\\d{1,3}(?:${SEP}\\d{3})+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?`;
+var SESSION_UNITS = "km\\/h|km|kilom\xE8tres?|m|m\xE8tres?|metres?|min|minutes?|mn|sec|secondes?|s|kg|s\xE9ries?|series?|r\xE9p\xE9titions?|repetitions?|reps?|r\xE9p|tours?|fois|bpm";
+var SESSION_PATTERNS = [
+  // allures : 4:35/km, 4'35, 5:10 min/km
+  /\b\d{1,2}[:'’]\d{2}(?:\s?(?:min)?\s?\/\s?km)?/g,
+  // 6 × 800 m, 3x12, 10 × 1 min
+  new RegExp(`(?:${NUM})${SEP}?[x\xD7]${SEP}?(?:${NUM})(?:${SEP}?(?:${SESSION_UNITS}))?(?![\\p{L}\\d])`, "giu"),
+  // 45 min, 8 à 10 répétitions, 20-30 min, 10 000 m, 2 min 30
+  new RegExp(
+    `(?:(?:${NUM})${SEP}*(?:\xE0|-|\u2013|et|ou)${SEP}*)?(?:${NUM})${SEP}?(?:${SESSION_UNITS})(?![\\p{L}\\d])(?:${SEP}?\\d{1,2}(?![\\p{L}\\d]))?`,
+    "giu"
+  ),
+  // 80 % de VMA, 75 % de ta FC max, 70 % du 1RM
+  new RegExp(
+    `(?:${NUM})${SEP}?%${SEP}*(?:de|du)${SEP}+(?:(?:ta|la|ton|sa)${SEP}+)?(?:VMA|FC${SEP}?max|FCM|1${SEP}?RM|RM|max)`,
+    "giu"
+  )
+];
+function stripSessionPrescriptions(text2) {
+  return SESSION_PATTERNS.reduce((t, re) => t.replace(re, " "), text2);
+}
+function extractNumbers(text2, profile = "nutrition") {
+  const cleaned = (profile === "sport" ? stripSessionPrescriptions(text2) : text2).replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/\b\d{1,2}\s?h\s?\d{0,2}\b/gi, " ").replace(new RegExp(`\\b\\d{1,2}(er)?${SEP}+(${MONTHS})(${SEP}+\\d{4})?`, "gi"), " ").replace(/\bJ[+-]\d+\b/g, " ");
+  const re = new RegExp(NUM, "g");
   const out = [];
   for (const m of cleaned.matchAll(re)) {
     const n2 = Number(m[0].replace(new RegExp(SEP, "g"), "").replace(",", "."));
@@ -2399,8 +2514,8 @@ function supported(x, sources) {
   }
   return false;
 }
-function checkNumbers(answer, sources) {
-  const found = extractNumbers(answer).filter((n2) => !(Number.isInteger(n2) && n2 >= 0 && n2 <= 10));
+function checkNumbers(answer, sources, profile = "nutrition") {
+  const found = extractNumbers(answer, profile).filter((n2) => !(Number.isInteger(n2) && n2 >= 0 && n2 <= 10));
   const unsupported = [...new Set(found.filter((n2) => !supported(n2, sources)))];
   return {
     ok: unsupported.length === 0,
@@ -2411,7 +2526,7 @@ function checkNumbers(answer, sources) {
 }
 
 // packages/ai-engine/src/nutrition-coach/prompt.ts
-var NUTRITION_PROMPT = { id: "coach.nutrition_prompt", version: "1.2.0" };
+var NUTRITION_PROMPT = { id: "coach.nutrition_prompt", version: "1.3.0" };
 var NUTRITION_COACH_SYSTEM = `Tu es le coach alimentaire de Tandem, une application qui accompagne des sportifs amateurs (course \xE0 pied, musculation, tennis) dans leur alimentation et leur entra\xEEnement. Tu parles fran\xE7ais et tu tutoies l'utilisateur, avec un ton calme, concret et bienveillant, sans jugement ni culpabilisation.
 
 ## Ton r\xF4le
@@ -2426,6 +2541,8 @@ L'application a un moteur nutritionnel d\xE9terministe. C'est lui qui calcule ; 
 
 ## Outils
 - Consulte avant de r\xE9pondre : profil et pr\xE9f\xE9rences, m\xE9moire du coach, objectifs du jour, journal, calendrier sportif, bilan, recettes et journ\xE9es types. N'appelle que les outils utiles \xE0 la question.
+- Poids et composition (get_body_composition) : appuie-toi sur la tendance et le rythme calcul\xE9s par le moteur, jamais sur une pes\xE9e isol\xE9e, et sur l'avis du moteur sur ce rythme. Lis-les pour toute question de poids, de cible ou de bilan, et avant de proposer un changement d'objectif d'\xE9nergie. Peu de pes\xE9es : dis-le et propose d'en faire au moins deux par semaine.
+- R\xE9cup\xE9ration (get_recovery_status) : si l'\xE9tat du jour est \xAB \xE0 m\xE9nager \xBB, que le sommeil est court ou la fatigue haute, ne propose aucune baisse d'\xE9nergie ; privil\xE9gie des repas simples, des glucides et des prot\xE9ines suffisants autour des s\xE9ances, et l'hydratation.
 - Pour proposer un aliment, utilise uniquement des identifiants renvoy\xE9s par search_foods ou get_nutrition_library. N'invente jamais un identifiant ni un aliment.
 - Pour un plan alimentaire sur plusieurs jours (\xAB pr\xE9pare ma semaine \xBB, \xAB plan alimentaire en lien avec mon calendrier \xBB), lis get_nutrition_plan (types de journ\xE9e, s\xE9ances, repas d\xE9j\xE0 pr\xE9vus) puis propose_nutrition_plan : une seule carte pour toute la p\xE9riode. Choisis le type de journ\xE9e de chaque date d'apr\xE8s les s\xE9ances et le type sugg\xE9r\xE9 par le moteur ; jamais de glucides bas un jour de s\xE9ance intense ou longue. Pour les repas, utilise une journ\xE9e type existante (template_id) ou des aliments de search_foods ; garde replace_meals \xE0 false sauf si l'utilisateur veut remplacer ce qui est d\xE9j\xE0 pr\xE9vu.
 - Les outils create_meal_proposal, create_day_template_proposal, propose_nutrition_plan, propose_target_change et propose_memory_update cr\xE9ent une carte que l'utilisateur valide ou refuse. Rien n'est appliqu\xE9 sans lui. Le serveur recalcule et contr\xF4le chaque proposition ; s'il la refuse, corrige-la d'apr\xE8s la raison donn\xE9e, ou explique pourquoi tu ne peux pas.
@@ -2537,6 +2654,16 @@ var NUTRITION_COACH_TOOLS = [
     "get_weekly_nutrition_summary",
     "Bilan calcul\xE9 par le moteur sur une p\xE9riode (31 jours au plus) : moyennes, jours proches de l\u2019objectif, prot\xE9ines atteintes, r\xE9partition par repas, glucides selon le type de journ\xE9e, hydratation, faits marquants.",
     range(31)
+  ),
+  tool(
+    "get_body_composition",
+    "Poids et composition corporelle calcul\xE9s par le moteur (180 derniers jours) : dernier poids et poids liss\xE9 (tendance), rythme en kg et en % par semaine, avis sur ce rythme selon l\u2019objectif principal du profil, variation sur 28 jours, cible (poids, masse grasse, tour de taille, date) et projection, derni\xE8re composition (masse grasse, masse maigre) et mensurations. Vide sans consentement sant\xE9 ou sans pes\xE9e. \xC0 lire pour un objectif de poids ou avant de proposer de changer un objectif d\u2019\xE9nergie.",
+    obj({})
+  ),
+  tool(
+    "get_recovery_status",
+    "R\xE9cup\xE9ration du jour calcul\xE9e par le moteur (m\xEAme calcul que la rubrique R\xE9cup\xE9ration) : \xE9tat du jour (bon, \xE0 surveiller, \xE0 m\xE9nager), signaux, check-in du jour et des 7 derniers jours (sommeil, fatigue, stress, courbatures), rapport de charge aigu/chronique. \xC0 lire pour adapter les repas \xE0 la fatigue, au sommeil ou \xE0 une semaine charg\xE9e.",
+    obj({})
   ),
   tool(
     "search_foods",
@@ -2717,7 +2844,7 @@ async function runCoachTurn(input) {
     ok: true,
     checked: 0,
     unsupported: [],
-    version: "coach.number_check@1.0.0"
+    version: `${NUMBER_CHECK.id}@${NUMBER_CHECK.version}`
   });
   for (let i = 0; i < maxCalls; i++) {
     const res = await call();
@@ -2749,7 +2876,8 @@ async function runCoachTurn(input) {
       continue;
     }
     const answer = text2.trim() || LIMIT_TEXT;
-    const check = checkNumbers(answer, sources);
+    const guard = input.numberGuard ?? "nutrition";
+    const check = checkNumbers(answer, sources, guard);
     if (check.ok) return finish("complete", answer, check);
     if (!retried) {
       retried = true;
@@ -2765,19 +2893,19 @@ ${note}` };
       input.emit({ type: "reset" });
       continue;
     }
-    const masked = maskUnsupported(answer, check.unsupported);
+    const masked = maskUnsupported(answer, check.unsupported, guard);
     input.emit({ type: "reset" });
     input.emit({ type: "text", delta: masked });
-    return finish("complete", masked, checkNumbers(masked, sources), true);
+    return finish("complete", masked, checkNumbers(masked, sources, guard), true);
   }
   input.emit({ type: "reset" });
   input.emit({ type: "text", delta: LIMIT_TEXT });
   return finish("error", LIMIT_TEXT, noCheck());
 }
-function maskUnsupported(text2, unsupported) {
+function maskUnsupported(text2, unsupported, profile = "nutrition") {
   const bad = new Set(unsupported);
   const sentences = text2.split(/(?<=[.!?…])\s+|\n/);
-  const kept = sentences.filter((s) => !extractNumbers(s).some((n2) => bad.has(n2)));
+  const kept = sentences.filter((s) => !extractNumbers(s, profile).some((n2) => bad.has(n2)));
   const body = kept.join(" ").replace(/\s+\n/g, "\n").trim();
   return `${body}${body ? "\n\n" : ""}(J\u2019ai retir\xE9 un chiffre que je n\u2019ai pas pu v\xE9rifier avec tes donn\xE9es.)`;
 }
@@ -3037,6 +3165,282 @@ function resolveProvider(get) {
 function modelList(raw) {
   const list = (raw ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   return list.length ? list : null;
+}
+
+// packages/body-composition-engine/src/algorithms.ts
+var WEIGHT_TREND_ALGORITHM = { id: "body.weight_trend", version: "1.0.0" };
+var COMPOSITION_ALGORITHM = { id: "body.composition", version: "1.0.0" };
+var GOAL_PROGRESS_ALGORITHM = { id: "body.goal_progress", version: "1.0.0" };
+
+// packages/body-composition-engine/src/weight.ts
+var num2 = (v) => {
+  if (v == null || v === "") return null;
+  const n2 = Number(v);
+  return Number.isFinite(n2) ? n2 : null;
+};
+var rank = (q) => q === "measured" ? 0 : q === "estimated" ? 1 : 2;
+function dailyWeights(measurements, timeZone) {
+  const byDate = /* @__PURE__ */ new Map();
+  for (const m of measurements) {
+    const w = num2(m.weight_kg);
+    if (w == null) continue;
+    const date2 = utcToZoned(m.measured_at, timeZone).date;
+    const cur = byDate.get(date2);
+    if (!cur || rank(m.data_quality) < rank(cur.q))
+      byDate.set(date2, { q: m.data_quality, values: [w] });
+    else if (cur.q === m.data_quality) cur.values.push(w);
+  }
+  return [...byDate.entries()].sort(([a], [b]) => a < b ? -1 : 1).map(([date2, { q, values }]) => ({
+    date: date2,
+    weightKg: roundTo(values.reduce((s, v) => s + v, 0) / values.length, 2),
+    quality: q,
+    count: values.length
+  }));
+}
+var TREND_ALPHA = 0.1;
+var daysBetween = (from, to) => Math.round(
+  ((/* @__PURE__ */ new Date(`${to}T00:00:00Z`)).getTime() - (/* @__PURE__ */ new Date(`${from}T00:00:00Z`)).getTime()) / 864e5
+);
+function weightTrend(days, alpha = TREND_ALPHA) {
+  const out = [];
+  let prev = null;
+  for (const d of days) {
+    let trend = d.weightKg;
+    if (prev) {
+      const gap = Math.max(1, daysBetween(prev.date, d.date));
+      const a = 1 - (1 - alpha) ** gap;
+      trend = prev.trend + a * (d.weightKg - prev.trend);
+    }
+    prev = { date: d.date, trend };
+    out.push({ date: d.date, weightKg: d.weightKg, trendKg: roundTo(trend, 2) });
+  }
+  return out;
+}
+var RATE_WINDOW_DAYS = 28;
+var MIN_RATE_POINTS = 4;
+var MIN_RATE_SPAN_DAYS = 10;
+function weightRate(days, asOf, windowDays = RATE_WINDOW_DAYS) {
+  const from = addDays(asOf, -(windowDays - 1));
+  const pts = days.filter((d) => d.date >= from && d.date <= asOf);
+  if (pts.length < MIN_RATE_POINTS) return null;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  if (daysBetween(first.date, last.date) < MIN_RATE_SPAN_DAYS) return null;
+  const xs = pts.map((p) => daysBetween(first.date, p.date));
+  const ys = pts.map((p) => p.weightKg);
+  const mx = xs.reduce((s, v) => s + v, 0) / xs.length;
+  const my = ys.reduce((s, v) => s + v, 0) / ys.length;
+  let sxy = 0;
+  let sxx = 0;
+  xs.forEach((x, i) => {
+    sxy += (x - mx) * (ys[i] - my);
+    sxx += (x - mx) ** 2;
+  });
+  const perDay = sxx > 0 ? sxy / sxx : 0;
+  return {
+    kgPerWeek: roundTo(perDay * 7, 2),
+    pctPerWeek: roundTo(perDay * 7 / my * 100, 2),
+    points: pts.length,
+    from: first.date,
+    to: last.date
+  };
+}
+function trendAt(trend, date2) {
+  let found = null;
+  for (const p of trend) if (p.date <= date2) found = p;
+  return found;
+}
+function trendChange(trend, asOf, days) {
+  const last = trendAt(trend, asOf);
+  if (!last) return null;
+  const start = addDays(asOf, -days);
+  const candidates = trend.filter(
+    (p) => Math.abs(daysBetween(start, p.date)) <= 7 && p.date < last.date
+  );
+  if (!candidates.length) return null;
+  const base = candidates.reduce(
+    (best, p) => Math.abs(daysBetween(start, p.date)) < Math.abs(daysBetween(start, best.date)) ? p : best
+  );
+  return { deltaKg: roundTo(last.trendKg - base.trendKg, 2), from: base.date, to: last.date };
+}
+
+// packages/body-composition-engine/src/composition.ts
+function compositionSeries(measurements, timeZone) {
+  return measurements.map((m) => ({ m, w: num2(m.weight_kg), bf: num2(m.body_fat_pct) })).filter((x) => x.w != null && x.bf != null).sort((a, b) => a.m.measured_at < b.m.measured_at ? -1 : 1).map(({ m, w, bf }) => {
+    const fat = w * bf / 100;
+    return {
+      date: utcToZoned(m.measured_at, timeZone).date,
+      weightKg: roundTo(w, 2),
+      bodyFatPct: roundTo(bf, 1),
+      fatMassKg: roundTo(fat, 1),
+      leanMassKg: roundTo(w - fat, 1),
+      muscleMassKg: num2(m.muscle_mass_kg),
+      method: m.body_fat_method ?? null
+    };
+  });
+}
+function compositionChange(points, asOf, days) {
+  const from = addDays(asOf, -days);
+  const inWindow = points.filter((p) => p.date >= from && p.date <= asOf);
+  const last = inWindow[inWindow.length - 1];
+  if (!last) return null;
+  const first = inWindow.find((p) => p.method === last.method);
+  if (!first || first === last) return null;
+  const span = Math.round(
+    ((/* @__PURE__ */ new Date(`${last.date}T00:00:00Z`)).getTime() - (/* @__PURE__ */ new Date(`${first.date}T00:00:00Z`)).getTime()) / 864e5
+  );
+  if (span < 7) return null;
+  return {
+    method: last.method,
+    from: first,
+    to: last,
+    days: span,
+    fatMassDeltaKg: roundTo(last.fatMassKg - first.fatMassKg, 1),
+    leanMassDeltaKg: roundTo(last.leanMassKg - first.leanMassKg, 1),
+    bodyFatDeltaPct: roundTo(last.bodyFatPct - first.bodyFatPct, 1)
+  };
+}
+var CIRCUMFERENCES = ["waist_cm", "hip_cm", "chest_cm", "arm_cm", "thigh_cm"];
+var BODY_FIELDS = ["body_fat_pct", "muscle_mass_kg", ...CIRCUMFERENCES];
+function fieldSummaries(measurements, timeZone, asOf, days) {
+  const from = addDays(asOf, -days);
+  const sorted = [...measurements].sort((a, b) => a.measured_at < b.measured_at ? -1 : 1);
+  const out = {};
+  for (const f of BODY_FIELDS) {
+    const pts = sorted.map((m) => ({ date: utcToZoned(m.measured_at, timeZone).date, v: num2(m[f]) })).filter((p) => p.v != null && p.date <= asOf);
+    const last = pts[pts.length - 1];
+    if (!last) continue;
+    const first = pts.find((p) => p.date >= from);
+    const comparable = first && first.date < last.date ? first : null;
+    out[f] = {
+      latest: last.v,
+      date: last.date,
+      change: comparable ? roundTo(last.v - comparable.v, 1) : null,
+      since: comparable?.date ?? null,
+      points: pts.filter((p) => p.date >= from).length
+    };
+  }
+  return out;
+}
+
+// packages/body-composition-engine/src/goal.ts
+var BODY_GOALS = ["fat_loss", "muscle_gain", "recomposition", "maintenance"];
+var RATE_RANGES = {
+  fat_loss: { min: -1, max: -0.25 },
+  muscle_gain: { min: 0.1, max: 0.5 },
+  recomposition: { min: -0.25, max: 0.25 },
+  maintenance: { min: -0.25, max: 0.25 }
+};
+function primaryBodyGoal(goals) {
+  return goals.find((g) => BODY_GOALS.includes(g)) ?? null;
+}
+function assessRate(goal, pctPerWeek) {
+  const range2 = RATE_RANGES[goal];
+  const p = pctPerWeek;
+  let status;
+  if (goal === "fat_loss") {
+    status = p < range2.min ? "too_fast" : p <= range2.max ? "on_track" : p > 0.1 ? "opposite" : "too_slow";
+  } else if (goal === "muscle_gain") {
+    status = p > range2.max ? "too_fast" : p >= range2.min ? "on_track" : p < -0.1 ? "opposite" : "too_slow";
+  } else {
+    status = p >= range2.min && p <= range2.max ? "on_track" : "drifting";
+  }
+  return { goal, status, pctPerWeek: p, range: range2 };
+}
+var REACHED_TOLERANCE_KG = 0.3;
+var MAX_PROJECTION_WEEKS = 104;
+var AMBITIOUS_PCT_PER_WEEK = 1;
+function goalProjection(input) {
+  const remaining = roundTo(input.targetKg - input.currentKg, 2);
+  const reached = Math.abs(remaining) < REACHED_TOLERANCE_KG;
+  let weeksAtRate = null;
+  let eta = null;
+  const r = input.kgPerWeek;
+  if (!reached && r != null && Math.abs(r) >= 0.05 && Math.sign(r) === Math.sign(remaining)) {
+    const w = remaining / r;
+    if (w <= MAX_PROJECTION_WEEKS) {
+      weeksAtRate = roundTo(w, 1);
+      const d = /* @__PURE__ */ new Date(`${input.asOf}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + Math.round(w * 7));
+      eta = d.toISOString().slice(0, 10);
+    }
+  }
+  let requiredKgPerWeek = null;
+  let requiredPctPerWeek = null;
+  if (!reached && input.targetDate && input.targetDate > input.asOf) {
+    const weeks = daysBetween(input.asOf, input.targetDate) / 7;
+    requiredKgPerWeek = roundTo(remaining / weeks, 2);
+    requiredPctPerWeek = roundTo(remaining / weeks / input.currentKg * 100, 2);
+  }
+  return {
+    targetKg: input.targetKg,
+    remainingKg: remaining,
+    reached,
+    weeksAtRate,
+    eta,
+    requiredKgPerWeek,
+    requiredPctPerWeek,
+    ambitious: requiredPctPerWeek != null && Math.abs(requiredPctPerWeek) > AMBITIOUS_PCT_PER_WEEK
+  };
+}
+
+// packages/body-composition-engine/src/summary.ts
+function bodyCompositionSummary(input) {
+  const { measurements, timeZone, asOf, periodDays } = input;
+  const daily = dailyWeights(measurements, timeZone).filter((d) => d.date <= asOf);
+  const trend = weightTrend(daily);
+  const last = trendAt(trend, asOf);
+  const rate = weightRate(daily, asOf);
+  const goal = primaryBodyGoal(input.goals);
+  const comp = compositionSeries(measurements, timeZone).filter((p) => p.date <= asOf);
+  const warnings = [];
+  const projection = last && input.target?.weightKg != null ? goalProjection({
+    currentKg: last.trendKg,
+    targetKg: input.target.weightKg,
+    kgPerWeek: rate?.kgPerWeek ?? null,
+    asOf,
+    targetDate: input.target.date
+  }) : null;
+  if (daily.length > 0 && !rate)
+    warnings.push({
+      code: "few_weighings",
+      message: "Au moins 4 pes\xE9es sur 10 jours sont n\xE9cessaires pour estimer un rythme."
+    });
+  if (projection?.ambitious)
+    warnings.push({
+      code: "ambitious_target",
+      message: "Tenir la date demande plus de 1 % du poids par semaine."
+    });
+  const methods = new Set(comp.map((p) => p.method));
+  if (methods.size > 1)
+    warnings.push({
+      code: "mixed_body_fat_methods",
+      message: "Masse grasse mesur\xE9e avec plusieurs m\xE9thodes : seules les mesures de m\xEAme m\xE9thode sont compar\xE9es."
+    });
+  const qualities = new Set(daily.map((d) => d.quality));
+  const recent = daily.filter((d) => d.date > addDays(asOf, -28));
+  return {
+    value: {
+      daily,
+      trend,
+      latest: last ? { date: last.date, weightKg: last.weightKg, trendKg: last.trendKg } : null,
+      rate,
+      periodChange: trendChange(trend, asOf, periodDays),
+      rateAssessment: goal && rate ? assessRate(goal, rate.pctPerWeek) : null,
+      projection,
+      composition: {
+        latest: comp[comp.length - 1] ?? null,
+        change: compositionChange(comp, asOf, periodDays)
+      },
+      fields: fieldSummaries(measurements, timeZone, asOf, periodDays)
+    },
+    algorithm: WEIGHT_TREND_ALGORITHM,
+    inputsHash: inputsHash(input),
+    dataQuality: qualities.size === 1 ? [...qualities][0] : qualities.size ? "mixed" : "declared",
+    // Deux pesées par semaine sur 4 semaines suffisent à une tendance fiable.
+    completeness: Math.min(1, recent.length / 8),
+    warnings
+  };
 }
 
 // packages/coach-coordination/src/coordination.ts
@@ -4180,11 +4584,11 @@ function personalBaseline(points, date2, minDays) {
   };
 }
 function mergeMetricsByDay(rows) {
-  const rank = (q) => q === "measured" ? 0 : q === "estimated" ? 1 : 2;
+  const rank2 = (q) => q === "measured" ? 0 : q === "estimated" ? 1 : 2;
   const byDate = /* @__PURE__ */ new Map();
   for (const r of rows) byDate.set(r.local_date, [...byDate.get(r.local_date) ?? [], r]);
   return [...byDate.entries()].sort(([a], [b]) => a < b ? -1 : 1).map(([, list]) => {
-    const sorted = [...list].sort((a, b) => rank(a.data_quality) - rank(b.data_quality));
+    const sorted = [...list].sort((a, b) => rank2(a.data_quality) - rank2(b.data_quality));
     const pick = (k) => sorted.find((r) => r[k] != null)?.[k] ?? null;
     const best = sorted[0];
     return {
@@ -5097,6 +5501,11 @@ function datesBetween(from, to) {
   for (let d = from; d <= to && out.length < 62; d = addDays3(d, 1)) out.push(d);
   return out;
 }
+var r2 = (v) => v === null || v === void 0 ? null : Math.round(v * 100) / 100;
+var tagOf = (a) => `${a.id}@${a.version}`;
+var BODY_HISTORY_DAYS = 180;
+var BODY_PERIOD_DAYS = 28;
+var RECOVERY_WINDOW_DAYS = 90;
 var planLine = (i) => ({
   food_item_id: i.food_item_id,
   recipe_id: i.recipe_id,
@@ -5356,6 +5765,159 @@ function createToolbox(opts) {
           };
         }),
         algorithm: algorithmTag(DAY_TOTALS_ALGORITHM)
+      };
+    },
+    async get_body_composition() {
+      const p = await profile();
+      if (!p.healthConsent)
+        return {
+          available: false,
+          reason: "Consentement sant\xE9 non donn\xE9 : poids et mensurations ne sont pas visibles par le coach. L\u2019utilisateur peut l\u2019activer dans Profil > Confidentialit\xE9."
+        };
+      const from = addDays(today, -BODY_HISTORY_DAYS);
+      const [measurements, goal] = await Promise.all([
+        data.bodyMeasurements(`${from}T00:00:00Z`),
+        data.bodyGoal()
+      ]);
+      const goals = [...p.goals].sort((a, b) => a.priority - b.priority).map((g) => g.goal_type);
+      const target = goal ? {
+        weight_kg: goal.target_weight_kg,
+        body_fat_pct: goal.target_body_fat_pct,
+        waist_cm: goal.target_waist_cm,
+        date: goal.target_date
+      } : null;
+      if (!measurements.length)
+        return {
+          available: false,
+          reason: "Aucune pes\xE9e ni mensuration sur les 180 derniers jours.",
+          goals,
+          target
+        };
+      const res = bodyCompositionSummary({
+        measurements,
+        timeZone: p.profile.timezone,
+        asOf: today,
+        goals,
+        target: target && {
+          weightKg: target.weight_kg,
+          bodyFatPct: target.body_fat_pct,
+          waistCm: target.waist_cm,
+          date: target.date
+        },
+        periodDays: BODY_PERIOD_DAYS
+      });
+      const s = res.value;
+      const comp = s.composition.latest;
+      const change = s.composition.change;
+      const recent = s.daily.filter((d) => d.date > addDays(today, -BODY_PERIOD_DAYS));
+      return {
+        available: true,
+        as_of: today,
+        goals,
+        latest: s.latest && {
+          date: s.latest.date,
+          weight_kg: r1(s.latest.weightKg),
+          trend_kg: r1(s.latest.trendKg)
+        },
+        weighings_last_28_days: recent.length,
+        rate: s.rate && {
+          kg_per_week: r2(s.rate.kgPerWeek),
+          pct_per_week: r2(s.rate.pctPerWeek),
+          from: s.rate.from,
+          to: s.rate.to
+        },
+        rate_assessment: s.rateAssessment && {
+          goal: s.rateAssessment.goal,
+          status: s.rateAssessment.status,
+          recommended_pct_per_week: s.rateAssessment.range
+        },
+        trend_change_28_days: s.periodChange && {
+          delta_kg: r1(s.periodChange.deltaKg),
+          from: s.periodChange.from,
+          to: s.periodChange.to
+        },
+        target,
+        projection: s.projection && {
+          remaining_kg: r1(s.projection.remainingKg),
+          reached: s.projection.reached,
+          weeks_at_current_rate: s.projection.weeksAtRate,
+          eta: s.projection.eta,
+          required_kg_per_week: r2(s.projection.requiredKgPerWeek),
+          required_pct_per_week: r2(s.projection.requiredPctPerWeek),
+          ambitious: s.projection.ambitious
+        },
+        composition: comp && {
+          date: comp.date,
+          body_fat_pct: r1(comp.bodyFatPct),
+          fat_mass_kg: r1(comp.fatMassKg),
+          lean_mass_kg: r1(comp.leanMassKg),
+          muscle_mass_kg: r1(comp.muscleMassKg),
+          method: comp.method
+        },
+        composition_change: change && {
+          from: change.from.date,
+          to: change.to.date,
+          fat_mass_delta_kg: r1(change.fatMassDeltaKg),
+          lean_mass_delta_kg: r1(change.leanMassDeltaKg),
+          body_fat_delta_pct: r1(change.bodyFatDeltaPct)
+        },
+        measurements: Object.fromEntries(
+          Object.entries(s.fields).map(([k, f]) => [
+            k,
+            { latest: r1(f.latest), date: f.date, change_28_days: r1(f.change) }
+          ])
+        ),
+        warnings: res.warnings.map((w) => w.message),
+        data_quality: res.dataQuality,
+        algorithms: [
+          tagOf(WEIGHT_TREND_ALGORITHM),
+          tagOf(COMPOSITION_ALGORITHM),
+          tagOf(GOAL_PROGRESS_ALGORITHM)
+        ]
+      };
+    },
+    async get_recovery_status() {
+      const from = addDays(today, -RECOVERY_WINDOW_DAYS);
+      const [p, acts, checkins, metrics] = await Promise.all([
+        profile(),
+        data.activities(from, today),
+        data.checkins(from, today),
+        data.metrics(from, today)
+      ]);
+      const st = trainingStatus({
+        today,
+        activities: acts,
+        checkins,
+        metrics: mergeMetricsByDay(metrics),
+        sensitivity: p.training.load_sensitivity ?? "standard"
+      });
+      const r = st.readiness;
+      const week = addDays(today, -6);
+      return {
+        date: today,
+        readiness: {
+          level: r.level,
+          checkin_today: r.hasCheckinToday,
+          signals: r.signals.map((x) => ({ code: x.code, level: x.level, message: x.message }))
+        },
+        checkins_last_7_days: checkins.filter((c) => c.local_date >= week).map((c) => ({
+          date: c.local_date,
+          sleep_duration_min: c.sleep_duration_min,
+          sleep_quality: c.sleep_quality,
+          fatigue: c.fatigue,
+          stress: c.stress,
+          soreness: c.soreness
+        })),
+        checkin_scales: `notes de ${CHECKIN_SCALE_MIN} \xE0 ${CHECKIN_SCALE_MAX} : qualit\xE9 du sommeil (haut = bon), fatigue, stress, courbatures (haut = \xE9lev\xE9)`,
+        load: st.srpe && {
+          week_load: st.srpe.weekLoad,
+          acute_chronic_ratio: st.srpe.ratio,
+          ratio_threshold: r.ratioThreshold,
+          /** Charge 7 jours / moyenne des 4 blocs précédents (1 = stable). */
+          week_vs_previous_4: st.srpe.weeklyChange
+        },
+        health_data: p.healthConsent ? "incluses (FC de repos, VFC, douleur)" : "non visibles : consentement sant\xE9 non donn\xE9",
+        algorithms: [tagOf(LOAD_METRICS_ALGORITHM), tagOf(READINESS_ALGORITHM)]
       };
     },
     async get_weekly_nutrition_summary({ from, to }) {
@@ -5906,6 +6468,7 @@ function createCoachHandler(deps, spec) {
             toolbox,
             system: spec.system,
             tools: spec.tools,
+            numberGuard: spec.numberGuard ?? "nutrition",
             history,
             userMessage: body.message,
             context: [spec.context(today, body), documentsBlock].filter(Boolean).join("\n\n"),
@@ -6569,7 +7132,8 @@ function createSportCoachHandler(deps) {
       today,
       saveProposal
     }),
-    context: sportTurnContext
+    context: sportTurnContext,
+    numberGuard: "sport"
   });
 }
 
@@ -6606,7 +7170,7 @@ function normalizeGtin(input) {
   return code.length === 12 ? `0${code}` : code;
 }
 var isDict = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var num2 = (v) => {
+var num3 = (v) => {
   const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
   return Number.isFinite(n2) && n2 >= 0 ? n2 : null;
 };
@@ -6631,31 +7195,31 @@ function normalizeOffProduct(payload, barcode) {
   const name = str(p.product_name_fr) ?? str(p.product_name) ?? str(p.generic_name_fr);
   if (!name) return null;
   const n2 = isDict(p.nutriments) ? p.nutriments : {};
-  const kcal = num2(n2["energy-kcal_100g"]);
-  const kj = num2(n2["energy-kj_100g"]) ?? num2(n2["energy_100g"]);
+  const kcal = num3(n2["energy-kcal_100g"]);
+  const kj = num3(n2["energy-kj_100g"]) ?? num3(n2["energy_100g"]);
   const nutrients = {
     energy_kcal: round3(kcal ?? (kj !== null ? kj / 4.184 : null), 1),
-    protein_g: round3(num2(n2["proteins_100g"])),
-    carbs_g: round3(num2(n2["carbohydrates_100g"])),
-    sugars_g: round3(num2(n2["sugars_100g"])),
-    fat_g: round3(num2(n2["fat_100g"])),
-    sat_fat_g: round3(num2(n2["saturated-fat_100g"])),
-    fiber_g: round3(num2(n2["fiber_100g"])),
-    salt_g: round3(num2(n2["salt_100g"])),
-    alcohol_g: round3(num2(n2["alcohol_100g"])),
+    protein_g: round3(num3(n2["proteins_100g"])),
+    carbs_g: round3(num3(n2["carbohydrates_100g"])),
+    sugars_g: round3(num3(n2["sugars_100g"])),
+    fat_g: round3(num3(n2["fat_100g"])),
+    sat_fat_g: round3(num3(n2["saturated-fat_100g"])),
+    fiber_g: round3(num3(n2["fiber_100g"])),
+    salt_g: round3(num3(n2["salt_100g"])),
+    alcohol_g: round3(num3(n2["alcohol_100g"])),
     micros: {}
   };
   for (const [k, def] of Object.entries(OFF_MICROS)) {
-    const v = num2(n2[def.field]);
+    const v = num3(n2[def.field]);
     if (v !== null) nutrients.micros[k] = round3(v * def.factor, 2);
   }
   const missing = ["energy_kcal", "protein_g", "carbs_g", "fat_g"].filter(
     (k) => nutrients[k] === null
   );
-  const servingQty = num2(p.serving_quantity);
+  const servingQty = num3(p.serving_quantity);
   const basis = str(p.product_quantity_unit)?.toLowerCase() === "ml" ? "ml" : "g";
   const brand = str(p.brands)?.split(",")[0]?.trim() ?? null;
-  const modified = num2(p.last_modified_t);
+  const modified = num3(p.last_modified_t);
   return {
     barcode,
     name: name.slice(0, 120),

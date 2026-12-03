@@ -34,6 +34,7 @@ const rules = {
     '@tandem/coach-coordination',
     '@tandem/training-engine',
     '@tandem/recovery-engine',
+    '@tandem/body-composition-engine',
     '@tandem/api-client',
     '@tandem/integrations',
     '@supabase/supabase-js',
