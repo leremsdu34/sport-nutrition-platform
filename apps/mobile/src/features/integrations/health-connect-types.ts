@@ -16,8 +16,16 @@ export interface HealthConnectAdapter {
   /** Ouvre la feuille d'autorisations ; renvoie les types accordés. */
   requestPermissions(): Promise<HcRecordType[]>;
   grantedPermissions(): Promise<HcRecordType[]>;
-  /** Lit tous les enregistrements autorisés entre deux instants ISO. */
-  read(fromIso: string, toIso: string, granted: readonly HcRecordType[]): Promise<HcRecords>;
+  /**
+   * Lit tous les enregistrements autorisés entre deux instants ISO. `bodyFromIso` avance le
+   * début de la lecture du poids et de la masse grasse (rattrapage après une autorisation).
+   */
+  read(
+    fromIso: string,
+    toIso: string,
+    granted: readonly HcRecordType[],
+    options?: { bodyFromIso?: string },
+  ): Promise<HcRecords>;
   /** Paramètres Health Connect (gérer ou révoquer les autorisations). */
   openSettings(): void;
   /** Révoque toutes les autorisations (effectif au prochain redémarrage de l'app). */

@@ -80,7 +80,7 @@ export const healthConnect: HealthConnectAdapter = {
     return toTypes(granted as { accessType: string; recordType: string }[]);
   },
 
-  async read(fromIso, toIso, granted) {
+  async read(fromIso, toIso, granted, options) {
     await ensureInit();
     const has = new Set(granted);
     const failures: string[] = [];
@@ -108,7 +108,11 @@ export const healthConnect: HealthConnectAdapter = {
     const restingHeartRate = await get('RestingHeartRate');
     const hrv = await get('HeartRateVariabilityRmssd');
     const sleep = await get('SleepSession');
-    const weight = await get('Weight');
+    // Poids et masse grasse : éventuellement sur une période plus longue (autorisation
+    // masse grasse accordée après coup), pour rattraper l'historique de la balance.
+    const bodyFrom = options?.bodyFromIso ?? fromIso;
+    const weight = await get('Weight', bodyFrom);
+    const bodyFat = await get('BodyFat', bodyFrom);
     if (failures.length) console.warn('Health Connect, lectures partielles :', failures);
     // Les résultats de la bibliothèque ont la forme décrite par les types Hc* de
     // @tandem/integrations (champs utiles uniquement) ; la normalisation les revalide.
@@ -123,6 +127,7 @@ export const healthConnect: HealthConnectAdapter = {
       hrv,
       sleep,
       weight,
+      bodyFat,
     } as unknown as HcRecords;
   },
 

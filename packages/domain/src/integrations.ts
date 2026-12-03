@@ -107,12 +107,15 @@ export interface NormalizedDailyMetric {
   externalId: string;
 }
 
+/** Mesure corporelle importée : poids, masse grasse (balance), ou les deux. */
 export interface NormalizedWeight {
   source: ImportSource;
   externalId: string;
   origin: string | null;
   measuredAt: string;
-  weightKg: number;
+  weightKg: number | null;
+  /** Masse grasse en % du poids, mesurée par l'appareil (balance à impédance). */
+  bodyFatPct: number | null;
 }
 
 /** Lot normalisé, prêt pour la planification (doublons) puis l'envoi au serveur. */

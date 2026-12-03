@@ -2,7 +2,7 @@
 -- consentements, sommeil mesuré, suppression des données d'une source.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(48);
 
 insert into auth.users (id, email) values
   ('aaaaaaaa-0000-0000-0000-000000000001', 'a@test.local'),
@@ -95,6 +95,39 @@ select results_eq(
   'réimporter le même lot ne crée rien');
 select is((select count(*)::int from public.activities), 1, 'toujours une seule activité');
 select is((select count(*)::int from public.sleep_records), 1, 'toujours une seule nuit');
+
+-- Masse grasse : avec la pesée de la même balance, seule, ou arrivée après la pesée.
+select results_eq(
+  $$ select (r->>'weights')::int
+     from (select public.import_health_data('health_connect', $j${"activities": [], "sleep": [], "daily": [],
+       "weights": [
+         {"measured_at": "2026-11-29T06:30:00Z", "weight_kg": 71.0, "body_fat_pct": 18.44, "external_id": "hc:w2"},
+         {"measured_at": "2026-11-30T06:30:00Z", "weight_kg": null, "body_fat_pct": 18.9, "external_id": "hc:f3"}]}$j$::jsonb) r) x $$,
+  $$ values (2) $$,
+  'pesée avec masse grasse et masse grasse seule importées');
+select results_eq(
+  $$ select external_id, weight_kg, body_fat_pct, body_fat_method, data_quality::text
+     from public.body_measurements where external_id in ('hc:w2', 'hc:f3') order by external_id $$,
+  $$ values ('hc:f3', null::numeric(5,2), 18.9::numeric(4,1), 'smart_scale', 'measured'),
+            ('hc:w2', 71.00::numeric(5,2), 18.4::numeric(4,1), 'smart_scale', 'measured') $$,
+  'masse grasse mesurée par la balance, arrondie au dixième');
+select results_eq(
+  $$ select (r->>'weights')::int
+     from (select public.import_health_data('health_connect', $j${"activities": [], "sleep": [], "daily": [],
+       "weights": [{"measured_at": "2026-11-28T06:30:00Z", "weight_kg": 71.23, "body_fat_pct": 19.2, "external_id": "hc:w1"}]}$j$::jsonb) r) x $$,
+  $$ values (1) $$,
+  'masse grasse arrivée après coup : la pesée déjà importée la reçoit');
+select results_eq(
+  $$ select weight_kg, body_fat_pct, (select count(*)::int from public.body_measurements)
+     from public.body_measurements where external_id = 'hc:w1' $$,
+  $$ values (71.23::numeric(5,2), 19.2::numeric(4,1), 3) $$,
+  'aucune mesure en double');
+select results_eq(
+  $$ select (r->>'weights')::int
+     from (select public.import_health_data('health_connect', $j${"activities": [], "sleep": [], "daily": [],
+       "weights": [{"measured_at": "2026-11-28T06:30:00Z", "weight_kg": 71.23, "body_fat_pct": 25, "external_id": "hc:w1"}]}$j$::jsonb) r) x $$,
+  $$ values (0) $$,
+  'une masse grasse déjà importée n''est pas réécrite');
 
 -- Le client ne peut pas écrire lui-même une mesure importée.
 select throws_ok(

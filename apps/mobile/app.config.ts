@@ -38,6 +38,7 @@ const HEALTH_CONNECT_READ_PERMISSIONS = [
   'READ_HEART_RATE_VARIABILITY',
   'READ_SLEEP',
   'READ_WEIGHT',
+  'READ_BODY_FAT',
 ].map((p) => `android.permission.health.${p}`);
 
 export default ({ config }: ConfigContext): ExpoConfig => ({

@@ -3,6 +3,7 @@ import {
   utcToZoned,
   type NormalizedActivity,
   type NormalizedBatch,
+  type NormalizedWeight,
   type SportType,
 } from '@tandem/domain';
 import { median } from './normalize';
@@ -56,6 +57,10 @@ export interface HcSleepSession extends HcInterval {
 export interface HcWeight extends HcInstant {
   weight: { inKilograms: number };
 }
+/** Masse grasse en % (0 à 100), écrite par les balances à impédance. */
+export interface HcBodyFat extends HcInstant {
+  percentage: number;
+}
 
 export interface HcRecords {
   sessions: HcExerciseSession[];
@@ -68,6 +73,8 @@ export interface HcRecords {
   hrv: HcHrvRmssd[];
   sleep: HcSleepSession[];
   weight: HcWeight[];
+  /** Absent des lectures faites avant l'autorisation masse grasse. */
+  bodyFat?: HcBodyFat[];
 }
 
 /**
@@ -117,6 +124,7 @@ export const HC_READ_RECORD_TYPES = [
   'HeartRateVariabilityRmssd',
   'SleepSession',
   'Weight',
+  'BodyFat',
 ] as const;
 export type HcRecordType = (typeof HC_READ_RECORD_TYPES)[number];
 
@@ -132,7 +140,14 @@ export const HC_RECORD_LABELS: Record<HcRecordType, string> = {
   HeartRateVariabilityRmssd: 'Variabilité cardiaque',
   SleepSession: 'Sommeil',
   Weight: 'Poids',
+  BodyFat: 'Masse grasse',
 };
+
+/** Types lus sur une période plus longue quand l'autorisation vient d'être accordée. */
+export const HC_BODY_RECORD_TYPES: readonly HcRecordType[] = ['Weight', 'BodyFat'];
+
+/** Écart maximal entre une pesée et la masse grasse de la même balance (même mesure). */
+const BODY_FAT_PAIRING_MS = 10 * 60 * 1000;
 
 /** Les autorisations sans lesquelles la synchronisation n'a pas de sens. */
 export const HC_REQUIRED_RECORD_TYPES: readonly HcRecordType[] = ['ExerciseSession'];
@@ -342,6 +357,11 @@ export function normalizeHealthConnect(records: HcRecords, timeZone: string): No
     });
   }
 
+  // Pesées et masse grasse : une balance écrit les deux au même instant. La masse grasse est
+  // rattachée à la pesée de la même application la plus proche (10 min au plus), pour que
+  // masse grasse et masse maigre se calculent sur le poids de la même mesure ; sinon elle
+  // forme une mesure à part, sans poids.
+  const weights: NormalizedWeight[] = [];
   for (const w of records.weight) {
     const externalId = `hc:${w.metadata?.id ?? w.time}`.slice(0, 128);
     const kg = w.weight.inKilograms;
@@ -349,13 +369,52 @@ export function normalizeHealthConnect(records: HcRecords, timeZone: string): No
       batch.rejected.push({ kind: 'weight', externalId, reason: 'Poids hors limites.' });
       continue;
     }
-    batch.weights.push({
+    weights.push({
       source: 'health_connect',
       externalId,
       origin: originLabel(w.metadata),
       measuredAt: new Date(ms(w.time)).toISOString(),
       weightKg: Math.round(kg * 100) / 100,
+      bodyFatPct: null,
     });
   }
+  const dataOrigin = new Map(
+    records.weight.map((w) => [
+      `hc:${w.metadata?.id ?? w.time}`.slice(0, 128),
+      w.metadata?.dataOrigin ?? null,
+    ]),
+  );
+  const fats = [...(records.bodyFat ?? [])].sort((a, b) => ms(a.time) - ms(b.time));
+  for (const f of fats) {
+    const externalId = `hc:${f.metadata?.id ?? f.time}`.slice(0, 128);
+    const pct = f.percentage;
+    if (!(pct >= 2 && pct <= 70)) {
+      batch.rejected.push({ kind: 'body_fat', externalId, reason: 'Masse grasse hors limites.' });
+      continue;
+    }
+    const value = Math.round(pct * 10) / 10;
+    const t = ms(f.time);
+    const pair = weights
+      .filter(
+        (w) =>
+          w.bodyFatPct === null &&
+          dataOrigin.get(w.externalId) === (f.metadata?.dataOrigin ?? null) &&
+          Math.abs(ms(w.measuredAt) - t) <= BODY_FAT_PAIRING_MS,
+      )
+      .sort((a, b) => Math.abs(ms(a.measuredAt) - t) - Math.abs(ms(b.measuredAt) - t))[0];
+    if (pair) {
+      pair.bodyFatPct = value;
+      continue;
+    }
+    weights.push({
+      source: 'health_connect',
+      externalId,
+      origin: originLabel(f.metadata),
+      measuredAt: new Date(t).toISOString(),
+      weightKg: null,
+      bodyFatPct: value,
+    });
+  }
+  batch.weights.push(...weights);
   return batch;
 }
