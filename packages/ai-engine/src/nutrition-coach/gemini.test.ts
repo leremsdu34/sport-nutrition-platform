@@ -183,4 +183,57 @@ describe('adaptateur Gemini', () => {
     ).rejects.toMatchObject({ status: 400 });
     expect(calls).toBe(1);
   });
+
+  it('diffusion au fil de l’eau : texte par morceaux, contenu brut gardé, usage du dernier morceau', async () => {
+    const chunks = [
+      {
+        candidates: [{ content: { role: 'model', parts: [{ text: 'Réfléchis', thought: true }] } }],
+      },
+      { candidates: [{ content: { role: 'model', parts: [{ text: 'Bon' }] } }] },
+      {
+        candidates: [
+          {
+            content: { role: 'model', parts: [{ text: 'jour !', thoughtSignature: 'SIG' }] },
+            finishReason: 'STOP',
+          },
+        ],
+        usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 8 },
+        modelVersion: 'gemini-y',
+      },
+    ];
+    const sse = chunks.map((c) => `data: ${JSON.stringify(c)}\r\n\r\n`).join('');
+    const enc = new TextEncoder().encode(sse);
+    const urls: string[] = [];
+    const fetchMock = (async (url: string) => {
+      urls.push(url);
+      // Découpage arbitraire du flux, au milieu d'un événement.
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < enc.length; i += 37) c.enqueue(enc.slice(i, i + 37));
+          c.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }) as unknown as typeof fetch;
+    const deltas: string[] = [];
+    const r = await createGeminiModel('k', { fetch: fetchMock })(
+      {
+        system: 'S',
+        messages: [{ role: 'user', text: 'Salut' }],
+        tools: NUTRITION_COACH_TOOLS,
+        effort: 'medium',
+        maxTokens: 1000,
+      },
+      (d) => deltas.push(d),
+    );
+    expect(urls[0]).toContain(':streamGenerateContent?alt=sse');
+    expect(deltas).toEqual(['Bon', 'jour !']);
+    expect(r.message.blocks).toEqual([{ type: 'text', text: 'Bonjour !' }]);
+    expect(r.message.raw).toHaveLength(3);
+    expect(r).toMatchObject({
+      stopReason: 'end_turn',
+      model: 'gemini-y',
+      usage: { input: 120, output: 8 },
+    });
+  });
 });

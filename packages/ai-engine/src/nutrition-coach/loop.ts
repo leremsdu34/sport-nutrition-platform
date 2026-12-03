@@ -102,6 +102,11 @@ export interface TurnInput {
   userMessage: string;
   /** Contexte volatil du tour (date, écran, bilan demandé), envoyé en message système. */
   context: string;
+  /**
+   * Outils de lecture sans entrée lus avant le premier appel et joints au contexte : le modèle
+   * n'a pas à les demander (un aller-retour de moins dans la plupart des tours).
+   */
+  prefetch?: readonly string[];
   effort: Effort;
   emit: (e: CoachStreamEvent) => void;
   maxModelCalls?: number;
@@ -128,18 +133,27 @@ const textMessage = (role: 'user' | 'assistant', text: string): TurnMessage =>
 
 export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
   const maxCalls = input.maxModelCalls ?? 10;
+  const toolsUsed: string[] = [];
+  const prefetched: string[] = [];
+  const pre = await Promise.all(
+    (input.prefetch ?? []).map(async (name) => ({ name, out: await input.toolbox.run(name, {}) })),
+  );
+  for (const { name, out } of pre) {
+    if (out.isError) continue;
+    toolsUsed.push(name);
+    prefetched.push(`<${name}>\n${out.content}\n</${name}>`);
+  }
+  const context = prefetched.length
+    ? `${input.context}\n\nDéjà lu pour ce tour (résultats d’outils, inutile de rappeler ces outils) :\n${prefetched.join('\n')}`
+    : input.context;
   const messages: TurnMessage[] = [
     ...input.history.map((m) => textMessage(m.role, m.content)),
     { role: 'user', text: input.userMessage },
-    { role: 'system', text: input.context },
+    { role: 'system', text: context },
   ];
-  const sources: number[] = [
-    ...extractNumbers(input.userMessage),
-    ...extractNumbers(input.context),
-  ];
+  const sources: number[] = [...extractNumbers(input.userMessage), ...extractNumbers(context)];
   for (const m of input.history) sources.push(...extractNumbers(m.content));
   const usage = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, requests: 0 };
-  const toolsUsed: string[] = [];
   const proposals: TurnResult['proposals'] = [];
   let model: string | null = null;
   let text = '';
@@ -204,19 +218,31 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
       (b): b is Extract<AssistantBlock, { type: 'tool_use' }> => b.type === 'tool_use',
     );
     if (res.stopReason === 'tool_use' && toolUses.length) {
-      const results = [];
+      // Lectures en parallèle (une requête de moins à attendre par outil) ; les propositions,
+      // qui enregistrent une carte, restent dans l'ordre demandé par le modèle.
       for (const use of toolUses) {
         input.emit({ type: 'status', tool: use.name, label: input.toolbox.label(use.name) });
         if (!toolsUsed.includes(use.name)) toolsUsed.push(use.name);
-        const out = await input.toolbox.run(use.name, use.input);
+      }
+      const isRead = (name: string) => name.startsWith('get_') || name === 'search_foods';
+      const outcomes = new Map<number, ToolOutcome>();
+      await Promise.all(
+        toolUses.map(async (use, i) => {
+          if (isRead(use.name)) outcomes.set(i, await input.toolbox.run(use.name, use.input));
+        }),
+      );
+      for (const [i, use] of toolUses.entries())
+        if (!outcomes.has(i)) outcomes.set(i, await input.toolbox.run(use.name, use.input));
+      const results = toolUses.map((use, i) => {
+        const out = outcomes.get(i) as ToolOutcome;
         sources.push(...extractNumbers(out.content));
         if (!out.isError) collectNumbers(use.input, sources);
         if (out.proposal) {
           proposals.push(out.proposal);
           input.emit({ type: 'proposal', proposalId: out.proposal.id, kind: out.proposal.kind });
         }
-        results.push({ id: use.id, name: use.name, content: out.content, isError: out.isError });
-      }
+        return { id: use.id, name: use.name, content: out.content, isError: out.isError };
+      });
       messages.push({ role: 'tool_results', results });
       continue;
     }

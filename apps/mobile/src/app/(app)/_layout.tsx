@@ -2,6 +2,7 @@ import { breakpoints } from '@tandem/ui';
 import { Tabs } from 'expo-router';
 import { View, useWindowDimensions } from 'react-native';
 
+import { useAutoWeeklyReview } from '@/features/coach/autoReview';
 import { CoachButton, QuickAddSheet } from '@/features/navigation/Overlays';
 import { TabBar } from '@/features/navigation/TabBar';
 import { useReminders } from '@/features/notifications/hooks';
@@ -14,6 +15,7 @@ import { LegalGate } from '@/features/privacy/LegalGate';
 export default function AppLayout() {
   const wide = useWindowDimensions().width >= breakpoints.sidebar;
   useReminders();
+  useAutoWeeklyReview();
 
   return (
     <LegalGate>

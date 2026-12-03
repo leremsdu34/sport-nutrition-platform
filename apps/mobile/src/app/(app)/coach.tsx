@@ -33,10 +33,19 @@ const COACHES: readonly CoachKind[] = ['nutrition', 'sport'];
  */
 export default function CoachScreen() {
   const consent = useAiConsent();
-  const params = useLocalSearchParams<{ coach?: string; question?: string }>();
+  const params = useLocalSearchParams<{
+    coach?: string;
+    question?: string;
+    conversation?: string;
+  }>();
   const coach: CoachKind = params.coach === 'sport' ? 'sport' : 'nutrition';
   // Question préparée par une autre rubrique (ex. alerte de coordination) : pré-remplie, jamais envoyée seule.
   const question = typeof params.question === 'string' ? params.question.slice(0, 500) : '';
+  // Conversation à ouvrir (bilan automatique de la semaine depuis l'Accueil).
+  const conversation =
+    typeof params.conversation === 'string' && /^[0-9a-f-]{36}$/i.test(params.conversation)
+      ? params.conversation
+      : null;
   return (
     <SportScreen title="Coach IA" intro={coachIntros[coach]}>
       <View className="flex-row gap-s8" accessibilityRole="tablist">
@@ -52,7 +61,12 @@ export default function CoachScreen() {
       {consent.isPending ? (
         <ActivityIndicator accessibilityLabel="Chargement" />
       ) : consent.granted ? (
-        <Chat key={`${coach}-${question}`} coach={coach} initialDraft={question} />
+        <Chat
+          key={`${coach}-${question}-${conversation ?? ''}`}
+          coach={coach}
+          initialDraft={question}
+          initialConversation={conversation}
+        />
       ) : (
         <Card className="gap-s12">
           <CardHeader title="Activer le coach IA" />
@@ -75,8 +89,16 @@ export default function CoachScreen() {
   );
 }
 
-function Chat({ coach, initialDraft = '' }: { coach: CoachKind; initialDraft?: string }) {
-  const chat = useCoachChat(coach);
+function Chat({
+  coach,
+  initialDraft = '',
+  initialConversation = null,
+}: {
+  coach: CoachKind;
+  initialDraft?: string;
+  initialConversation?: string | null;
+}) {
+  const chat = useCoachChat(coach, initialConversation);
   const conversations = useConversations(coach);
   const messages = useMessages(chat.conversationId);
   const proposals = useProposals(chat.conversationId);

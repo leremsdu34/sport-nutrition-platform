@@ -3,6 +3,7 @@
  * Types partagés par l'app (affichage) et le serveur (Edge Function, ai-engine).
  * Les listes contrôlées par CHECK en base sont vérifiées par test (coach.test.ts).
  */
+import { addDays, startOfWeek } from './training';
 import type { MealSlot } from './nutrition';
 import type { SportType } from './profile';
 import type { ReadinessLevel } from './recovery';
@@ -254,6 +255,8 @@ export const COACH_ERROR_CODES = [
   'REFUSED',
   'UPSTREAM_ERROR',
   'INTERNAL_ERROR',
+  /** Bilan automatique de la semaine déjà fait (ou désactivé). */
+  'ALREADY_DONE',
 ] as const;
 export type CoachErrorCode = (typeof COACH_ERROR_CODES)[number];
 
@@ -282,3 +285,11 @@ export const COACH_TOOL_LABELS: Record<string, string> = {
   get_nutrition_plan: 'ton plan alimentaire',
   propose_nutrition_plan: 'une proposition de plan alimentaire',
 };
+
+/**
+ * Semaine résumée par le bilan automatique : la dernière semaine complète (la semaine en cours
+ * n'est jamais résumée, même son dernier jour). Renvoie son premier jour.
+ */
+export function autoReviewWeek(today: string, weekStartsOn: 1 | 7): string {
+  return addDays(startOfWeek(today, weekStartsOn), -7);
+}

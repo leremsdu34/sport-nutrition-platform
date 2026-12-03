@@ -1,6 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { TandemClient } from '@tandem/api-client';
 import {
+  addDays,
+  autoReviewWeek,
   COACH_DOCUMENT_CONTEXT_CHARS,
   COACH_DOCUMENT_KIND_LABELS,
   COACH_DOCUMENT_MAX_PER_MESSAGE,
@@ -105,6 +107,7 @@ const MESSAGES: Record<CoachErrorCode | 'PROVIDER_LIMIT', string> = {
   REFUSED: 'Le coach ne peut pas répondre à cette demande.',
   UPSTREAM_ERROR: 'Le coach n’a pas pu répondre. Réessaie dans un instant.',
   INTERNAL_ERROR: 'Une erreur est survenue.',
+  ALREADY_DONE: 'Le bilan de cette semaine est déjà prêt.',
 };
 
 function localDate(now: Date, timeZone: string): string {
@@ -121,6 +124,13 @@ function localDate(now: Date, timeZone: string): string {
 }
 
 const WEEKDAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+
+/** Titre d'un bilan automatique : « Bilan de la semaine du 23 novembre ». */
+export function autoReviewTitle(week: string): string {
+  const d = new Date(`${week}T12:00:00Z`);
+  const day = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return `Bilan de la semaine du ${day}`;
+}
 
 /** Contexte volatil du tour (message système après le message de l'utilisateur). */
 export function turnContext(
@@ -159,6 +169,8 @@ export interface CoachSpec {
   context(today: string, req: Pick<CoachMessageRequest, 'screen' | 'preset'>): string;
   /** Profil du contrôle des chiffres (nutrition par défaut). */
   numberGuard?: NumberGuardProfile;
+  /** Lectures jointes d'office au contexte (voir runCoachTurn). */
+  prefetch?: readonly string[];
 }
 
 export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
@@ -174,9 +186,9 @@ export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
         saveProposal,
       }),
     context: turnContext,
+    prefetch: ['get_user_profile', 'get_coach_memory'],
   });
 }
-
 
 export interface ContextDocument {
   name: string;
@@ -278,11 +290,9 @@ export function proposalsContext(
   if (other.length) {
     const o = OTHER_COACH[coach];
     parts.push(
-      [
-        `Validé récemment par l’utilisateur auprès du ${o.name} :`,
-        ...other.map(line),
-        o.read,
-      ].join('\n'),
+      [`Validé récemment par l’utilisateur auprès du ${o.name} :`, ...other.map(line), o.read].join(
+        '\n',
+      ),
     );
   }
   return parts.join('\n\n');
@@ -384,6 +394,31 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       (profile as { timezone?: string } | null)?.timezone ?? 'Europe/Paris',
     );
 
+    // Bilan automatique de la semaine : demandé par l'app, une conversation par coach et par
+    // semaine. Mêmes lectures (jeton de l'utilisateur) qu'un message tapé.
+    let autoWeek: string | null = null;
+    if (body.automatic) {
+      if (body.conversation_id || body.document_ids?.length || body.preset !== 'weekly_review')
+        return fail(req, 400, 'VALIDATION_ERROR', ['automatic']);
+      const { data: prefs } = await client
+        .from('user_preferences')
+        .select('week_starts_on, coach_auto_review')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const pr = prefs as { week_starts_on?: number; coach_auto_review?: boolean } | null;
+      if (pr?.coach_auto_review === false) return fail(req, 409, 'ALREADY_DONE');
+      autoWeek = autoReviewWeek(today, pr?.week_starts_on === 7 ? 7 : 1);
+      const { data: done } = await service
+        .from('coach_conversations')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('coach', spec.kind)
+        .eq('origin', 'auto_weekly')
+        .eq('review_week', autoWeek)
+        .maybeSingle();
+      if (done) return fail(req, 409, 'ALREADY_DONE');
+    }
+
     // Conversation : existante (vérifiée avec la RLS) ou nouvelle.
     let conversationId = body.conversation_id ?? null;
     if (conversationId) {
@@ -397,9 +432,16 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
     } else {
       const { data: conv, error } = await service
         .from('coach_conversations')
-        .insert({ user_id: userId, coach: spec.kind, title: body.message.slice(0, 80) })
+        .insert({
+          user_id: userId,
+          coach: spec.kind,
+          title: autoWeek ? autoReviewTitle(autoWeek) : body.message.slice(0, 80),
+          ...(autoWeek ? { origin: 'auto_weekly', review_week: autoWeek } : {}),
+        })
         .select('id')
         .single();
+      // Deux appareils en même temps : l'index unique garde un seul bilan.
+      if (autoWeek && error?.code === '23505') return fail(req, 409, 'ALREADY_DONE');
       if (error || !conv) {
         // Code Postgres/PostgREST seulement (ex. 42501 = droit manquant), sans donnée personnelle.
         console.error('coach conversation insert failed', error?.code ?? 'no-row', error?.message);
@@ -456,6 +498,9 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       .limit(COACH_DOCUMENT_MAX_PER_MESSAGE);
     const documentsBlock = documentsContext((convDocs ?? []) as ContextDocument[]);
 
+    const autoBlock = autoWeek
+      ? `Bilan préparé automatiquement par l’app (l’utilisateur ne l’a pas tapé) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette période-là (pas les 7 derniers jours). Commence par une phrase qui dit que c’est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concrète pour la semaine qui vient.`
+      : '';
     const proposalCols = 'coach, kind, status, title, created_at, decided_at';
     const { data: ownProposals } = await service
       .from('coach_proposals')
@@ -478,9 +523,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
     const proposalsBlock = proposalsContext(
       spec.kind,
       ((ownProposals ?? []) as ContextProposal[]).slice().reverse(),
-      ((otherProposals ?? []) as ContextProposal[])
-        .filter((p) => p.kind !== 'memory')
-        .reverse(),
+      ((otherProposals ?? []) as ContextProposal[]).filter((p) => p.kind !== 'memory').reverse(),
     );
 
     const toolbox = spec.createToolbox({
@@ -509,9 +552,10 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       },
     });
     const apiKey = env.apiKey;
-    const model = (deps.createModel ?? ((e: CoachEnv) => createModel(e.provider, apiKey, e.model, e.fallbackModels)))(
-      env,
-    );
+    const model = (
+      deps.createModel ??
+      ((e: CoachEnv) => createModel(e.provider, apiKey, e.model, e.fallbackModels))
+    )(env);
     const effort: Effort = body.preset === 'weekly_review' ? 'high' : 'medium';
 
     const encoder = new TextEncoder();
@@ -529,9 +573,10 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             system: spec.system,
             tools: spec.tools,
             numberGuard: spec.numberGuard ?? 'nutrition',
+            prefetch: spec.prefetch ?? [],
             history,
             userMessage: body.message,
-            context: [spec.context(today, body), proposalsBlock, documentsBlock]
+            context: [spec.context(today, body), autoBlock, proposalsBlock, documentsBlock]
               .filter(Boolean)
               .join('\n\n'),
             effort,

@@ -113,6 +113,7 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
     notify_training: p.notify_training,
     notify_nutrition: p.notify_nutrition,
     notify_weekly_review: p.notify_weekly_review,
+    coach_auto_review: p.coach_auto_review,
   });
   const [morning, setMorning] = useState(p.reminder_morning.slice(0, 5));
   const [evening, setEvening] = useState(p.reminder_evening.slice(0, 5));
@@ -248,6 +249,15 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
           value={notify.notify_weekly_review}
           onValueChange={(v) => setNotify((n) => ({ ...n, notify_weekly_review: v }))}
         />
+        <Toggle
+          label="Bilan préparé par les coachs IA"
+          value={notify.coach_auto_review}
+          onValueChange={(v) => setNotify((n) => ({ ...n, coach_auto_review: v }))}
+        />
+        <Text variant="caption">
+          À la première ouverture après la fin de la semaine, chaque coach prépare son bilan (si le
+          coach IA est activé). Compte pour un message par coach.
+        </Text>
         <Text variant="caption">Rappels du matin</Text>
         <ChipGroup
           options={withCurrent(MORNING_TIMES, morning)}

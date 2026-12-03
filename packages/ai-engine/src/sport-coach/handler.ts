@@ -44,5 +44,6 @@ export function createSportCoachHandler(deps: CoachHandlerDeps) {
       }),
     context: sportTurnContext,
     numberGuard: 'sport',
+    prefetch: ['get_user_profile', 'get_coach_memory', 'get_training_status'],
   });
 }

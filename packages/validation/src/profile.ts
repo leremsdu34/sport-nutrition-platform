@@ -101,6 +101,7 @@ export const preferencesUpdateSchema = z
     notify_nutrition: z.boolean(),
     notify_weekly_review: z.boolean(),
     notify_checkin: z.boolean(),
+    coach_auto_review: z.boolean(),
     reminder_morning: reminderTime('05:00', '11:59', 'Rappel du matin : entre 05:00 et 11:59'),
     reminder_evening: reminderTime('17:00', '22:59', 'Rappel du soir : entre 17:00 et 22:59'),
     week_starts_on: z.union([z.literal(1), z.literal(7)]),
