@@ -96,7 +96,9 @@ forme »).
 
 - **Classification du contenu** (questionnaire IARC) : aucune violence, aucun contenu sexuel, pas
   d'achat, pas de jeu d'argent, pas d'échange entre utilisateurs. Contenu généré par IA : oui.
-- **Public cible** : voir la décision sur l'âge minimum (`checklist.md`).
+- **Public cible** : 13-15 ans, 16-17 ans et 18 ans et plus (l'app est ouverte dès 15 ans,
+  aucune tranche de moins de 13 ans, donc pas de règlement « Familles »). Indiquer dans la
+  description du public que l'app est réservée aux 15 ans et plus.
 - **Annonces** : non. **Accès à l'app** : fournir un compte de démonstration (e-mail + mot de
   passe) aux examinateurs, avec des données déjà saisies et les accords donnés.
 - **Applications gouvernementales, financières, VPN, actualités** : non concerné.

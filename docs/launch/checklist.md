@@ -53,8 +53,8 @@ compte de démonstration pour les examinateurs, domaine éventuel.
 - ⬜ Test fermé 12 testeurs × 14 jours si compte personnel récent.
 - ⬜ Build `production` (AAB) puis envoi (`eas submit`) sur la piste de test fermé.
 
-## Décision ouverte
+## Décision : âge minimum
 
-Âge minimum : 15 ans aujourd'hui (âge du consentement numérique en France). Recommandation :
-**18 ans** pour l'ouverture, plus simple à justifier pour des objectifs caloriques et des données
-de santé, et cohérent avec le public cible « 18 ans et plus » de Google Play.
+15 ans, choix de l'éditeur (3 décembre 2026) : âge du consentement numérique en France. Point à
+faire valider par le juriste : consentement des 15-17 ans au traitement de leurs données de santé
+et objectifs caloriques chez les mineurs.
