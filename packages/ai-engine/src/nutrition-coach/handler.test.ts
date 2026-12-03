@@ -226,6 +226,60 @@ describe('Edge Function coach-nutrition', () => {
     expect(res.status).toBe(400);
   });
 
+  it('suivi des cartes : statut dans la conversation et relais du coach sportif', async () => {
+    const CONV = 'c0000000-0000-4000-8000-000000000003';
+    const { db, handler, model } = setup([{ text: 'Je regarde ton programme.' }]);
+    db.rows('coach_conversations').push({
+      id: CONV,
+      user_id: USER,
+      coach: 'nutrition',
+      last_message_at: '2026-12-01T08:00:00Z',
+    });
+    const card = (over: Record<string, unknown>) => ({
+      user_id: USER,
+      conversation_id: CONV,
+      coach: 'nutrition',
+      kind: 'meal',
+      status: 'pending',
+      title: 'Carte',
+      created_at: '2026-11-30T08:00:00.000Z',
+      decided_at: null,
+      ...over,
+    });
+    db.rows('coach_proposals').push(
+      card({ title: 'Déjeuner riz poulet', status: 'rejected', decided_at: '2026-11-30T09:00:00Z' }),
+      card({ title: 'Plan de la semaine', kind: 'nutrition_plan', created_at: '2026-11-30T10:00:00Z' }),
+      card({ title: 'Autre conversation', conversation_id: 'c0000000-0000-4000-8000-000000000099' }),
+      card({
+        conversation_id: 'c0000000-0000-4000-8000-000000000098',
+        coach: 'sport',
+        kind: 'training_change',
+        status: 'accepted',
+        title: 'Bloc 10 km : semaine 1',
+        decided_at: '2026-11-30T18:00:00Z',
+      }),
+      card({
+        conversation_id: 'c0000000-0000-4000-8000-000000000098',
+        coach: 'sport',
+        kind: 'training_change',
+        status: 'accepted',
+        title: 'Ancien programme',
+        decided_at: '2026-11-01T18:00:00Z',
+      }),
+    );
+    await events(await handler(post({ message: 'Et pour manger ?', conversation_id: CONV })));
+    const sys = model.requests[0]!.messages.find((m) => m.role === 'system') as { text: string };
+    expect(sys.text).toContain('repas « Déjeuner riz poulet » : refusée (2026-11-30)');
+    expect(sys.text).toContain('plan alimentaire « Plan de la semaine » : en attente');
+    expect(sys.text.indexOf('Déjeuner riz poulet')).toBeLessThan(
+      sys.text.indexOf('Plan de la semaine'),
+    );
+    expect(sys.text).not.toContain('Autre conversation');
+    expect(sys.text).toContain('auprès du coach sportif');
+    expect(sys.text).toContain('programme « Bloc 10 km : semaine 1 » : validée');
+    expect(sys.text).not.toContain('Ancien programme');
+  });
+
   it('conversation inconnue refusée', async () => {
     const res = await setup([]).handler(
       post({ message: 'Merci', conversation_id: 'c0000000-0000-4000-8000-000000000009' }),
