@@ -1,4 +1,4 @@
-import { MEAL_SLOTS, type MealSlot } from '@tandem/domain';
+import { MEAL_SLOT_ORDER, MEAL_SLOTS, type MealSlot } from '@tandem/domain';
 import { Button, Card, CardHeader, ChoiceChip, Text } from '@tandem/ui';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -110,7 +110,7 @@ export default function MealPhotoScreen() {
           <Card className="gap-s12">
             <Text variant="caption">Repas</Text>
             <View className="flex-row flex-wrap gap-s8">
-              {MEAL_SLOTS.map((m) => (
+              {MEAL_SLOT_ORDER.map((m) => (
                 <ChoiceChip key={m} label={mealSlotLabels[m]} selected={slot === m} onPress={() => setSlot(m)} />
               ))}
             </View>

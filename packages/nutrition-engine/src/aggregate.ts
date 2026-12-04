@@ -1,6 +1,6 @@
 import {
   CORE_NUTRIENTS,
-  MEAL_SLOTS,
+  MEAL_SLOT_ORDER,
   MICRONUTRIENTS,
   emptyNutrients,
   type CoreNutrient,
@@ -76,7 +76,7 @@ export function totalsByMeal(entries: readonly EntryLike[]): MealTotals[] {
   return [...groups.values()]
     .sort(
       (a, b) =>
-        MEAL_SLOTS.indexOf(a.slot) - MEAL_SLOTS.indexOf(b.slot) ||
+        MEAL_SLOT_ORDER.indexOf(a.slot) - MEAL_SLOT_ORDER.indexOf(b.slot) ||
         (a.label ?? '').localeCompare(b.label ?? ''),
     )
     .map((g) => ({ slot: g.slot, label: g.label, totals: sumNutrients(g.items) }));

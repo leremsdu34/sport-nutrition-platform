@@ -1,5 +1,5 @@
 import type { TemplateDetail } from '@tandem/api-client';
-import { DAY_CATEGORIES, MEAL_SLOTS, type DayCategory, type MealSlot, type QuantityUnit, type TemplateKind } from '@tandem/domain';
+import { DAY_CATEGORIES, MEAL_SLOT_ORDER, MEAL_SLOTS, type DayCategory, type MealSlot, type QuantityUnit, type TemplateKind } from '@tandem/domain';
 import { sumNutrients } from '@tandem/nutrition-engine';
 import { Button, Card, CardHeader, ChoiceChip, Text, Toggle } from '@tandem/ui';
 import { templateInputSchema } from '@tandem/validation';
@@ -144,7 +144,7 @@ function Editor({ detail, kind }: { detail: TemplateDetail | null; kind: Templat
     );
   };
 
-  const slots: readonly MealSlot[] = kind === 'meal' ? [slot ?? 'breakfast'] : MEAL_SLOTS.filter((s) => s !== 'custom');
+  const slots: readonly MealSlot[] = kind === 'meal' ? [slot ?? 'breakfast'] : MEAL_SLOT_ORDER.filter((s) => s !== 'custom');
   const pick = (s: MealSlot) =>
     router.push({ pathname: '/nutrition/ajouter', params: { mode: 'pick', slot: s } });
 
@@ -171,7 +171,7 @@ function Editor({ detail, kind }: { detail: TemplateDetail | null; kind: Templat
           <>
             <Text variant="caption">Repas</Text>
             <View className="flex-row flex-wrap gap-s8">
-              {MEAL_SLOTS.filter((s) => s !== 'custom').map((s) => (
+              {MEAL_SLOT_ORDER.filter((s) => s !== 'custom').map((s) => (
                 <ChoiceChip key={s} label={mealSlotLabels[s]} selected={slot === s} onPress={() => setSlot(s)} />
               ))}
             </View>

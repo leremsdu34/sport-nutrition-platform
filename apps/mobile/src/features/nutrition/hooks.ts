@@ -4,8 +4,10 @@ import {
   type NutritionService,
 } from '@tandem/api-client';
 import { addDays } from '@tandem/domain';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { searchOffCatalog } from '@tandem/integrations';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { useSessionStore } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
@@ -16,6 +18,7 @@ export const nutritionKeys = {
   all: ['nutrition'] as const,
   sources: ['nutrition', 'sources'] as const,
   search: (q: string) => ['nutrition', 'search', q] as const,
+  offSearch: (q: string) => ['nutrition', 'off-search', q] as const,
   foods: (ids: readonly string[]) => ['nutrition', 'foods', [...ids].sort().join(',')] as const,
   ownFoods: ['nutrition', 'own-foods'] as const,
   portions: (ids: readonly string[]) => ['nutrition', 'portions', [...ids].sort().join(',')] as const,
@@ -47,14 +50,42 @@ export function useFoodSources() {
   });
 }
 
+/** Valeur qui ne suit la saisie qu'après une pause (recherche pendant la frappe). */
+export function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+/** Recherche dans CIQUAL et tes aliments ; les résultats précédents restent affichés pendant la frappe. */
 export function useFoodSearch(query: string) {
   const s = useNutritionService();
-  const q = query.trim();
+  const q = useDebounced(query.trim(), 250);
   return useQuery({
     queryKey: nutritionKeys.search(q),
     queryFn: () => s!.searchFoods(q),
     enabled: on(s, q.length >= 2),
     staleTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Produits du commerce (Open Food Facts) par mots-clés. Appel seulement après une pause
+ * dans la frappe (quota d'Open Food Facts), résultats gardés une heure.
+ */
+export function useOffSearch(query: string) {
+  const q = useDebounced(query.trim().toLowerCase(), 700);
+  return useQuery({
+    queryKey: nutritionKeys.offSearch(q),
+    queryFn: () =>
+      searchOffCatalog(q, (url, init) => fetch(url, init), { withUserAgent: Platform.OS !== 'web', limit: 10 }),
+    enabled: q.length >= 3,
+    staleTime: 60 * 60_000,
+    retry: false,
   });
 }
 

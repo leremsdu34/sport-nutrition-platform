@@ -174,6 +174,14 @@ describe('totaux et moyennes (nutrition.day_totals)', () => {
     expect(m[1]?.totals.energy_kcal).toBe(441.5);
     expect(m[2]?.label).toBe('Avant match');
   });
+  it('la collation vient après le déjeuner', () => {
+    const m = totalsByMeal([
+      entry('2026-12-01', 'snack', food({ energy_kcal: 150, protein_g: 5, carbs_g: 20, fat_g: 5 })),
+      entry('2026-12-01', 'lunch', food({ energy_kcal: 600, protein_g: 30, carbs_g: 70, fat_g: 20 })),
+      entry('2026-12-01', 'breakfast', food({ energy_kcal: 400, protein_g: 20, carbs_g: 50, fat_g: 12 })),
+    ]);
+    expect(m.map((x) => x.slot)).toEqual(['breakfast', 'lunch', 'snack']);
+  });
   it('par jour et moyenne sur les jours saisis seulement', () => {
     const by = totalsByDate(entries);
     expect(by.get('2026-12-01')?.energy_kcal).toBe(941.5);

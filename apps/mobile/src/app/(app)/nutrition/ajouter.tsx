@@ -1,4 +1,5 @@
 import type { FoodItemRow } from '@tandem/api-client';
+import type { OffSuggestion } from '@tandem/integrations';
 import { Button, ChoiceChip, EmptyState, Text } from '@tandem/ui';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -11,17 +12,24 @@ import {
   useFoods,
   useFoodSearch,
   useLibrary,
+  useOffSearch,
+  useNutritionMutation,
   useOwnFoods,
   useRecentIds,
+  useTemplates,
 } from '@/features/nutrition/hooks';
 import { mealSlotLabels } from '@/features/nutrition/labels';
+import { lineName, storedLineNutrients, storedLinesToEntries } from '@/features/nutrition/model';
 import { addParams, type AddParams } from '@/features/nutrition/params';
-import { SportScreen } from '@/features/sport/components';
+import { ErrorText, SportScreen } from '@/features/sport/components';
+import { useSportContext } from '@/features/sport/hooks';
 import { MEAL_SLOTS, type MealSlot } from '@tandem/domain';
+import { sumNutrients } from '@tandem/nutrition-engine';
 
-type Tab = 'recents' | 'favorites' | 'mine' | 'recipes';
+type Tab = 'recents' | 'meals' | 'favorites' | 'mine' | 'recipes';
 const tabLabels: Record<Tab, string> = {
   recents: 'Récents',
+  meals: 'Repas favoris',
   favorites: 'Favoris',
   mine: 'Mes aliments',
   recipes: 'Recettes',
@@ -36,7 +44,14 @@ export default function AddFoodScreen() {
   const search = useFoodSearch(q);
   const slot = (MEAL_SLOTS as readonly string[]).includes(params.slot ?? '') ? (params.slot as MealSlot) : null;
   const shared = addParams(params);
-  const tabs: Tab[] = params.noRecipes ? ['recents', 'favorites', 'mine'] : ['recents', 'favorites', 'mine', 'recipes'];
+  const journal = params.mode !== 'pick' && params.mode !== 'plan';
+  const tabs: Tab[] = [
+    'recents',
+    ...(journal ? (['meals'] as const) : []),
+    'favorites',
+    'mine',
+    ...(params.noRecipes ? [] : (['recipes'] as const)),
+  ];
 
   const openFood = (f: FoodItemRow) =>
     router.push({ pathname: '/nutrition/quantite', params: { ...shared, foodId: f.id } });
@@ -78,24 +93,29 @@ export default function AddFoodScreen() {
         />
       </View>
       {q.trim().length >= 2 ? (
-        search.isPending ? (
-          <ActivityIndicator accessibilityLabel="Recherche en cours" />
-        ) : search.isError ? (
-          <Text variant="secondary" accessibilityRole="alert">
-            La recherche a échoué. Réessaie.
-          </Text>
-        ) : search.data?.length ? (
-          <View className="gap-s8" accessibilityLabel={`${search.data.length} résultats`}>
-            {search.data.map((f) => (
-              <FoodItem key={f.id} food={f} onPress={() => openFood(f)} />
-            ))}
-            <Text variant="caption">
-              Pas trouvé ? Scanne le produit ou crée l’aliment avec les valeurs de l’étiquette.
+        <>
+          {search.isPending ? (
+            <ActivityIndicator accessibilityLabel="Recherche en cours" />
+          ) : search.isError ? (
+            <Text variant="secondary" accessibilityRole="alert">
+              La recherche a échoué. Réessaie.
             </Text>
-          </View>
-        ) : (
-          <EmptyState title="Aucun aliment trouvé" body="Essaie un autre mot, scanne le produit ou crée l’aliment." />
-        )
+          ) : search.data?.length ? (
+            <View className="gap-s8" accessibilityLabel={`${search.data.length} résultats`}>
+              {search.data.map((f) => (
+                <FoodItem key={f.id} food={f} onPress={() => openFood(f)} />
+              ))}
+            </View>
+          ) : (
+            <Text variant="secondary">Aucun aliment de base ni personnel pour « {q.trim()} ».</Text>
+          )}
+          <OffResults
+            query={q}
+            onPick={(p) =>
+              router.push({ pathname: '/nutrition/scanner', params: { ...shared, code: p.barcode } } as Href)
+            }
+          />
+        </>
       ) : (
         <>
           <View className="flex-row flex-wrap gap-s8">
@@ -103,10 +123,48 @@ export default function AddFoodScreen() {
               <ChoiceChip key={t} label={tabLabels[t]} selected={tab === t} onPress={() => setTab(t)} />
             ))}
           </View>
-          {tab === 'recipes' ? <RecipeList shared={shared} /> : <FoodList tab={tab} onPick={openFood} />}
+          {tab === 'recipes' ? (
+            <RecipeList shared={shared} />
+          ) : tab === 'meals' ? (
+            <MealFavorites date={params.date ?? null} slot={slot} label={params.label ?? null} />
+          ) : (
+            <FoodList tab={tab} onPick={openFood} />
+          )}
         </>
       )}
     </SportScreen>
+  );
+}
+
+/** Produits du commerce trouvés sur Open Food Facts ; leurs valeurs sont vérifiées au choix. */
+function OffResults({ query, onPick }: { query: string; onPick: (p: OffSuggestion) => void }) {
+  const off = useOffSearch(query);
+  if (query.trim().length < 3) return null;
+  return (
+    <View className="gap-s8">
+      <Text variant="heading">Produits du commerce</Text>
+      {off.isPending || off.isFetching ? (
+        <ActivityIndicator accessibilityLabel="Recherche des produits du commerce" />
+      ) : off.data?.length ? (
+        off.data.map((p) => (
+          <FoodRow
+            key={p.barcode}
+            title={p.name}
+            detail={[p.brand, p.nutrients ? `pour 100 ${p.basis} · ${macroLine(p.nutrients)}` : null]
+              .filter(Boolean)
+              .join(' · ')}
+            badge={<FoodSourceBadge source="off" />}
+            onPress={() => onPick(p)}
+          />
+        ))
+      ) : (
+        <EmptyState title="Aucun produit trouvé" body="Essaie la marque et le nom, scanne le produit ou crée l’aliment." />
+      )}
+      <Text variant="caption">
+        Recherche envoyée à Open Food Facts (base collaborative, licence ODbL). Tu vérifies les valeurs de
+        l’étiquette avant de les enregistrer.
+      </Text>
+    </View>
   );
 }
 
@@ -121,7 +179,69 @@ function FoodItem({ food: f, onPress }: { food: FoodItemRow; onPress: () => void
   );
 }
 
-function FoodList({ tab, onPick }: { tab: Exclude<Tab, 'recipes'>; onPick: (f: FoodItemRow) => void }) {
+/** Repas favoris (repas types) : un appui note tout le repas dans la prise choisie. */
+function MealFavorites({ date, slot, label }: { date: string | null; slot: MealSlot | null; label: string | null }) {
+  const router = useRouter();
+  const ctx = useSportContext();
+  const templates = useTemplates();
+  const meals = useMemo(
+    () => (templates.data ?? []).filter((t) => t.template.kind === 'meal' && t.items.length),
+    [templates.data],
+  );
+  const foodIds = useMemo(
+    () => meals.flatMap((m) => m.items.flatMap((i) => (i.food_item_id ? [i.food_item_id] : []))),
+    [meals],
+  );
+  const library = useLibrary(foodIds);
+  const log = useNutritionMutation((s, inputs: Parameters<typeof s.addEntries>[0]) => s.addEntries(inputs));
+  if (templates.isPending || library.isPending) return <ActivityIndicator accessibilityLabel="Chargement des repas favoris" />;
+  if (!meals.length)
+    return (
+      <EmptyState
+        title="Aucun repas favori"
+        body="Dans ton journal, note un repas puis appuie sur « Enregistrer en repas favori »."
+      />
+    );
+  const lib = library.data;
+  const logMeal = (m: (typeof meals)[number]) => {
+    if (!lib) return;
+    const target: MealSlot = slot ?? m.template.meal_slot ?? 'lunch';
+    const inputs = storedLinesToEntries(m.items, lib, () => ({
+      date: date ?? ctx.today,
+      slot: target,
+      label: target === 'custom' ? (label ?? 'Autre prise') : null,
+    }));
+    if (inputs.length) log.mutate(inputs, { onSuccess: () => router.back() });
+  };
+  return (
+    <View className="gap-s8">
+      {meals.map((m) => {
+        const totals = lib
+          ? sumNutrients(m.items.flatMap((i) => storedLineNutrients(i, lib.foods, lib.recipes) ?? []))
+          : null;
+        return (
+          <FoodRow
+            key={m.template.id}
+            title={m.template.name}
+            detail={[
+              m.items.map((i) => (lib ? lineName(i, lib.foods, lib.recipes) : '')).filter(Boolean).join(', '),
+              totals ? macroLine(totals) : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            onPress={() => logMeal(m)}
+            a11yHint="Noter tout le repas"
+          />
+        );
+      })}
+      {log.isPending ? <ActivityIndicator accessibilityLabel="Enregistrement du repas" /> : null}
+      <ErrorText message={log.isError ? 'L’enregistrement a échoué. Réessaie.' : null} />
+      <Text variant="caption">Modifie ou supprime tes repas favoris dans Nutrition › Journées et repas types.</Text>
+    </View>
+  );
+}
+
+function FoodList({ tab, onPick }: { tab: Exclude<Tab, 'recipes' | 'meals'>; onPick: (f: FoodItemRow) => void }) {
   const recents = useRecentIds();
   const favorites = useFavoriteIds();
   const own = useOwnFoods();
