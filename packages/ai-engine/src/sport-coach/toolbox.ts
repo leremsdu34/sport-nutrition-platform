@@ -62,6 +62,11 @@ export function createSportToolbox(opts: SportToolboxOptions) {
   const profile = () => once('profile', () => data.profile());
   const memory = () => once('memory', () => data.memory());
   const exercises = () => once('exercises', () => data.exercises());
+  // Types de journée (plan alimentaire) : facultatifs, le sport reste lisible sans eux.
+  const dayTypes = () =>
+    once('dayTypes', () => Promise.resolve(data.dayTypes?.() ?? []).catch(() => []));
+  const nutritionDays = (from: string, to: string) =>
+    Promise.resolve(data.nutritionDays?.(from, to) ?? []).catch(() => []);
   const status = () =>
     once('status', async () => {
       const from = addDays(today, -STATUS_WINDOW_DAYS);
@@ -111,6 +116,7 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         note: 'Carte affichée à l’utilisateur, qui valide ou refuse. Valeurs recalculées par le moteur :',
         weeks: t?.weeks,
         recent_weekly_load: t?.recent_weekly_load,
+        day_types: t?.day_types?.map((d) => ({ date: d.date, name: d.name })),
         warnings: check.computed.warnings,
       }),
     };
@@ -193,10 +199,12 @@ export function createSportToolbox(opts: SportToolboxOptions) {
       };
     },
     async get_training_calendar({ from, to }) {
-      const [acts, planned, ex] = await Promise.all([
+      const [acts, planned, ex, types, days] = await Promise.all([
         data.activities(from, to),
         data.planned(from, to),
         exercises(),
+        dayTypes(),
+        nutritionDays(from, to),
       ]);
       const names = new Map<string, ExerciseInfo>(
         ex.map((e) => [e.id, { id: e.id, name: e.name, measure: e.measure }]),
@@ -229,6 +237,19 @@ export function createSportToolbox(opts: SportToolboxOptions) {
           rpe: a.rpe,
           fatigue_after: a.fatigue_after,
           planned_session_id: a.planned_session_id,
+        })),
+        day_types_available: types.map((t) => ({
+          id: t.id,
+          name: t.name,
+          carb_level: t.carb_level,
+          is_default: t.is_default,
+          energy_kcal: t.energy_kcal,
+        })),
+        day_types_planned: days.map((d) => ({
+          date: d.date,
+          day_type_id: d.day_type_id ?? null,
+          name: d.name,
+          carb_level: d.carb_level,
         })),
       };
     },
@@ -302,9 +323,10 @@ export function createSportToolbox(opts: SportToolboxOptions) {
       const planned = await data.planned(addDays(today, -7), addDays(today, 98));
       const s = await status();
       // Coordination : plan nutritionnel déjà prévu (sans lui, le contrôle reste celui du sport).
-      const nutritionDays = await Promise.resolve(
-        data.nutritionDays?.(today, addDays(today, 98)) ?? [],
-      ).catch(() => []);
+      const [days, types] = await Promise.all([
+        nutritionDays(today, addDays(today, 98)),
+        dayTypes(),
+      ]);
       const ctx: TrainingProposalContext = {
         today,
         planned: planned.map(plannedInfo),
@@ -314,7 +336,8 @@ export function createSportToolbox(opts: SportToolboxOptions) {
           sensitivity: s.sensitivity,
           readiness: { level: s.readiness.level, signals: s.readiness.signals },
         },
-        nutritionDays: new Map(nutritionDays.map((d) => [d.date, d])),
+        nutritionDays: new Map(days.map((d) => [d.date, d])),
+        dayTypes: types,
       };
       return finish('training_change', input, validateTrainingChange(input, ctx));
     },

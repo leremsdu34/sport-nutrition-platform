@@ -14,6 +14,7 @@ import {
   type StructureItem,
   type TennisSessionType,
   type TrainingChangePayload,
+  type TrainingDayTypeView,
   type TrainingOperationView,
   type ValidationLevel,
 } from '@tandem/domain';
@@ -38,7 +39,7 @@ import {
   type StepInput,
   type TrainingChangeInput,
 } from '@tandem/validation';
-import { lowCarbConflicts } from './coordination';
+import { CROSS_CHECK_RULES, lowCarbConflicts } from './coordination';
 import type { ProposalCheck } from './nutrition-proposals';
 
 /**
@@ -50,7 +51,7 @@ import type { ProposalCheck } from './nutrition-proposals';
  */
 export const TRAINING_VALIDATION_ALGORITHM = {
   id: 'coach.training_validation',
-  version: '1.1.0',
+  version: '1.2.0',
 } as const;
 
 export const TRAINING_RULES = {
@@ -181,7 +182,12 @@ export interface TrainingProposalContext {
    * Types de journée déjà planifiés côté nutrition, par date (coordination) : une séance intense
    * ou longue placée un jour à glucides bas est signalée.
    */
-  nutritionDays?: ReadonlyMap<string, { name: string; carb_level: CarbLevel | null }>;
+  nutritionDays?: ReadonlyMap<
+    string,
+    { name: string; carb_level: CarbLevel | null; day_type_id?: string | null }
+  >;
+  /** Types de journée de l'utilisateur, pour inscrire HIGH / MODERATE / LOW avec les séances. */
+  dayTypes?: readonly { id: string; name: string; carb_level: CarbLevel | null }[];
 }
 
 /** Séance structurée : étapes « à plat » du modèle → format de planned_sessions.structure. */
@@ -480,11 +486,16 @@ export function validateTrainingChange(
 
   const params = SENSITIVITY_PARAMS[ctx.status.sensitivity];
   const recent = ctx.status.recentWeeklyLoad;
-  const checks = [
-    'Séances vérifiées (dates, sport, structure, exercices).',
-    'Charge prévue = durée × effort visé (méthode sRPE du moteur d’entraînement).',
-  ];
-  if (recent && recent > 0) {
+  const sessionOps = creates.length + updates.length + cancels.length;
+  const checks = sessionOps
+    ? [
+        'Séances vérifiées (dates, sport, structure, exercices).',
+        'Charge prévue = durée × effort visé (méthode sRPE du moteur d’entraînement).',
+      ]
+    : [];
+  if (!sessionOps) {
+    // Types de journée seuls : la charge ne change pas.
+  } else if (recent && recent > 0) {
     checks.push(`Comparée à ta charge réalisée récente (moyenne de 4 semaines : ${recent}).`);
     for (const w of weeks) {
       if (w.after <= w.before) continue;
@@ -548,13 +559,30 @@ export function validateTrainingChange(
       }
     }
   }
+  // ---------- Types de journée (carb cycling) programmés avec les séances ----------
+  const dayTypes = planDayTypes(input.day_types, after, ctx, errors, warnings);
+  if (input.day_types.length) {
+    checks.push(
+      'Types de journée vérifiés : les tiens, pas de glucides bas un jour de séance intense ou longue.',
+    );
+  }
   if (errors.length) return { ok: false, errors };
+  if (!sessionOps && !dayTypes.payload.length) {
+    return {
+      ok: false,
+      errors: ['Aucun changement : ces types de journée sont déjà inscrits à ces dates.'],
+    };
+  }
 
   // ---------- Coordination avec le plan nutritionnel ----------
-  if (ctx.nutritionDays?.size) {
+  const nutritionDays = new Map(ctx.nutritionDays ?? []);
+  for (const d of dayTypes.views) {
+    nutritionDays.set(d.date, { name: d.name, carb_level: d.carb_level });
+  }
+  if (nutritionDays.size && sessionOps) {
     const conflicts = lowCarbConflicts(
       after.filter((s) => changed.some((c) => c.scheduled_on === s.scheduled_on)),
-      ctx.nutritionDays,
+      nutritionDays,
     );
     if (conflicts.length) {
       checks.push('Comparée à ton plan nutritionnel (types de journée déjà prévus).');
@@ -590,11 +618,17 @@ export function validateTrainingChange(
     ...creates.map((c) => view('create', c)),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
-  const count = creates.length + updates.length + cancels.length;
+  const count = sessionOps + dayTypes.payload.length;
   const validationLevel: ValidationLevel =
     input.block || count > TRAINING_RULES.maxSimpleOperations ? 'confirm_explicit' : 'confirm';
   const computed: ProposalComputed = {
-    training: { operations, weeks, recent_weekly_load: recent, readiness: level },
+    training: {
+      operations,
+      weeks,
+      recent_weekly_load: recent,
+      readiness: level,
+      ...(dayTypes.views.length ? { day_types: dayTypes.views } : {}),
+    },
     checks,
     warnings,
   };
@@ -609,9 +643,85 @@ export function validateTrainingChange(
       })),
       cancels: cancels.map((c) => ({ id: c.id, base_updated_at: c.updated_at })),
       block: input.block && creates.length > 1,
+      ...(dayTypes.payload.length ? { day_types: dayTypes.payload } : {}),
     },
     computed,
     validationLevel,
     algorithms: [algorithmTag(TRAINING_VALIDATION_ALGORITHM)],
   };
+}
+
+/**
+ * Types de journée demandés avec le programme : un par date, parmi ceux de l'utilisateur,
+ * de la date du jour à l'horizon du programme. Pas de glucides bas un jour de séance intense
+ * ou longue (même règle que le plan alimentaire). Un type déjà inscrit n'est pas repris.
+ */
+function planDayTypes(
+  requested: readonly { date: string; day_type_id: string }[],
+  after: readonly SessionDraft[],
+  ctx: TrainingProposalContext,
+  errors: string[],
+  warnings: string[],
+): {
+  payload: NonNullable<TrainingChangePayload['day_types']>;
+  views: TrainingDayTypeView[];
+} {
+  const payload: NonNullable<TrainingChangePayload['day_types']> = [];
+  const views: TrainingDayTypeView[] = [];
+  if (!requested.length) return { payload, views };
+  const types = new Map((ctx.dayTypes ?? []).map((t) => [t.id, t]));
+  if (!types.size) {
+    errors.push(
+      'Aucun type de journée : l’utilisateur doit d’abord créer ses types (Alimentation › Types de journée).',
+    );
+    return { payload, views };
+  }
+  const max = addDays(ctx.today, TRAINING_RULES.maxDaysAhead);
+  const seen = new Set<string>();
+  for (const d of [...requested].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (seen.has(d.date)) {
+      errors.push(`Type de journée : une seule date ${d.date} par proposition.`);
+      continue;
+    }
+    seen.add(d.date);
+    if (d.date < ctx.today || d.date > max) {
+      errors.push(
+        `Type de journée : la date doit être entre le ${ctx.today} et le ${max} (${d.date}).`,
+      );
+      continue;
+    }
+    const type = types.get(d.day_type_id);
+    if (!type) {
+      errors.push(
+        `Type de journée inconnu le ${d.date} : utilise un id de day_types_available (get_training_calendar).`,
+      );
+      continue;
+    }
+    const sessions = after.filter((s) => s.scheduled_on === d.date);
+    const minutes = sessions.reduce((t, s) => t + (s.planned_duration_min ?? 0), 0);
+    const hard = sessions.some((s) => (s.target_rpe ?? 0) >= CROSS_CHECK_RULES.hardRpe);
+    if (type.carb_level === 'low' && (hard || minutes >= CROSS_CHECK_RULES.longMin)) {
+      errors.push(
+        `Le ${d.date} a une séance intense ou longue : pas de journée « ${type.name} » (glucides bas) ce jour-là.`,
+      );
+      continue;
+    }
+    if (type.carb_level === 'high' && !sessions.length) {
+      warnings.push(
+        `Le ${d.date} est prévu « ${type.name} » (glucides élevés) sans séance ce jour-là.`,
+      );
+    }
+    const current = ctx.nutritionDays?.get(d.date) ?? null;
+    const base = current?.day_type_id ?? null;
+    if (base === type.id) continue;
+    payload.push({ date: d.date, day_type_id: type.id, base_day_type_id: base });
+    views.push({
+      date: d.date,
+      name: type.name,
+      carb_level: type.carb_level,
+      previous: current && base ? current.name : null,
+      sessions: sessions.map((s) => s.title ?? SPORT_LABELS[s.sport]),
+    });
+  }
+  return { payload, views };
 }

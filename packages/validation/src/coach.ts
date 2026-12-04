@@ -262,6 +262,10 @@ export const sessionUpdateSchema = z
   .strict();
 export type SessionUpdate = z.infer<typeof sessionUpdateSchema>;
 
+/** Type de journée (carb cycling) à inscrire à une date du plan alimentaire. */
+export const dayTypeAssignmentSchema = z.object({ date: isoDate, day_type_id: uuid }).strict();
+export type DayTypeAssignment = z.infer<typeof dayTypeAssignmentSchema>;
+
 export const trainingChangeInputSchema = z
   .object({
     title: text(1, 120),
@@ -270,9 +274,14 @@ export const trainingChangeInputSchema = z
     creates: z.array(sessionSpecSchema).max(40),
     updates: z.array(sessionUpdateSchema).max(20),
     cancels: z.array(uuid).max(20),
+    /** Types de journée de la période (HIGH / MODERATE / LOW), inscrits avec les séances. */
+    day_types: z.array(dayTypeAssignmentSchema).max(28).default([]),
   })
   .strict()
-  .refine((v) => v.creates.length + v.updates.length + v.cancels.length > 0, 'aucun changement');
+  .refine(
+    (v) => v.creates.length + v.updates.length + v.cancels.length + v.day_types.length > 0,
+    'aucun changement',
+  );
 export type TrainingChangeInput = z.infer<typeof trainingChangeInputSchema>;
 
 export const sportToolInputSchemas = {

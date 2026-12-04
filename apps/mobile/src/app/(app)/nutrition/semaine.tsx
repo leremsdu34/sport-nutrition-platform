@@ -13,6 +13,7 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { LevelChip } from '@/features/nutrition/components';
+import { DayTypePicker } from '@/features/nutrition/DayTypes';
 import {
   useDayTypes,
   useEntries,
@@ -164,10 +165,8 @@ function DayCard({
               .join(' · ')
           : 'Pas de séance'}
       </Text>
-      <Text variant="body">
-        {type ? `${type.name}${fromPlan ? '' : ' (par défaut)'}` : 'Aucun type de journée'}
-        {type?.energy_kcal ? ` · objectif ${type.energy_kcal} kcal` : ''}
-      </Text>
+      <DayTypePicker date={date} current={type} fromPlan={fromPlan} types={dayTypes} />
+      {type?.energy_kcal ? <Text variant="caption">Objectif {type.energy_kcal} kcal</Text> : null}
       <Text variant="caption">
         {items.length
           ? `${items.length} aliment${items.length > 1 ? 's' : ''} prévu${items.length > 1 ? 's' : ''}${plannedKcal !== null ? ` (${Math.round(plannedKcal)} kcal)` : ''}`

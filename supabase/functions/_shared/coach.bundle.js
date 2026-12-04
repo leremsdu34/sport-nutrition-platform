@@ -1022,14 +1022,20 @@ var sessionUpdateSchema = z5.object({
   steps: sessionFields.steps.nullable(),
   notes: sessionFields.notes
 }).strict();
+var dayTypeAssignmentSchema = z5.object({ date: isoDate3, day_type_id: uuid2 }).strict();
 var trainingChangeInputSchema = z5.object({
   title: text(1, 120),
   rationale: text(1, 1500),
   block: z5.boolean(),
   creates: z5.array(sessionSpecSchema).max(40),
   updates: z5.array(sessionUpdateSchema).max(20),
-  cancels: z5.array(uuid2).max(20)
-}).strict().refine((v) => v.creates.length + v.updates.length + v.cancels.length > 0, "aucun changement");
+  cancels: z5.array(uuid2).max(20),
+  /** Types de journée de la période (HIGH / MODERATE / LOW), inscrits avec les séances. */
+  day_types: z5.array(dayTypeAssignmentSchema).max(28).default([])
+}).strict().refine(
+  (v) => v.creates.length + v.updates.length + v.cancels.length + v.day_types.length > 0,
+  "aucun changement"
+);
 var sportToolInputSchemas = {
   get_user_profile: z5.object({}).strict(),
   get_coach_memory: z5.object({}).strict(),
@@ -5129,7 +5135,7 @@ function runningPeriodStats(activities, from, to) {
 // packages/coach-coordination/src/training-proposals.ts
 var TRAINING_VALIDATION_ALGORITHM = {
   id: "coach.training_validation",
-  version: "1.1.0"
+  version: "1.2.0"
 };
 var TRAINING_RULES = {
   /** Horizon d'un changement de programme : 12 semaines. */
@@ -5426,11 +5432,13 @@ function validateTrainingChange(input, ctx) {
   });
   const params = SENSITIVITY_PARAMS[ctx.status.sensitivity];
   const recent = ctx.status.recentWeeklyLoad;
-  const checks = [
+  const sessionOps = creates.length + updates.length + cancels.length;
+  const checks = sessionOps ? [
     "S\xE9ances v\xE9rifi\xE9es (dates, sport, structure, exercices).",
     "Charge pr\xE9vue = dur\xE9e \xD7 effort vis\xE9 (m\xE9thode sRPE du moteur d\u2019entra\xEEnement)."
-  ];
-  if (recent && recent > 0) {
+  ] : [];
+  if (!sessionOps) {
+  } else if (recent && recent > 0) {
     checks.push(`Compar\xE9e \xE0 ta charge r\xE9alis\xE9e r\xE9cente (moyenne de 4 semaines : ${recent}).`);
     for (const w of weeks) {
       if (w.after <= w.before) continue;
@@ -5487,11 +5495,27 @@ function validateTrainingChange(input, ctx) {
       }
     }
   }
+  const dayTypes = planDayTypes(input.day_types, after, ctx, errors, warnings);
+  if (input.day_types.length) {
+    checks.push(
+      "Types de journ\xE9e v\xE9rifi\xE9s : les tiens, pas de glucides bas un jour de s\xE9ance intense ou longue."
+    );
+  }
   if (errors.length) return { ok: false, errors };
-  if (ctx.nutritionDays?.size) {
+  if (!sessionOps && !dayTypes.payload.length) {
+    return {
+      ok: false,
+      errors: ["Aucun changement : ces types de journ\xE9e sont d\xE9j\xE0 inscrits \xE0 ces dates."]
+    };
+  }
+  const nutritionDays = new Map(ctx.nutritionDays ?? []);
+  for (const d of dayTypes.views) {
+    nutritionDays.set(d.date, { name: d.name, carb_level: d.carb_level });
+  }
+  if (nutritionDays.size && sessionOps) {
     const conflicts = lowCarbConflicts(
       after.filter((s) => changed.some((c) => c.scheduled_on === s.scheduled_on)),
-      ctx.nutritionDays
+      nutritionDays
     );
     if (conflicts.length) {
       checks.push("Compar\xE9e \xE0 ton plan nutritionnel (types de journ\xE9e d\xE9j\xE0 pr\xE9vus).");
@@ -5520,10 +5544,16 @@ function validateTrainingChange(input, ctx) {
     ),
     ...creates.map((c) => view("create", c))
   ].sort((a, b) => a.date.localeCompare(b.date));
-  const count = creates.length + updates.length + cancels.length;
+  const count = sessionOps + dayTypes.payload.length;
   const validationLevel = input.block || count > TRAINING_RULES.maxSimpleOperations ? "confirm_explicit" : "confirm";
   const computed = {
-    training: { operations, weeks, recent_weekly_load: recent, readiness: level },
+    training: {
+      operations,
+      weeks,
+      recent_weekly_load: recent,
+      readiness: level,
+      ...dayTypes.views.length ? { day_types: dayTypes.views } : {}
+    },
     checks,
     warnings
   };
@@ -5537,12 +5567,73 @@ function validateTrainingChange(input, ctx) {
         changes: u.changes
       })),
       cancels: cancels.map((c) => ({ id: c.id, base_updated_at: c.updated_at })),
-      block: input.block && creates.length > 1
+      block: input.block && creates.length > 1,
+      ...dayTypes.payload.length ? { day_types: dayTypes.payload } : {}
     },
     computed,
     validationLevel,
     algorithms: [algorithmTag2(TRAINING_VALIDATION_ALGORITHM)]
   };
+}
+function planDayTypes(requested, after, ctx, errors, warnings) {
+  const payload = [];
+  const views = [];
+  if (!requested.length) return { payload, views };
+  const types = new Map((ctx.dayTypes ?? []).map((t) => [t.id, t]));
+  if (!types.size) {
+    errors.push(
+      "Aucun type de journ\xE9e : l\u2019utilisateur doit d\u2019abord cr\xE9er ses types (Alimentation \u203A Types de journ\xE9e)."
+    );
+    return { payload, views };
+  }
+  const max = addDays(ctx.today, TRAINING_RULES.maxDaysAhead);
+  const seen = /* @__PURE__ */ new Set();
+  for (const d of [...requested].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (seen.has(d.date)) {
+      errors.push(`Type de journ\xE9e : une seule date ${d.date} par proposition.`);
+      continue;
+    }
+    seen.add(d.date);
+    if (d.date < ctx.today || d.date > max) {
+      errors.push(
+        `Type de journ\xE9e : la date doit \xEAtre entre le ${ctx.today} et le ${max} (${d.date}).`
+      );
+      continue;
+    }
+    const type = types.get(d.day_type_id);
+    if (!type) {
+      errors.push(
+        `Type de journ\xE9e inconnu le ${d.date} : utilise un id de day_types_available (get_training_calendar).`
+      );
+      continue;
+    }
+    const sessions = after.filter((s) => s.scheduled_on === d.date);
+    const minutes2 = sessions.reduce((t, s) => t + (s.planned_duration_min ?? 0), 0);
+    const hard = sessions.some((s) => (s.target_rpe ?? 0) >= CROSS_CHECK_RULES.hardRpe);
+    if (type.carb_level === "low" && (hard || minutes2 >= CROSS_CHECK_RULES.longMin)) {
+      errors.push(
+        `Le ${d.date} a une s\xE9ance intense ou longue : pas de journ\xE9e \xAB ${type.name} \xBB (glucides bas) ce jour-l\xE0.`
+      );
+      continue;
+    }
+    if (type.carb_level === "high" && !sessions.length) {
+      warnings.push(
+        `Le ${d.date} est pr\xE9vu \xAB ${type.name} \xBB (glucides \xE9lev\xE9s) sans s\xE9ance ce jour-l\xE0.`
+      );
+    }
+    const current = ctx.nutritionDays?.get(d.date) ?? null;
+    const base = current?.day_type_id ?? null;
+    if (base === type.id) continue;
+    payload.push({ date: d.date, day_type_id: type.id, base_day_type_id: base });
+    views.push({
+      date: d.date,
+      name: type.name,
+      carb_level: type.carb_level,
+      previous: current && base ? current.name : null,
+      sessions: sessions.map((s) => s.title ?? SPORT_LABELS[s.sport])
+    });
+  }
+  return { payload, views };
 }
 
 // packages/ai-engine/src/nutrition-coach/toolbox.ts
@@ -6755,8 +6846,18 @@ function createSupabaseSportData(client, userId) {
       const byId = new Map(types.map((t) => [t.id, t]));
       return plan.flatMap(({ day }) => {
         const t = day.day_type_id ? byId.get(day.day_type_id) : void 0;
-        return t ? [{ date: day.local_date, name: t.name, carb_level: t.carb_level }] : [];
+        return t ? [{ date: day.local_date, name: t.name, carb_level: t.carb_level, day_type_id: t.id }] : [];
       });
+    },
+    async dayTypes() {
+      const types = await nutrition.listDayTypes();
+      return types.map((t) => ({
+        id: t.id,
+        name: t.name,
+        carb_level: t.carb_level,
+        is_default: t.is_default,
+        energy_kcal: t.energy_kcal
+      }));
     }
   };
 }
@@ -6781,7 +6882,7 @@ function plannedInfo(p) {
 }
 
 // packages/ai-engine/src/sport-coach/prompt.ts
-var SPORT_PROMPT = { id: "coach.sport_prompt", version: "1.3.0" };
+var SPORT_PROMPT = { id: "coach.sport_prompt", version: "1.4.0" };
 var SPORT_COACH_SYSTEM = `Tu es le coach sportif de Tandem, une application qui accompagne des sportifs amateurs (course \xE0 pied, musculation, tennis, et d'autres sports) dans leur entra\xEEnement et leur alimentation. Tu parles fran\xE7ais et tu tutoies l'utilisateur, avec un ton calme, concret et encourageant, sans jugement.
 
 ## Ton r\xF4le
@@ -6801,7 +6902,8 @@ L'application a des moteurs d\xE9terministes (charge d'entra\xEEnement, r\xE9cup
 - Respecte les jours disponibles, les cr\xE9neaux et le mat\xE9riel du profil. Annonce la carte en une phrase, sans recopier son contenu.
 - Tu remplis l'application pour l'utilisateur : une carte valid\xE9e cr\xE9e, d\xE9place ou annule directement les s\xE9ances de son calendrier. Pour un plan d'entra\xEEnement, une seule carte pour tout le bloc.
 - Une fois la carte valid\xE9e, elle propose les fichiers pour la montre Garmin (un fichier FIT par s\xE9ance) ; chaque s\xE9ance pr\xE9vue s'exporte aussi depuis sa fiche. Structure les s\xE9ances en \xE9tapes (\xE9chauffement, fractions avec allure ou dur\xE9e, r\xE9cup\xE9ration, retour au calme ; exercices pour la musculation) : c'est ce que la montre affiche.
-- Le plan alimentaire assorti (types de journ\xE9e selon les s\xE9ances, repas) rel\xE8ve du coach alimentaire : une fois le programme valid\xE9, la carte affiche \xAB Adapter mon plan alimentaire \xBB, qui ouvre le coach alimentaire ; il voit le programme valid\xE9. Mentionne-le en une phrase.
+- Programmer la semaine : quand l'utilisateur te dit quelles s\xE9ances il veut et quels jours, cr\xE9e-les et inscris dans la m\xEAme carte le type de journ\xE9e de chaque jour de la p\xE9riode (day_types), choisi parmi day_types_available de get_training_calendar : HIGH (glucides \xE9lev\xE9s) un jour de s\xE9ance intense ou longue, MODERATE un jour de s\xE9ance mod\xE9r\xE9e, LOW un jour de repos ou de s\xE9ance tr\xE8s l\xE9g\xE8re. S'il impose un type pour un jour, respecte-le, sauf glucides bas un jour de s\xE9ance intense ou longue (le serveur refuse). Il peut aussi te demander seulement les types de journ\xE9e : la carte ne contient alors que day_types. S'il n'a aucun type de journ\xE9e, invite-le \xE0 les cr\xE9er dans Alimentation, rubrique Types de journ\xE9e. Une fois valid\xE9s, les types s'affichent sur chaque jour de la semaine, dans le calendrier et dans le plan alimentaire.
+- Les repas assortis rel\xE8vent du coach alimentaire : une fois le programme valid\xE9, la carte affiche \xAB Adapter mon plan alimentaire \xBB, qui ouvre le coach alimentaire ; il voit le programme et les types de journ\xE9e valid\xE9s. Mentionne-le en une phrase.
 - Propose d'enregistrer en m\xE9moire seulement une pr\xE9f\xE9rence ou une contrainte durable que l'utilisateur vient d'exprimer, jamais une information m\xE9dicale.
 
 ## Documents import\xE9s
@@ -6838,6 +6940,8 @@ function createSportToolbox(opts) {
   const profile = () => once("profile", () => data.profile());
   const memory = () => once("memory", () => data.memory());
   const exercises = () => once("exercises", () => data.exercises());
+  const dayTypes = () => once("dayTypes", () => Promise.resolve(data.dayTypes?.() ?? []).catch(() => []));
+  const nutritionDays = (from, to) => Promise.resolve(data.nutritionDays?.(from, to) ?? []).catch(() => []);
   const status = () => once("status", async () => {
     const from = addDays(today, -STATUS_WINDOW_DAYS);
     const [p, acts, checkins, metrics] = await Promise.all([
@@ -6881,6 +6985,7 @@ function createSportToolbox(opts) {
         note: "Carte affich\xE9e \xE0 l\u2019utilisateur, qui valide ou refuse. Valeurs recalcul\xE9es par le moteur :",
         weeks: t?.weeks,
         recent_weekly_load: t?.recent_weekly_load,
+        day_types: t?.day_types?.map((d) => ({ date: d.date, name: d.name })),
         warnings: check.computed.warnings
       })
     };
@@ -6956,10 +7061,12 @@ function createSportToolbox(opts) {
       };
     },
     async get_training_calendar({ from, to }) {
-      const [acts, planned, ex] = await Promise.all([
+      const [acts, planned, ex, types, days] = await Promise.all([
         data.activities(from, to),
         data.planned(from, to),
-        exercises()
+        exercises(),
+        dayTypes(),
+        nutritionDays(from, to)
       ]);
       const names = new Map(
         ex.map((e) => [e.id, { id: e.id, name: e.name, measure: e.measure }])
@@ -6992,6 +7099,19 @@ function createSportToolbox(opts) {
           rpe: a.rpe,
           fatigue_after: a.fatigue_after,
           planned_session_id: a.planned_session_id
+        })),
+        day_types_available: types.map((t) => ({
+          id: t.id,
+          name: t.name,
+          carb_level: t.carb_level,
+          is_default: t.is_default,
+          energy_kcal: t.energy_kcal
+        })),
+        day_types_planned: days.map((d) => ({
+          date: d.date,
+          day_type_id: d.day_type_id ?? null,
+          name: d.name,
+          carb_level: d.carb_level
         }))
       };
     },
@@ -7063,9 +7183,10 @@ function createSportToolbox(opts) {
       const ex = await exercises();
       const planned = await data.planned(addDays(today, -7), addDays(today, 98));
       const s = await status();
-      const nutritionDays = await Promise.resolve(
-        data.nutritionDays?.(today, addDays(today, 98)) ?? []
-      ).catch(() => []);
+      const [days, types] = await Promise.all([
+        nutritionDays(today, addDays(today, 98)),
+        dayTypes()
+      ]);
       const ctx = {
         today,
         planned: planned.map(plannedInfo),
@@ -7075,7 +7196,8 @@ function createSportToolbox(opts) {
           sensitivity: s.sensitivity,
           readiness: { level: s.readiness.level, signals: s.readiness.signals }
         },
-        nutritionDays: new Map(nutritionDays.map((d) => [d.date, d]))
+        nutritionDays: new Map(days.map((d) => [d.date, d])),
+        dayTypes: types
       };
       return finish("training_change", input, validateTrainingChange(input, ctx));
     },
@@ -7204,7 +7326,7 @@ var SPORT_COACH_TOOLS = [
   ),
   tool(
     "get_training_calendar",
-    "S\xE9ances pr\xE9vues (avec id, statut, structure) et r\xE9alis\xE9es sur une p\xE9riode (62 jours au plus). Indispensable pour modifier, d\xE9placer ou annuler une s\xE9ance.",
+    "S\xE9ances pr\xE9vues (avec id, statut, structure) et r\xE9alis\xE9es sur une p\xE9riode (62 jours au plus), types de journ\xE9e de l\u2019utilisateur (day_types_available : id, nom, niveau de glucides HIGH / MODERATE / LOW) et types d\xE9j\xE0 inscrits par date (day_types_planned). Indispensable pour modifier, d\xE9placer ou annuler une s\xE9ance, ou programmer les types de journ\xE9e.",
     range(62)
   ),
   tool(
@@ -7219,7 +7341,7 @@ var SPORT_COACH_TOOLS = [
   ),
   tool(
     "propose_training_change",
-    "Propose une modification du programme, valid\xE9e par l\u2019utilisateur avant d\u2019\xEAtre appliqu\xE9e : cr\xE9ations (creates), modifications ou d\xE9placements (updates : id de get_training_calendar, champs \xE0 null = inchang\xE9s), annulations (cancels : id). block: true pour un cycle de plusieurs semaines (confirmation explicite). Le serveur refuse une date pass\xE9e ou \xE0 plus de 12 semaines, un exercice inconnu, une hausse de charge hebdomadaire trop brutale par rapport \xE0 la charge r\xE9cente, une s\xE9ance intense (effort 7 ou plus) aujourd\u2019hui ou demain si l\u2019\xE9tat du jour est \xAB \xE0 m\xE9nager \xBB.",
+    "Propose une modification du programme, valid\xE9e par l\u2019utilisateur avant d\u2019\xEAtre appliqu\xE9e : cr\xE9ations (creates), modifications ou d\xE9placements (updates : id de get_training_calendar, champs \xE0 null = inchang\xE9s), annulations (cancels : id). block: true pour un cycle de plusieurs semaines (confirmation explicite). day_types : type de journ\xE9e (HIGH / MODERATE / LOW) de chaque date programm\xE9e, inscrit au plan alimentaire et dans l\u2019agenda avec les s\xE9ances. Le serveur refuse une date pass\xE9e ou \xE0 plus de 12 semaines, un exercice inconnu, un type de journ\xE9e inconnu ou \xE0 glucides bas un jour de s\xE9ance intense ou longue, une hausse de charge hebdomadaire trop brutale par rapport \xE0 la charge r\xE9cente, une s\xE9ance intense (effort 7 ou plus) aujourd\u2019hui ou demain si l\u2019\xE9tat du jour est \xAB \xE0 m\xE9nager \xBB.",
     obj({
       title,
       rationale,
@@ -7257,6 +7379,18 @@ var SPORT_COACH_TOOLS = [
         type: "array",
         items: { type: "string", format: "uuid" },
         description: "id des s\xE9ances \xE0 annuler (20 au plus)."
+      },
+      day_types: {
+        type: "array",
+        items: obj({
+          date: date("Date (AAAA-MM-JJ), d\u2019aujourd\u2019hui \xE0 12 semaines."),
+          day_type_id: {
+            type: "string",
+            format: "uuid",
+            description: "id de day_types_available (get_training_calendar)."
+          }
+        }),
+        description: "Types de journ\xE9e \xE0 inscrire, une entr\xE9e par date (28 au plus), ou liste vide. Une semaine programm\xE9e : une entr\xE9e pour chaque jour."
       }
     })
   ),

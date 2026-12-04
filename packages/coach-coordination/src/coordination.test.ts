@@ -240,6 +240,7 @@ describe('proposition du coach sportif ↔ plan nutritionnel', () => {
       creates: [session],
       updates: [],
       cancels: [],
+      day_types: [],
     };
     const check = validateTrainingChange(input, {
       today: TODAY,
@@ -258,6 +259,6 @@ describe('proposition du coach sportif ↔ plan nutritionnel', () => {
     expect(check.computed.checks).toContain(
       'Comparée à ton plan nutritionnel (types de journée déjà prévus).',
     );
-    expect(check.algorithms).toEqual(['coach.training_validation@1.1.0']);
+    expect(check.algorithms).toEqual(['coach.training_validation@1.2.0']);
   });
 });

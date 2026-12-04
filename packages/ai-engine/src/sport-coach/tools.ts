@@ -108,7 +108,7 @@ export const SPORT_COACH_TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     'get_training_calendar',
-    'Séances prévues (avec id, statut, structure) et réalisées sur une période (62 jours au plus). Indispensable pour modifier, déplacer ou annuler une séance.',
+    'Séances prévues (avec id, statut, structure) et réalisées sur une période (62 jours au plus), types de journée de l’utilisateur (day_types_available : id, nom, niveau de glucides HIGH / MODERATE / LOW) et types déjà inscrits par date (day_types_planned). Indispensable pour modifier, déplacer ou annuler une séance, ou programmer les types de journée.',
     range(62),
   ),
   tool(
@@ -123,7 +123,7 @@ export const SPORT_COACH_TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     'propose_training_change',
-    'Propose une modification du programme, validée par l’utilisateur avant d’être appliquée : créations (creates), modifications ou déplacements (updates : id de get_training_calendar, champs à null = inchangés), annulations (cancels : id). block: true pour un cycle de plusieurs semaines (confirmation explicite). Le serveur refuse une date passée ou à plus de 12 semaines, un exercice inconnu, une hausse de charge hebdomadaire trop brutale par rapport à la charge récente, une séance intense (effort 7 ou plus) aujourd’hui ou demain si l’état du jour est « à ménager ».',
+    'Propose une modification du programme, validée par l’utilisateur avant d’être appliquée : créations (creates), modifications ou déplacements (updates : id de get_training_calendar, champs à null = inchangés), annulations (cancels : id). block: true pour un cycle de plusieurs semaines (confirmation explicite). day_types : type de journée (HIGH / MODERATE / LOW) de chaque date programmée, inscrit au plan alimentaire et dans l’agenda avec les séances. Le serveur refuse une date passée ou à plus de 12 semaines, un exercice inconnu, un type de journée inconnu ou à glucides bas un jour de séance intense ou longue, une hausse de charge hebdomadaire trop brutale par rapport à la charge récente, une séance intense (effort 7 ou plus) aujourd’hui ou demain si l’état du jour est « à ménager ».',
     obj({
       title,
       rationale,
@@ -167,6 +167,19 @@ export const SPORT_COACH_TOOLS: readonly ToolDefinition[] = [
         type: 'array',
         items: { type: 'string', format: 'uuid' },
         description: 'id des séances à annuler (20 au plus).',
+      },
+      day_types: {
+        type: 'array',
+        items: obj({
+          date: date('Date (AAAA-MM-JJ), d’aujourd’hui à 12 semaines.'),
+          day_type_id: {
+            type: 'string',
+            format: 'uuid',
+            description: 'id de day_types_available (get_training_calendar).',
+          },
+        }),
+        description:
+          'Types de journée à inscrire, une entrée par date (28 au plus), ou liste vide. Une semaine programmée : une entrée pour chaque jour.',
       },
     }),
   ),

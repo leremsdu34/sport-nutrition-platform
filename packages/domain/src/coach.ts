@@ -130,6 +130,12 @@ export interface TrainingChangePayload {
   cancels: { id: string; base_updated_at: string }[];
   /** Les créations forment un bloc (series_id commun), par exemple un cycle de plusieurs semaines. */
   block: boolean;
+  /**
+   * Types de journée inscrits au plan alimentaire avec les séances (absent des anciennes
+   * propositions). `base_day_type_id` : type lu par le serveur, un jour changé depuis n'est pas
+   * réécrit.
+   */
+  day_types?: { date: string; day_type_id: string; base_day_type_id: string | null }[];
 }
 
 export type TrainingOperationKind = 'create' | 'update' | 'cancel';
@@ -157,6 +163,18 @@ export interface TrainingComputed {
   /** Charge réalisée moyenne des 4 dernières semaines (sRPE), null sans historique. */
   recent_weekly_load: number | null;
   readiness: ReadinessLevel | null;
+  /** Types de journée programmés (plan alimentaire), avec l'ancien quand il change. */
+  day_types?: TrainingDayTypeView[];
+}
+
+/** Ligne « type de journée » de la carte d'un programme. */
+export interface TrainingDayTypeView {
+  date: string;
+  name: string;
+  carb_level: 'low' | 'moderate' | 'high' | null;
+  previous: string | null;
+  /** Séances du jour après validation (libellés courts). */
+  sessions: string[];
 }
 
 /**

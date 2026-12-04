@@ -12,6 +12,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { dayTypeLabel } from '@/features/nutrition/DayTypes';
 import { mealSlotLabels } from '@/features/nutrition/labels';
 import { sportLabels } from '@/features/sport/labels';
 
@@ -97,6 +98,25 @@ function Training({ t }: { t: TrainingComputed }) {
           {o.summary ? <Text variant="caption">{o.summary}</Text> : null}
         </View>
       ))}
+      {t.day_types?.length ? (
+        <View className="gap-s4">
+          <Text variant="label">Types de journée</Text>
+          {t.day_types.map((d) => (
+            <View key={d.date} className="gap-s4 rounded-control bg-surface-2 p-s8">
+              <View className="flex-row items-center justify-between gap-s8">
+                <Text variant="body" className="shrink font-semibold">
+                  {dateText(d.date)}
+                </Text>
+                <Chip label={dayTypeLabel(d)} variant="nutrition" />
+              </View>
+              <Text variant="caption">
+                {d.sessions.length ? d.sessions.join(' · ') : 'Pas de séance'}
+                {d.previous ? ` · avant : ${d.previous}` : ''}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
       {t.weeks.map((w) => (
         <Text key={w.week_start} variant="caption">
           Semaine du {dateText(w.week_start)} : charge prévue {n0(w.before)} →{' '}
@@ -305,7 +325,7 @@ export function ProposalCard({ p }: { p: CoachProposalRow }) {
               }
               description={
                 p.kind === 'training_change'
-                  ? 'Toutes les séances listées seront créées, modifiées ou annulées ensemble.'
+                  ? 'Toutes les séances et tous les types de journée listés seront inscrits ensemble.'
                   : p.kind === 'nutrition_plan'
                     ? 'Tous les jours listés seront inscrits ensemble dans ton plan (pas dans ton journal).'
                     : 'Il remplace l’objectif actuel ; l’ancien reste dans l’historique.'
