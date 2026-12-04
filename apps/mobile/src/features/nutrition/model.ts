@@ -275,3 +275,71 @@ export function entryUpdate(i: FoodEntryInput): FoodEntryUpdate {
     algorithm_version: i.algorithm_version,
   };
 }
+
+/** Ligne enregistrée (plan, modèle) : aliment ou recette, quantité et repas. */
+export interface StoredLine {
+  id?: string;
+  food_item_id: string | null;
+  recipe_id: string | null;
+  quantity: number;
+  unit: QuantityUnit;
+  portion_label: string | null;
+  grams: number;
+  meal_slot: MealSlot;
+  meal_label: string | null;
+}
+
+/**
+ * Saisies du journal à partir de lignes enregistrées (repas prévu, repas favori). Les lignes
+ * dont l'aliment ou la recette n'est plus disponible sont ignorées.
+ */
+export function storedLinesToEntries(
+  lines: readonly StoredLine[],
+  library: { foods: ReadonlyMap<string, FoodItemRow>; recipes: ReadonlyMap<string, RecipeBookEntry> },
+  meal: (l: StoredLine) => { date: string; slot: MealSlot; label: string | null; planItemId?: string | null },
+): FoodEntryInput[] {
+  return lines.flatMap((l) => {
+    const food = l.food_item_id ? library.foods.get(l.food_item_id) : undefined;
+    const recipe = l.recipe_id ? library.recipes.get(l.recipe_id) : undefined;
+    const src: LineSource | null = food
+      ? { kind: 'food', food, portions: [] }
+      : recipe
+        ? { kind: 'recipe', recipe }
+        : null;
+    if (!src) return [];
+    const n = storedLineNutrients(l, library.foods, library.recipes);
+    return [
+      entryInput(
+        src,
+        {
+          quantity: Number(l.quantity),
+          unit: l.unit,
+          portionLabel: l.portion_label,
+          resolved: { grams: Number(l.grams), nutrients: n, warnings: [] },
+        },
+        meal(l),
+      ),
+    ];
+  });
+}
+
+/** Lignes d'un repas favori à partir des saisies d'un repas (celles sans aliment ni recette sont écartées). */
+export function favoriteLinesFromEntries(entries: readonly FoodEntryRow[]): FoodLineInput[] {
+  return entries.flatMap((e, i) =>
+    (e.food_item_id === null) === (e.recipe_id === null)
+      ? []
+      : [
+          {
+            meal_slot: e.meal_slot,
+            meal_label: e.meal_slot === 'custom' ? e.meal_label : null,
+            food_item_id: e.food_item_id,
+            recipe_id: e.recipe_id,
+            position: i + 1,
+            quantity: Number(e.quantity),
+            unit: e.unit,
+            portion_label: e.unit === 'portion' ? e.portion_label : null,
+            grams: Number(e.grams),
+          },
+        ],
+  );
+}

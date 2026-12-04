@@ -126,6 +126,56 @@ export type ImportFlowState =
 const DAY_MS = 86_400_000;
 const KNOWN_SOURCES: SourceType[] = ['file_import', 'health_connect', 'healthkit', 'manual'];
 
+/** Plan de doublons proposé pour les séances d'un lot (rien n'est enregistré). */
+export async function planBatch(
+  service: IntegrationService,
+  batch: NormalizedBatch,
+  metricPriorities: unknown,
+): Promise<ActivityPlanItem[]> {
+  if (!batch.activities.length) return [];
+  const starts = batch.activities.map((a) => Date.parse(a.startedAt));
+  const ends = batch.activities.map((a) => Date.parse(a.startedAt) + a.durationS * 1000);
+  const ctx = await service.dedupContext(
+    new Date(Math.min(...starts) - DAY_MS).toISOString(),
+    new Date(Math.max(...ends) + DAY_MS).toISOString(),
+  );
+  return planActivityImport(
+    batch.activities,
+    ctx.existing,
+    ctx.known,
+    parsePriorities(metricPriorities, KNOWN_SOURCES),
+  );
+}
+
+/** Envoie un lot par morceaux et additionne les résultats. */
+export async function sendBatch(
+  service: IntegrationService,
+  source: ImportSource,
+  plan: readonly ActivityPlanItem[],
+  batch: NormalizedBatch,
+  opts: { timezone: string; label: string | null },
+): Promise<ImportResult> {
+  const total: ImportResult = {
+    batch_id: '',
+    created: 0,
+    merged: 0,
+    ignored: 0,
+    known: plan.filter((p) => p.action === 'known').length,
+    sleep: 0,
+    daily: 0,
+    weights: 0,
+    skipped_health: 0,
+  };
+  for (const part of chunkPayload(toImportPayload([...plan], batch))) {
+    const r = await service.importBatch(source, part, opts);
+    total.batch_id ||= r.batch_id;
+    for (const k of ['created', 'merged', 'ignored', 'known', 'sleep', 'daily', 'weights', 'skipped_health'] as const) {
+      total[k] += r[k];
+    }
+  }
+  return total;
+}
+
 /**
  * Parcours d'import commun (fichiers, Health Connect, plus tard Apple Santé) :
  * lot normalisé → plan de doublons proposé → choix de l'utilisateur → envoi.
@@ -140,22 +190,8 @@ export function useImportFlow(timezone: string, metricPriorities: unknown) {
     async (source: ImportSource, batch: NormalizedBatch, label: string | null) => {
       if (!service) return;
       try {
-        let plan: ActivityPlanItem[] = [];
-        if (batch.activities.length) {
-          setState({ step: 'working', message: 'Recherche des doublons…' });
-          const starts = batch.activities.map((a) => Date.parse(a.startedAt));
-          const ends = batch.activities.map((a) => Date.parse(a.startedAt) + a.durationS * 1000);
-          const ctx = await service.dedupContext(
-            new Date(Math.min(...starts) - DAY_MS).toISOString(),
-            new Date(Math.max(...ends) + DAY_MS).toISOString(),
-          );
-          plan = planActivityImport(
-            batch.activities,
-            ctx.existing,
-            ctx.known,
-            parsePriorities(metricPriorities, KNOWN_SOURCES),
-          );
-        }
+        if (batch.activities.length) setState({ step: 'working', message: 'Recherche des doublons…' });
+        const plan = await planBatch(service, batch, metricPriorities);
         if (!batchSize(batch) && !batch.rejected.length) {
           setState({ step: 'error', message: 'Rien à importer pour cette période.' });
           return;
@@ -181,33 +217,7 @@ export function useImportFlow(timezone: string, metricPriorities: unknown) {
     const { source, label, batch, plan } = state;
     setState({ step: 'working', message: 'Import en cours…' });
     try {
-      const total: ImportResult = {
-        batch_id: '',
-        created: 0,
-        merged: 0,
-        ignored: 0,
-        known: plan.filter((p) => p.action === 'known').length,
-        sleep: 0,
-        daily: 0,
-        weights: 0,
-        skipped_health: 0,
-      };
-      for (const part of chunkPayload(toImportPayload(plan, batch))) {
-        const r = await service.importBatch(source, part, { timezone, label });
-        total.batch_id ||= r.batch_id;
-        for (const k of [
-          'created',
-          'merged',
-          'ignored',
-          'known',
-          'sleep',
-          'daily',
-          'weights',
-          'skipped_health',
-        ] as const) {
-          total[k] += r[k];
-        }
-      }
+      const total = await sendBatch(service, source, plan, batch, { timezone, label });
       invalidateImported(qc);
       setState({ step: 'done', source, result: total, rejected: batch.rejected });
       return total;

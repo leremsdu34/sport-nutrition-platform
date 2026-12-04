@@ -1,5 +1,5 @@
 import type { DayTypeRow, FoodEntryRow, FoodItemRow, PlanItemRow } from '@tandem/api-client';
-import { addDays, type MealSlot } from '@tandem/domain';
+import { addDays, MEAL_SLOT_ORDER, type MealSlot } from '@tandem/domain';
 import {
   comparePlanToActual,
   dayTotals,
@@ -14,6 +14,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
+import { TextField } from '@/components/TextField';
 import {
   EnergySummary,
   FoodRow,
@@ -21,11 +22,13 @@ import {
   LevelChip,
   MacroBar,
   macroLine,
+  MacroTotals,
 } from '@/features/nutrition/components';
 import {
   useDayTypes,
   useEntries,
   useHydration,
+  nutritionErrorMessage,
   useLibrary,
   useNutritionMutation,
   usePlan,
@@ -33,12 +36,12 @@ import {
 import { DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
 import {
   dayTypeFor,
-  entryInput,
+  favoriteLinesFromEntries,
   lineName,
   quantityText,
   storedLineNutrients,
+  storedLinesToEntries,
   targetsOf,
-  type LineSource,
   type RecipeBookEntry,
 } from '@/features/nutrition/model';
 import { ErrorText, QueryState, SportScreen } from '@/features/sport/components';
@@ -134,28 +137,15 @@ function Day({
   const meals = new Map<string, { slot: MealSlot; label: string | null }>();
   for (const s of DEFAULT_SLOTS) meals.set(s, { slot: s, label: null });
   for (const x of [...entries, ...planned]) meals.set(mealKey(x.meal_slot, x.meal_label), { slot: x.meal_slot, label: x.meal_label });
-  const order = ['breakfast', 'snack', 'lunch', 'pre_workout', 'post_workout', 'dinner', 'custom'];
-  const sorted = [...meals].sort(([, a], [, b]) => order.indexOf(a.slot) - order.indexOf(b.slot));
+  const sorted = [...meals].sort(([, a], [, b]) => MEAL_SLOT_ORDER.indexOf(a.slot) - MEAL_SLOT_ORDER.indexOf(b.slot));
 
   const logPlanned = (items: PlanItemRow[]) => {
-    const inputs = items.flatMap((i) => {
-      const src: LineSource | null = i.food_item_id
-        ? library.foods.get(i.food_item_id)
-          ? { kind: 'food', food: library.foods.get(i.food_item_id)!, portions: [] }
-          : null
-        : i.recipe_id && library.recipes.get(i.recipe_id)
-          ? { kind: 'recipe', recipe: library.recipes.get(i.recipe_id)! }
-          : null;
-      if (!src) return [];
-      const n = storedLineNutrients(i, library.foods, library.recipes);
-      return [
-        entryInput(
-          src,
-          { quantity: Number(i.quantity), unit: i.unit, portionLabel: i.portion_label, resolved: { grams: Number(i.grams), nutrients: n, warnings: [] } },
-          { date, slot: i.meal_slot, label: i.meal_label, planItemId: i.id },
-        ),
-      ];
-    });
+    const inputs = storedLinesToEntries(items, library, (i) => ({
+      date,
+      slot: i.meal_slot,
+      label: i.meal_label,
+      planItemId: i.id ?? null,
+    }));
     if (inputs.length) log.mutate(inputs);
   };
 
@@ -174,6 +164,7 @@ function Day({
             : 'Crée un type de journée pour te fixer des objectifs.'}
         </Text>
         <EnergySummary p={energy} />
+        <MacroTotals totals={totals} />
         {progress
           .filter((p) => p.key !== 'energy_kcal')
           .map((p) => (
@@ -239,6 +230,7 @@ function Day({
         return (
           <Card key={key} className="gap-s8">
             <CardHeader title={title} right={items.length ? `${Math.round(t.energy_kcal ?? 0)} kcal` : undefined} />
+            {items.length ? <MacroTotals totals={t} compact /> : null}
             {items.map((e) => (
               <FoodRow
                 key={e.id}
@@ -263,6 +255,7 @@ function Day({
             {todo.length > 1 ? (
               <Button label="Noter tout le repas prévu" variant="secondary" size={36} onPress={() => logPlanned(todo)} />
             ) : null}
+            {items.length ? <SaveMealFavorite entries={items} slot={m.slot} title={title} /> : null}
             <Button
               label="Ajouter"
               variant="outline"
@@ -286,6 +279,54 @@ function Day({
       <ErrorText message={log.isError || setType.isError ? 'L’enregistrement a échoué. Réessaie.' : null} />
       <Hydration date={date} targetMl={type?.water_ml ?? null} />
     </>
+  );
+}
+
+/** Enregistre le repas noté comme repas favori, pour le noter ensuite en une fois. */
+function SaveMealFavorite({ entries, slot, title }: { entries: FoodEntryRow[]; slot: MealSlot; title: string }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(title);
+  const [saved, setSaved] = useState<string | null>(null);
+  const lines = favoriteLinesFromEntries(entries);
+  const save = useNutritionMutation((s, n: string) =>
+    s.saveTemplate(
+      null,
+      { kind: 'meal', name: n, category: null, day_type_id: null, meal_slot: slot, notes: null, is_favorite: true },
+      lines,
+    ),
+  );
+  if (!lines.length) return null;
+  if (saved)
+    return (
+      <Text variant="caption" accessibilityLiveRegion="polite">
+        « {saved} » est dans tes repas favoris : retrouve-le dans Ajouter › Repas favoris.
+      </Text>
+    );
+  if (!open)
+    return <Button label="Enregistrer en repas favori" variant="secondary" size={36} onPress={() => setOpen(true)} />;
+  const skipped = entries.length - lines.length;
+  return (
+    <View className="gap-s8">
+      <TextField label="Nom du repas favori" value={name} onChangeText={setName} maxLength={60} placeholder="Déjeuner du dimanche" />
+      {skipped ? (
+        <Text variant="caption">
+          {skipped} élément{skipped > 1 ? 's' : ''} estimé{skipped > 1 ? 's' : ''} sur photo sans aliment associé ne
+          {skipped > 1 ? ' seront' : ' sera'} pas repris.
+        </Text>
+      ) : null}
+      <View className="flex-row flex-wrap gap-s8">
+        <Button
+          label="Enregistrer"
+          variant="nutrition"
+          size={36}
+          loading={save.isPending}
+          disabled={!name.trim()}
+          onPress={() => save.mutate(name.trim(), { onSuccess: () => setSaved(name.trim()) })}
+        />
+        <Button label="Annuler" variant="outline" size={36} onPress={() => setOpen(false)} />
+      </View>
+      <ErrorText message={save.isError ? nutritionErrorMessage(save.error) : null} />
+    </View>
   );
 }
 

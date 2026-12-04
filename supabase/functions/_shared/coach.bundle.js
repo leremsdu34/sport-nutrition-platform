@@ -259,6 +259,15 @@ var MEAL_SLOTS = [
   "dinner",
   "custom"
 ];
+var MEAL_SLOT_ORDER = [
+  "breakfast",
+  "lunch",
+  "snack",
+  "pre_workout",
+  "post_workout",
+  "dinner",
+  "custom"
+];
 var DAY_CATEGORIES = [
   "rest",
   "running",
@@ -2067,7 +2076,7 @@ function totalsByMeal(entries) {
       });
   }
   return [...groups.values()].sort(
-    (a, b) => MEAL_SLOTS.indexOf(a.slot) - MEAL_SLOTS.indexOf(b.slot) || (a.label ?? "").localeCompare(b.label ?? "")
+    (a, b) => MEAL_SLOT_ORDER.indexOf(a.slot) - MEAL_SLOT_ORDER.indexOf(b.slot) || (a.label ?? "").localeCompare(b.label ?? "")
   ).map((g) => ({ slot: g.slot, label: g.label, totals: sumNutrients(g.items) }));
 }
 function dayTotals(entries) {
@@ -2269,7 +2278,7 @@ function nutritionReview(days, entries) {
       shares.set(m.slot, [...shares.get(m.slot) ?? [], (m.totals.energy_kcal ?? 0) / total]);
     }
   }
-  const mealShares = MEAL_SLOTS.filter((s) => shares.has(s)).map((slot) => ({
+  const mealShares = MEAL_SLOT_ORDER.filter((s) => shares.has(s)).map((slot) => ({
     slot,
     share: Math.round((shares.get(slot) ?? []).reduce((a, b) => a + b, 0) / Math.max(1, logged.length) * 1e3) / 1e3
   }));

@@ -243,6 +243,43 @@ export function NutrientTable({
 }
 
 /** Résumé compact : kcal et macros d'une ligne ou d'un repas. */
+/**
+ * Totaux en grammes des trois macros (glucides, protéines, lipides), côte à côte.
+ * `≥` : une saisie n'a pas cette valeur, le total réel est au moins celui-ci.
+ */
+export function MacroTotals({
+  totals,
+  compact = false,
+}: {
+  totals: { protein_g: number | null; carbs_g: number | null; fat_g: number | null; incomplete?: readonly string[] };
+  compact?: boolean;
+}) {
+  const items = [
+    { key: 'carbs_g', label: 'Glucides', v: totals.carbs_g },
+    { key: 'protein_g', label: 'Protéines', v: totals.protein_g },
+    { key: 'fat_g', label: 'Lipides', v: totals.fat_g },
+  ] as const;
+  const text = (k: string, v: number | null) =>
+    `${totals.incomplete?.includes(k) ? '≥ ' : ''}${fmt(v ?? 0, 'g')}`;
+  return (
+    <View
+      accessible
+      accessibilityLabel={`Total : ${items.map((i) => `${i.label} ${text(i.key, i.v)}`).join(', ')}`}
+      className="flex-row gap-s8"
+    >
+      {items.map((i) => (
+        <View key={i.key} className={`flex-1 gap-s4 rounded-control bg-surface-2 ${compact ? 'p-s4' : 'p-s8'}`}>
+          <View className="flex-row items-center gap-s4">
+            <View className={`h-[8px] w-[8px] rounded-pill ${macroTone[i.key]}`} />
+            <Text variant="caption">{i.label}</Text>
+          </View>
+          <Text variant={compact ? 'label' : 'heading'}>{text(i.key, i.v)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function macroLine(v: { energy_kcal: number | null; protein_g: number | null; carbs_g: number | null; fat_g: number | null }) {
   const g = (x: number | null) => (x === null ? '—' : Math.round(x).toLocaleString('fr-FR'));
   return `${v.energy_kcal === null ? '—' : Math.round(v.energy_kcal)} kcal · P ${g(v.protein_g)} · G ${g(

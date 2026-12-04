@@ -117,6 +117,17 @@ export const MEAL_SLOTS = [
 ] as const;
 export type MealSlot = (typeof MEAL_SLOTS)[number];
 
+/** Ordre d'affichage dans la journée : la collation se prend l'après-midi, après le déjeuner. */
+export const MEAL_SLOT_ORDER: readonly MealSlot[] = [
+  'breakfast',
+  'lunch',
+  'snack',
+  'pre_workout',
+  'post_workout',
+  'dinner',
+  'custom',
+];
+
 /** Catégories de journées types (cahier § 7.7), personnalisables par leur nom. */
 export const DAY_CATEGORIES = [
   'rest',

@@ -12,6 +12,7 @@ import {
   parseCiqualValue,
   parseCompoXml,
   parseGroupXml,
+  searchOffCatalog,
   type FetchLike,
 } from './index';
 
@@ -121,5 +122,37 @@ describe('Open Food Facts', () => {
       throw new Error('réseau');
     };
     expect((await lookupOffProduct('3017620422003', down)).status).toBe('error');
+  });
+
+  it('recherche par mots-clés : Search-a-licious, puis ancienne recherche, sinon vide', async () => {
+    const product = {
+      code: '3033490004521',
+      product_name_fr: 'Skyr nature',
+      brands: 'Siggi\'s, Arla',
+      nutriments: { 'energy-kcal_100g': 63, proteins_100g: 11, carbohydrates_100g: 4, fat_100g: 0.2 },
+    };
+    const urls: string[] = [];
+    const modern: FetchLike = async (url) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => ({ hits: [product, product, { code: '12', product_name: 'X' }] }) };
+    };
+    const found = await searchOffCatalog('skyr', modern, { withUserAgent: false });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ barcode: '3033490004521', name: 'Skyr nature', brand: 'Siggi\'s' });
+    expect(found[0]?.nutrients?.protein_g).toBe(11);
+    expect(urls[0]).toContain('search.openfoodfacts.org/search?q=skyr');
+
+    const legacyOnly: FetchLike = async (url) =>
+      url.includes('search.openfoodfacts.org')
+        ? { ok: false, status: 503, json: async () => ({}) }
+        : { ok: true, status: 200, json: async () => ({ products: [{ ...product, nutriments: {} }] }) };
+    const fallback = await searchOffCatalog('skyr', legacyOnly, { withUserAgent: false });
+    expect(fallback[0]?.nutrients).toBeNull();
+
+    const down: FetchLike = async () => {
+      throw new Error('réseau');
+    };
+    expect(await searchOffCatalog('skyr', down)).toEqual([]);
+    expect(await searchOffCatalog('sk', modern)).toEqual([]);
   });
 });

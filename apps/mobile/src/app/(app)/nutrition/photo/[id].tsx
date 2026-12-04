@@ -1,7 +1,7 @@
 import type { FoodItemRow, MealPhotoAnalysisRow } from '@tandem/api-client';
 import {
   confidenceLabel,
-  MEAL_SLOTS,
+  MEAL_SLOT_ORDER,
   photoRetained,
   quantityChoices,
   type MealSlot,
@@ -258,7 +258,7 @@ function Review({ analysis: a }: { analysis: MealPhotoAnalysisRow }) {
       <Card className="gap-s12">
         <Text variant="caption">Repas</Text>
         <View className="flex-row flex-wrap gap-s8">
-          {MEAL_SLOTS.filter((m) => m !== 'custom' || a.meal_label).map((m) => (
+          {MEAL_SLOT_ORDER.filter((m) => m !== 'custom' || a.meal_label).map((m) => (
             <ChoiceChip key={m} label={mealSlotLabels[m]} selected={slot === m} onPress={() => setSlot(m)} />
           ))}
         </View>

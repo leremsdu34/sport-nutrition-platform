@@ -27,6 +27,7 @@ import {
   ImportResultCard,
   WorkingCard,
 } from '@/features/integrations/components';
+import { FIRST_SYNC_DAYS, syncSinceIso } from '@/features/integrations/autoSync';
 import { pickActivityFiles } from '@/features/integrations/files';
 import { healthConnect } from '@/features/integrations/health-connect';
 import type { HealthConnectStatus } from '@/features/integrations/health-connect-types';
@@ -44,8 +45,6 @@ import { shortDate } from '@/features/sport/labels';
 /** Première synchronisation : 30 jours (Health Connect ne donne pas l'historique plus ancien
  * sans autorisation spécifique). Ensuite, depuis la dernière synchronisation moins 2 jours
  * (les montres envoient parfois une séance en retard ; l'import est idempotent). */
-const FIRST_SYNC_DAYS = 30;
-const OVERLAP_DAYS = 2;
 const DAY_MS = 86_400_000;
 const daysAgoIso = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
 
@@ -299,10 +298,7 @@ function HealthConnectCard({
     }
   };
 
-  const syncSince = () =>
-    row?.last_synced_at
-      ? new Date(Date.parse(row.last_synced_at) - OVERLAP_DAYS * DAY_MS).toISOString()
-      : new Date(Date.now() - FIRST_SYNC_DAYS * DAY_MS).toISOString();
+  const syncSince = () => syncSinceIso(row?.last_synced_at);
 
   return (
     <Section
@@ -366,6 +362,9 @@ function HealthConnectCard({
               <Chip label={`Dernière synchro ${shortDate(row.last_synced_at.slice(0, 10))}`} />
             ) : null}
           </View>
+          <Text variant="caption">
+            Synchronisation automatique à l’ouverture de l’app (au plus toutes les 30 minutes).
+          </Text>
           <Text variant="caption">
             Autorisé : {granted.map((g) => HC_RECORD_LABELS[g]).join(', ')}.
           </Text>
