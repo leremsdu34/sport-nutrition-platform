@@ -13,6 +13,7 @@ import {
   SportScreen,
   WeekLegend,
 } from '@/features/sport/components';
+import { carbLevelTag, DayTypePicker, useDayTypesByDate } from '@/features/nutrition/DayTypes';
 import { useActivities, usePlanned, useSportContext } from '@/features/sport/hooks';
 import { dayLabels, longDate, monthLabel } from '@/features/sport/labels';
 
@@ -33,6 +34,7 @@ export default function CalendarScreen() {
   const to = grid.at(-1) as string;
   const planned = usePlanned(from, to);
   const activities = useActivities({ from, to });
+  const dayTypes = useDayTypesByDate(from, to);
   const headers = grid.slice(0, 7).map((d) => {
     const wd = new Date(`${d}T00:00:00Z`).getUTCDay() || 7;
     return dayLabels[wd as keyof typeof dayLabels];
@@ -87,12 +89,13 @@ export default function CalendarScreen() {
                               x.status === 'planned' &&
                               !d.done.some((y) => y.planned_session_id === x.id),
                           );
+                          const level = dayTypes.levels[d.date];
                           return (
                             <Pressable
                               key={d.date}
                               accessibilityRole="button"
                               accessibilityState={{ selected: d.date === selected }}
-                              accessibilityLabel={`${longDate(d.date)}, ${d.done.length} réalisée(s), ${open.length} prévue(s)`}
+                              accessibilityLabel={`${longDate(d.date)}, ${d.done.length} réalisée(s), ${open.length} prévue(s)${level ? `, journée ${carbLevelTag[level]}` : ''}`}
                               onPress={() => setSelected(d.date)}
                               className={`min-h-[52px] flex-1 items-center gap-s4 rounded-badge py-s4 ${
                                 d.date === selected ? 'bg-sport/15' : 'bg-surface'
@@ -113,6 +116,12 @@ export default function CalendarScreen() {
                                   />
                                 ))}
                               </View>
+                              <Text
+                                className="text-[9px] font-bold leading-[11px] text-nutrition"
+                                numberOfLines={1}
+                              >
+                                {level ? carbLevelTag[level] : ' '}
+                              </Text>
                             </Pressable>
                           );
                         })}
@@ -122,6 +131,14 @@ export default function CalendarScreen() {
                   <WeekLegend />
 
                   <SectionCard title={longDate(selected)}>
+                    {dayTypes.ready ? (
+                      <DayTypePicker
+                        date={selected}
+                        current={dayTypes.at(selected).type}
+                        fromPlan={dayTypes.at(selected).fromPlan}
+                        types={dayTypes.types}
+                      />
+                    ) : null}
                     {day && day.planned.length + day.done.length === 0 ? (
                       <EmptyState title="Rien ce jour-là" />
                     ) : null}

@@ -103,6 +103,7 @@ const change = (over: Partial<TrainingChangeInput>): TrainingChangeInput => ({
   creates: [],
   updates: [],
   cancels: [],
+  day_types: [],
   ...over,
 });
 const step = (over: Record<string, unknown>) => ({
@@ -370,5 +371,122 @@ describe('état d’entraînement (moteurs)', () => {
     expect(s.recentWeeklyLoad).toBeGreaterThan(0);
     expect(s.srpe?.weekLoad).toBeGreaterThan(0);
     expect(s.readiness.signals.length).toBeGreaterThan(0);
+  });
+});
+
+describe('programmer la semaine : types de journée', () => {
+  const HIGH = '55555555-5555-4555-8555-555555555551';
+  const MOD = '55555555-5555-4555-8555-555555555552';
+  const LOW = '55555555-5555-4555-8555-555555555553';
+  const withTypes = (): TrainingProposalContext => ({
+    ...ctx(),
+    dayTypes: [
+      { id: HIGH, name: 'High', carb_level: 'high' },
+      { id: MOD, name: 'Moderate', carb_level: 'moderate' },
+      { id: LOW, name: 'Low', carb_level: 'low' },
+    ],
+    nutritionDays: new Map([['2026-12-03', { name: 'Low', carb_level: 'low', day_type_id: LOW }]]),
+  });
+
+  it('inscrit les types avec les séances, sur la même carte', () => {
+    const r = validateTrainingChange(
+      change({
+        creates: [spec({ scheduled_on: '2026-12-04' })],
+        day_types: [
+          { date: '2026-12-02', day_type_id: HIGH },
+          { date: '2026-12-03', day_type_id: LOW },
+          { date: '2026-12-04', day_type_id: MOD },
+        ],
+      }),
+      withTypes(),
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // Le 3 est déjà « Low » : pas repris.
+    expect(r.payload.day_types).toEqual([
+      { date: '2026-12-02', day_type_id: HIGH, base_day_type_id: null },
+      { date: '2026-12-04', day_type_id: MOD, base_day_type_id: null },
+    ]);
+    expect(r.computed.training?.day_types?.map((d) => [d.date, d.name, d.sessions])).toEqual([
+      ['2026-12-02', 'High', ['Fractionné']],
+      ['2026-12-04', 'Moderate', ['Footing']],
+    ]);
+  });
+
+  it('accepte une carte avec seulement des types de journée, sans contrôle de charge', () => {
+    const r = validateTrainingChange(
+      change({ day_types: [{ date: '2026-12-03', day_type_id: MOD }] }),
+      withTypes(),
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.payload.day_types).toEqual([
+      { date: '2026-12-03', day_type_id: MOD, base_day_type_id: LOW },
+    ]);
+    expect(r.computed.training?.day_types?.[0]?.previous).toBe('Low');
+    expect(r.computed.training?.weeks).toEqual([]);
+    expect(r.computed.warnings).toEqual([]);
+    expect(r.validationLevel).toBe('confirm');
+  });
+
+  it('refuse des glucides bas un jour de séance intense ou longue', () => {
+    const r = validateTrainingChange(
+      change({
+        day_types: [
+          { date: '2026-12-02', day_type_id: LOW },
+          { date: '2026-12-06', day_type_id: LOW },
+        ],
+      }),
+      withTypes(),
+    );
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.errors).toHaveLength(2);
+    expect(r.errors[0]).toContain('glucides bas');
+  });
+
+  it('refuse un type inconnu, une date passée et une carte sans changement', () => {
+    const unknown = validateTrainingChange(
+      change({ day_types: [{ date: '2026-12-02', day_type_id: SQUAT }] }),
+      withTypes(),
+    );
+    expect(unknown.ok).toBe(false);
+    const past = validateTrainingChange(
+      change({ day_types: [{ date: '2026-11-30', day_type_id: MOD }] }),
+      withTypes(),
+    );
+    expect(past.ok).toBe(false);
+    const same = validateTrainingChange(
+      change({ day_types: [{ date: '2026-12-03', day_type_id: LOW }] }),
+      withTypes(),
+    );
+    expect(same.ok).toBe(false);
+    if (same.ok) return;
+    expect(same.errors[0]).toContain('déjà inscrits');
+  });
+
+  it('sans types de journée chez l’utilisateur, le dit au coach', () => {
+    const r = validateTrainingChange(
+      change({ day_types: [{ date: '2026-12-02', day_type_id: HIGH }] }),
+      ctx(),
+    );
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.errors[0]).toContain('Types de journée');
+  });
+
+  it('une semaine entière demande une confirmation explicite', () => {
+    const r = validateTrainingChange(
+      change({
+        day_types: [0, 1, 2, 3, 4].map((k) => ({
+          date: addDays('2026-12-07', k),
+          day_type_id: MOD,
+        })),
+      }),
+      withTypes(),
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.validationLevel).toBe('confirm_explicit');
   });
 });

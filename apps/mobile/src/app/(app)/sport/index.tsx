@@ -15,6 +15,7 @@ import {
   WeekLegend,
   WeekStrip,
 } from '@/features/sport/components';
+import { carbLevelTag, DayTypePicker, useDayTypesByDate } from '@/features/nutrition/DayTypes';
 import { durationText } from '@/features/sport/format';
 import { useActivities, usePlanned, useSportContext } from '@/features/sport/hooks';
 import { longDate, shortDate, sportLabels } from '@/features/sport/labels';
@@ -31,6 +32,13 @@ export default function SportWeekScreen() {
   const end = dates[6] as string;
   const planned = usePlanned(start, end);
   const activities = useActivities({ from: start, to: end });
+  const dayTypes = useDayTypesByDate(start, end);
+  const levels = Object.fromEntries(
+    dates.map((d) => {
+      const l = dayTypes.levels[d];
+      return [d, l ? carbLevelTag[l] : null];
+    }),
+  );
   const day =
     selected && dates.includes(selected) ? selected : dates.includes(ctx.today) ? ctx.today : start;
 
@@ -83,6 +91,7 @@ export default function SportWeekScreen() {
                     today={ctx.today}
                     selected={day}
                     onSelect={setSelected}
+                    levels={levels}
                   />
                   <WeekLegend />
 
@@ -121,6 +130,14 @@ export default function SportWeekScreen() {
                   </Card>
 
                   <SectionCard title={longDate(day)}>
+                    {dayTypes.ready ? (
+                      <DayTypePicker
+                        date={day}
+                        current={dayTypes.at(day).type}
+                        fromPlan={dayTypes.at(day).fromPlan}
+                        types={dayTypes.types}
+                      />
+                    ) : null}
                     {dayPlanned.length === 0 && dayDone.length === 0 ? (
                       <EmptyState
                         title="Rien ce jour-là"

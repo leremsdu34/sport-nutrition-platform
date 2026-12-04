@@ -170,7 +170,7 @@ describe('proposition de programme', () => {
     ]);
     expect(payload.creates[0]).toMatchObject({ running_type: 'easy', structure: [] });
     expect(p.computed.training?.operations.map((o) => o.op)).toEqual(['create', 'update']);
-    expect(p.algorithms).toEqual(['coach.training_validation@1.1.0']);
+    expect(p.algorithms).toEqual(['coach.training_validation@1.2.0']);
   });
 
   it('séance structurée : étapes rangées au format de l’app', async () => {

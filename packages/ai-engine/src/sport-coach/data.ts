@@ -33,12 +33,23 @@ export interface SportCoachData {
   metrics(from: string, to: string): Promise<RecoveryMetricRow[]>;
   /** Types de journée déjà planifiés côté nutrition (coordination), par date. */
   nutritionDays?(from: string, to: string): Promise<NutritionDayInfo[]>;
+  /** Types de journée de l'utilisateur (HIGH / MODERATE / LOW), à programmer avec les séances. */
+  dayTypes?(): Promise<DayTypeInfo[]>;
 }
 
 export interface NutritionDayInfo {
   date: string;
   name: string;
   carb_level: CarbLevel | null;
+  day_type_id?: string | null;
+}
+
+export interface DayTypeInfo {
+  id: string;
+  name: string;
+  carb_level: CarbLevel | null;
+  is_default: boolean;
+  energy_kcal: number | null;
 }
 
 export function createSupabaseSportData(client: TandemClient, userId: string): SportCoachData {
@@ -72,8 +83,20 @@ export function createSupabaseSportData(client: TandemClient, userId: string): S
       const byId = new Map(types.map((t) => [t.id, t]));
       return plan.flatMap(({ day }) => {
         const t = day.day_type_id ? byId.get(day.day_type_id) : undefined;
-        return t ? [{ date: day.local_date, name: t.name, carb_level: t.carb_level }] : [];
+        return t
+          ? [{ date: day.local_date, name: t.name, carb_level: t.carb_level, day_type_id: t.id }]
+          : [];
       });
+    },
+    async dayTypes() {
+      const types = await nutrition.listDayTypes();
+      return types.map((t) => ({
+        id: t.id,
+        name: t.name,
+        carb_level: t.carb_level,
+        is_default: t.is_default,
+        energy_kcal: t.energy_kcal,
+      }));
     },
   };
 }

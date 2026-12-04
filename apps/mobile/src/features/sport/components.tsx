@@ -111,11 +111,14 @@ export function WeekStrip({
   today,
   selected,
   onSelect,
+  levels,
 }: {
   days: DayComparison[];
   today: string;
   selected: string;
   onSelect: (date: string) => void;
+  /** Type de journée inscrit (HIGH / MOD / LOW), affiché sous les séances. */
+  levels?: Readonly<Record<string, string | null>>;
 }) {
   return (
     <View className="flex-row gap-s4">
@@ -134,6 +137,7 @@ export function WeekStrip({
           doneCount ? `${doneCount} réalisée${doneCount > 1 ? 's' : ''}` : null,
           open.length ? `${open.length} prévue${open.length > 1 ? 's' : ''}` : null,
           d.missed.length ? `${d.missed.length} manquée${d.missed.length > 1 ? 's' : ''}` : null,
+          levels?.[d.date] ? `journée ${levels[d.date]}` : null,
         ]
           .filter(Boolean)
           .join(', ');
@@ -177,6 +181,14 @@ export function WeekStrip({
                 />
               ))}
             </View>
+            {levels ? (
+              <Text
+                className={`text-[10px] font-bold leading-[12px] ${isSel ? 'text-bg' : 'text-nutrition'}`}
+                numberOfLines={1}
+              >
+                {levels[d.date] ?? ' '}
+              </Text>
+            ) : null}
           </Pressable>
         );
       })}
