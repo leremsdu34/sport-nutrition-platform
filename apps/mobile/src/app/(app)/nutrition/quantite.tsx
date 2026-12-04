@@ -1,5 +1,5 @@
 import type { FoodEntryRow } from '@tandem/api-client';
-import { MEAL_SLOTS, type MealSlot, type QuantityUnit } from '@tandem/domain';
+import { MEAL_SLOT_ORDER, MEAL_SLOTS, type MealSlot, type QuantityUnit } from '@tandem/domain';
 import { entryNutrients, entrySnapshot, multiplyNutrients } from '@tandem/nutrition-engine';
 import { Button, Card, ChoiceChip, Text } from '@tandem/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -219,7 +219,7 @@ function Editor({
           <>
             <Text variant="caption">Repas</Text>
             <View className="flex-row flex-wrap gap-s8">
-              {MEAL_SLOTS.map((m) => (
+              {MEAL_SLOT_ORDER.map((m) => (
                 <ChoiceChip key={m} label={mealSlotLabels[m]} selected={slot === m} onPress={() => setSlot(m)} />
               ))}
             </View>

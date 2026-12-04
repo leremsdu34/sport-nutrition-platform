@@ -1,5 +1,5 @@
 import {
-  MEAL_SLOTS,
+  MEAL_SLOT_ORDER,
   type CarbLevel,
   type EngineResult,
   type MealSlot,
@@ -106,7 +106,7 @@ export function nutritionReview(
       shares.set(m.slot, [...(shares.get(m.slot) ?? []), (m.totals.energy_kcal ?? 0) / total]);
     }
   }
-  const mealShares = MEAL_SLOTS.filter((s) => shares.has(s)).map((slot) => ({
+  const mealShares = MEAL_SLOT_ORDER.filter((s) => shares.has(s)).map((slot) => ({
     slot,
     share: Math.round(((shares.get(slot) ?? []).reduce((a, b) => a + b, 0) / Math.max(1, logged.length)) * 1000) / 1000,
   }));

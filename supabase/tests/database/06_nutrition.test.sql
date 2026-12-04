@@ -1,7 +1,7 @@
 -- Phase 6 : référentiel alimentaire, journal, recettes, types de journée, modèles et plan.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(46);
 
 insert into auth.users (id, email) values
   ('aaaaaaaa-0000-0000-0000-00000000000a', 'a@test.local'),
@@ -20,6 +20,11 @@ set local request.jwt.claims = '{"sub": "aaaaaaaa-0000-0000-0000-00000000000a", 
 select ok((select count(*) > 0 from public.search_foods('riz blanc cuit')), 'recherche dans le référentiel');
 select ok((select bool_and(search_text like '%pate%') from public.search_foods('PÂTES', 5)),
   'recherche insensible aux accents et à la casse');
+select ok((select bool_or(search_text like 'poulet%roti%') from public.search_foods('roti poulet', 10)),
+  'recherche par mots-clés, dans n''importe quel ordre');
+select ok((select count(*) > 0 from public.search_foods('pates completes', 10) where search_text like '%complet%'),
+  'recherche au pluriel et au féminin');
+select ok((select count(*) > 0 from public.search_foods('bananne', 10)), 'recherche tolérante aux fautes de frappe');
 select is((select count(*)::int from public.food_sources), 3, 'fournisseurs lisibles avec leur licence');
 
 -- Référentiel en lecture seule

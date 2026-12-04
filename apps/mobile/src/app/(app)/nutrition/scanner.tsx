@@ -2,7 +2,7 @@ import { lookupOffProduct, normalizeGtin } from '@tandem/integrations';
 import { Button, Card, Text } from '@tandem/ui';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
@@ -23,11 +23,14 @@ type State =
  * Saisie manuelle du code possible partout (et seule possibilité sur le web).
  */
 export default function ScannerScreen() {
-  const params = useLocalSearchParams<AddParams>();
+  // `code` : produit choisi dans la recherche par mots-clés, relu ici comme un code scanné.
+  const params = useLocalSearchParams<AddParams & { code?: string }>();
   const shared = addParams(params);
   const router = useRouter();
   const service = useNutritionService();
-  const [state, setState] = useState<State>({ step: 'scan' });
+  const [state, setState] = useState<State>(
+    params.code ? { step: 'looking', code: params.code } : { step: 'scan' },
+  );
   const [manual, setManual] = useState('');
   const [manualError, setManualError] = useState<string | null>(null);
   const busy = useRef(false);
@@ -79,6 +82,14 @@ export default function ScannerScreen() {
     }
   };
 
+  const fromSearch = useRef(false);
+  useEffect(() => {
+    if (!params.code || !service || fromSearch.current) return;
+    fromSearch.current = true;
+    void handle(params.code);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule lecture du code reçu
+  }, [params.code, service]);
+
   const createManually = (code: string) => {
     useFoodDraft.setState({
       draft: {
@@ -96,7 +107,7 @@ export default function ScannerScreen() {
   };
 
   return (
-    <SportScreen title="Scanner un code-barres">
+    <SportScreen title={params.code ? 'Produit du commerce' : 'Scanner un code-barres'}>
       {state.step === 'scan' ? (
         Platform.OS === 'web' ? (
           <Text variant="secondary">Sur le web, saisis les chiffres sous le code-barres.</Text>

@@ -223,3 +223,79 @@ export async function searchOffProducts(
     if (timer) clearTimeout(timer);
   }
 }
+
+/** Produit proposé par la recherche texte : les valeurs complètes sont relues au choix. */
+export interface OffSuggestion {
+  barcode: string;
+  name: string;
+  brand: string | null;
+  /** Valeurs pour 100 g ou 100 ml si la recherche les donne, sinon null. */
+  nutrients: OffFood['nutrients'] | null;
+  basis: FoodBasis;
+}
+
+const SUGGEST_FIELDS = ['code', 'product_name', 'product_name_fr', 'generic_name_fr', 'brands', 'nutriments', 'product_quantity_unit'];
+
+function toSuggestions(products: unknown[], limit: number): OffSuggestion[] {
+  const out: OffSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const p of products) {
+    if (!isDict(p)) continue;
+    const code = normalizeGtin(String(p.code ?? ''));
+    if (!code || seen.has(code)) continue;
+    const food = normalizeOffProduct({ product: p }, code);
+    if (!food) continue;
+    seen.add(code);
+    out.push({
+      barcode: code,
+      name: food.name,
+      brand: food.brand,
+      nutrients: food.missing.length < 4 ? food.nutrients : null,
+      basis: food.basis,
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/**
+ * Recherche de produits du commerce par mots-clés, pour l'écran « Ajouter un aliment ».
+ * D'abord Search-a-licious (search.openfoodfacts.org, prévu pour la recherche interactive),
+ * puis, s'il ne répond pas, l'ancienne recherche (quota de 10 requêtes par minute : l'appelant
+ * attend une pause dans la frappe avant d'appeler). Toute erreur renvoie une liste vide.
+ */
+export async function searchOffCatalog(
+  query: string,
+  fetchFn: FetchLike,
+  opts: { withUserAgent: boolean; limit?: number; timeoutMs?: number } = { withUserAgent: true },
+): Promise<OffSuggestion[]> {
+  const q = query.trim().replace(/\s+/g, ' ').slice(0, 100);
+  if (q.length < 3) return [];
+  const limit = Math.min(Math.max(opts.limit ?? 10, 1), 20);
+  const headers: Record<string, string> = opts.withUserAgent ? { 'User-Agent': OFF_USER_AGENT } : {};
+  const get = async (url: string): Promise<unknown> => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), opts.timeoutMs ?? 6_000) : null;
+    try {
+      const res = await fetchFn(url, { headers, ...(controller ? { signal: controller.signal } : {}) });
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+  const modern = await get(
+    `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&langs=fr` +
+      `&page_size=${limit}&fields=${SUGGEST_FIELDS.join(',')}`,
+  );
+  if (isDict(modern) && Array.isArray(modern.hits)) {
+    const found = toSuggestions(modern.hits, limit);
+    if (found.length) return found;
+  }
+  const legacy = await get(
+    `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}` +
+      `&search_simple=1&action=process&json=1&page_size=${limit}&fields=${OFF_FIELDS}&lc=fr&app_name=Tandem`,
+  );
+  return isDict(legacy) && Array.isArray(legacy.products) ? toSuggestions(legacy.products, limit) : [];
+}
