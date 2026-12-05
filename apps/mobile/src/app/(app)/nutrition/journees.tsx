@@ -22,6 +22,10 @@ import {
   type ActivityLevel,
   type EnergyDirection,
   type TargetsProposal,
+  DEFAULT_MEAL_SPLIT,
+  MEAL_SPLIT_SLOTS,
+  mealSplitOf,
+  type MealSplitSlot,
 } from '@tandem/nutrition-engine';
 import {
   Button,
@@ -51,6 +55,7 @@ import {
   carbLevelShort,
   dayCategoryLabels,
   directionLabels,
+  mealSlotLabels,
 } from '@/features/nutrition/labels';
 import { ChipGroup, firstIssue } from '@/features/profile/components';
 import { useLatestWeight, useProfile } from '@/features/profile/hooks';
@@ -131,6 +136,7 @@ function fromRow(t: DayTypeRow): Partial<DayTypeInput> {
     algorithm_version: t.algorithm_version,
     rationale: t.rationale,
     is_default: t.is_default,
+    meal_split: mealSplitOf(t.meal_split),
   };
 }
 
@@ -204,6 +210,16 @@ function DayTypeForm({
   const [fiber, setFiber] = useState(num(init.fiber_g));
   const [water, setWater] = useState(num(init.water_ml));
   const [isDefault, setDefault] = useState(init.is_default ?? false);
+  const [split, setSplit] = useState<Record<MealSplitSlot, string>>(
+    () =>
+      Object.fromEntries(
+        MEAL_SPLIT_SLOTS.map((k) => [k, String((init.meal_split ?? DEFAULT_MEAL_SPLIT)[k])]),
+      ) as Record<MealSplitSlot, string>,
+  );
+  const splitValues = Object.fromEntries(
+    MEAL_SPLIT_SLOTS.map((k) => [k, parseIntOrNull(split[k])]),
+  ) as Record<MealSplitSlot, number | null>;
+  const splitSum = MEAL_SPLIT_SLOTS.reduce((a, k) => a + (Number.isFinite(splitValues[k]) ? (splitValues[k] ?? 0) : 0), 0);
   // Une proposition du moteur reste « moteur » tant que ses chiffres ne sont pas modifiés.
   const [fromEngine, setFromEngine] = useState(init.origin === 'engine');
   const [error, setError] = useState<string | null>(null);
@@ -234,6 +250,7 @@ function DayTypeForm({
       algorithm_version: fromEngine ? (init.algorithm_version ?? null) : null,
       rationale: fromEngine ? (init.rationale ?? null) : null,
       is_default: isDefault,
+      meal_split: splitValues,
     });
     if (!r.success) {
       setError(firstIssue(r.error));
@@ -324,6 +341,25 @@ function DayTypeForm({
           />
         </View>
       </View>
+      <Text variant="caption">Répartition de l’énergie entre les repas (%)</Text>
+      <View className="flex-row flex-wrap gap-s8">
+        {MEAL_SPLIT_SLOTS.map((k) => (
+          <View key={k} className="min-w-[120px] flex-1">
+            <TextField
+              label={mealSlotLabels[k]}
+              value={split[k]}
+              onChangeText={(v) => setSplit({ ...split, [k]: v })}
+              keyboardType="number-pad"
+              maxLength={3}
+            />
+          </View>
+        ))}
+      </View>
+      <Text variant="caption" accessibilityLiveRegion="polite">
+        {splitSum === 100
+          ? 'Total 100 % : chaque repas a son objectif de kcal et de macros.'
+          : `Total ${splitSum} % : la répartition doit faire 100 %.`}
+      </Text>
       {consistency ? (
         <Text variant="caption" accessibilityLiveRegion="polite">
           {consistency.message}

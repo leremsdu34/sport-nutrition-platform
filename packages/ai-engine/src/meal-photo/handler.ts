@@ -9,6 +9,8 @@ import {
 } from '@tandem/domain';
 import { searchOffProducts, type OffFood } from '@tandem/integrations';
 import {
+  foodEstimateModelSchema,
+  foodEstimateRequestSchema,
   mealPhotoModelOutputSchema,
   mealPhotoRequestSchema,
   type MealPhotoRequest,
@@ -17,7 +19,16 @@ import { ModelError } from '../nutrition-coach/loop';
 import { allowOriginHeader, parseAllowedOrigins } from '../nutrition-coach/origins';
 import { modelList, resolveProvider, type CoachProvider } from '../nutrition-coach/provider';
 import { matchItems } from './match';
-import { MEAL_PHOTO_PROMPT } from './prompt';
+import {
+  FOOD_ESTIMATE_OUTPUT_SCHEMA,
+  FOOD_ESTIMATE_PROMPT,
+  FOOD_ESTIMATE_SYSTEM,
+  MEAL_PHOTO_PROMPT,
+  MEAL_SCREENSHOT_OUTPUT_SCHEMA,
+  MEAL_SCREENSHOT_PROMPT,
+  MEAL_SCREENSHOT_SYSTEM,
+  MEAL_SCREENSHOT_USER_TEXT,
+} from './prompt';
 import { createVision, type VisionCall, type VisionResult } from './vision';
 
 /**
@@ -144,6 +155,75 @@ export function createMealPhotoHandler(deps: MealPhotoDeps) {
   const fail = (req: Request, status: number, code: MealPhotoErrorCode) =>
     reply(req, status, { error: { code, message: MESSAGES[code] } });
 
+  const todayUsage = async (service: SupabaseClient, userId: string) => {
+    const at = now();
+    const dayStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())).toISOString();
+    const { count } = await service
+      .from('ai_usage')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('coach', 'photo')
+      .gte('created_at', dayStart);
+    return count ?? 0;
+  };
+
+  /**
+   * Aliment introuvable : composition estimée pour 100 g à partir du nom (consentement « coach IA »,
+   * même quota quotidien que les photos). Rien n'est enregistré ici : l'app crée l'aliment personnel.
+   */
+  async function estimate(req: Request, client: TandemClient, userId: string, raw: unknown): Promise<Response> {
+    const parsed = foodEstimateRequestSchema.safeParse(raw);
+    if (!parsed.success) return fail(req, 400, 'VALIDATION_ERROR');
+    const { data: consent } = await client.rpc('has_consent', { p_type: 'ai_coach' });
+    if (consent !== true)
+      return reply(req, 403, {
+        error: { code: 'CONSENT_REQUIRED', message: 'Active le coach IA (Profil) pour estimer un aliment.' },
+      });
+    if (env.disabled || !env.apiKey) return fail(req, 503, 'PHOTO_UNAVAILABLE');
+    const service = serviceClient();
+    if ((await todayUsage(service, userId)) >= env.dailyLimit) return fail(req, 429, 'DAILY_LIMIT');
+    const apiKey = env.apiKey;
+    const vision = (deps.createVision ?? ((e: MealPhotoEnv) => createVision(e.provider, apiKey, e.model, e.fallbackModels)))(env);
+    const usage = (result: VisionResult | null, outcome: 'complete' | 'error' | 'refused' | 'limit') =>
+      service.from('ai_usage').insert({
+        user_id: userId,
+        coach: 'photo',
+        model: (result?.model ?? 'unknown').slice(0, 64),
+        prompt_version: `estimate-${FOOD_ESTIMATE_PROMPT.version}`,
+        requests: result ? 1 : 0,
+        input_tokens: result?.usage.input ?? 0,
+        output_tokens: result?.usage.output ?? 0,
+        outcome,
+      });
+    let result: VisionResult;
+    try {
+      result = await vision({
+        prompt: {
+          system: FOOD_ESTIMATE_SYSTEM,
+          // Nom tapé par l'utilisateur : donnée, entre guillemets.
+          userText: `Aliment : « ${parsed.data.query.replace(/[«»]/g, '')} ». Renvoie le JSON.`,
+          schema: FOOD_ESTIMATE_OUTPUT_SCHEMA,
+          maxOutputTokens: 1024,
+          timeoutMs: 30_000,
+        },
+      });
+    } catch (e) {
+      console.error('food estimate failed', e instanceof Error ? e.message : e);
+      const limited = e instanceof ModelError && e.status === 429;
+      await usage(null, limited ? 'limit' : 'error');
+      return fail(req, limited ? 429 : 502, limited ? 'PROVIDER_LIMIT' : 'UPSTREAM_ERROR');
+    }
+    const out = foodEstimateModelSchema.safeParse(result.json ?? {});
+    if (result.refused || !out.success || !out.data.is_food) {
+      await usage(result, result.refused ? 'refused' : 'error');
+      return reply(req, 422, {
+        error: { code: 'REFUSED', message: `Je n’arrive pas à estimer « ${parsed.data.query} ». Crée l’aliment avec son étiquette.` },
+      });
+    }
+    await usage(result, 'complete');
+    return reply(req, 200, { estimate: out.data, prompt_version: FOOD_ESTIMATE_PROMPT.version });
+  }
+
   return async function handle(req: Request): Promise<Response> {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: cors(req) });
     if (req.method !== 'POST') return fail(req, 405, 'VALIDATION_ERROR');
@@ -157,14 +237,17 @@ export function createMealPhotoHandler(deps: MealPhotoDeps) {
 
     const length = Number(req.headers.get('content-length') ?? 0);
     if (length > MEAL_PHOTO_MAX_BYTES * 1.4 + 4096) return fail(req, 413, 'VALIDATION_ERROR');
-    let body: MealPhotoRequest;
+    let raw: unknown;
     try {
-      const parsed = mealPhotoRequestSchema.safeParse(await req.json());
-      if (!parsed.success) return fail(req, 400, 'VALIDATION_ERROR');
-      body = parsed.data;
+      raw = await req.json();
     } catch {
       return fail(req, 400, 'VALIDATION_ERROR');
     }
+    if (typeof raw === 'object' && raw !== null && (raw as { kind?: unknown }).kind === 'estimate')
+      return estimate(req, client, userId, raw);
+    const parsedBody = mealPhotoRequestSchema.safeParse(raw);
+    if (!parsedBody.success) return fail(req, 400, 'VALIDATION_ERROR');
+    const body: MealPhotoRequest = parsedBody.data;
     let bytes: Uint8Array;
     try {
       bytes = decodeBase64(body.image_base64);
@@ -180,22 +263,19 @@ export function createMealPhotoHandler(deps: MealPhotoDeps) {
 
     const service = serviceClient();
     const at = now();
-    const dayStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())).toISOString();
-    const { count: todayCount } = await service
-      .from('ai_usage')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-      .eq('coach', 'photo')
-      .gte('created_at', dayStart);
-    if ((todayCount ?? 0) >= env.dailyLimit) return fail(req, 429, 'DAILY_LIMIT');
+    if ((await todayUsage(service, userId)) >= env.dailyLimit) return fail(req, 429, 'DAILY_LIMIT');
 
+    const screenshot = body.mode === 'screenshot';
+    const promptRef = screenshot ? MEAL_SCREENSHOT_PROMPT : MEAL_PHOTO_PROMPT;
+    // Version tracée : « 1.0.0 » pour la photo (inchangé), « screenshot-1.0.0 » pour la capture.
+    const promptVersion = screenshot ? `screenshot-${promptRef.version}` : promptRef.version;
     const id = newId();
     const usage = async (result: VisionResult | null, outcome: 'complete' | 'error' | 'refused' | 'limit') =>
       service.from('ai_usage').insert({
         user_id: userId,
         coach: 'photo',
         model: (result?.model ?? 'unknown').slice(0, 64),
-        prompt_version: MEAL_PHOTO_PROMPT.version,
+        prompt_version: promptVersion,
         requests: result ? 1 : 0,
         input_tokens: result?.usage.input ?? 0,
         output_tokens: result?.usage.output ?? 0,
@@ -221,7 +301,19 @@ export function createMealPhotoHandler(deps: MealPhotoDeps) {
     const vision = (deps.createVision ?? ((e: MealPhotoEnv) => createVision(e.provider, apiKey, e.model, e.fallbackModels)))(env);
     let result: VisionResult;
     try {
-      result = await vision({ imageBase64: body.image_base64, mime: body.mime });
+      result = await vision({
+        imageBase64: body.image_base64,
+        mime: body.mime,
+        ...(screenshot
+          ? {
+              prompt: {
+                system: MEAL_SCREENSHOT_SYSTEM,
+                userText: MEAL_SCREENSHOT_USER_TEXT,
+                schema: MEAL_SCREENSHOT_OUTPUT_SCHEMA,
+              },
+            }
+          : {}),
+      });
     } catch (e) {
       console.error('meal photo vision failed', e instanceof Error ? e.message : e);
       await dropPhoto();
@@ -264,7 +356,7 @@ export function createMealPhotoHandler(deps: MealPhotoDeps) {
         questions: output.is_food ? output.questions : [],
         description: output.description || null,
         model: result.model.slice(0, 64),
-        prompt_version: MEAL_PHOTO_PROMPT.version,
+        prompt_version: promptVersion,
       })
       .select('*')
       .single();
@@ -279,7 +371,7 @@ export function createMealPhotoHandler(deps: MealPhotoDeps) {
       actor: 'meal_photo',
       action: 'meal_photo.analyzed',
       target: id,
-      metadata: { items: items.length, prompt_version: MEAL_PHOTO_PROMPT.version },
+      metadata: { items: items.length, prompt: promptRef.id, prompt_version: promptRef.version },
     });
 
     // 6. Conservation : photos de plus de 30 jours, non gardées, supprimées.

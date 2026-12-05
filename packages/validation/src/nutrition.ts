@@ -177,6 +177,18 @@ export const dayTypeInputSchema = z
     algorithm_version: z.string().max(64).nullable(),
     rationale: optionalText(2000),
     is_default: z.boolean(),
+    /** Part de l'énergie du jour par repas, en % (objectifs par repas). Absente : répartition par défaut. */
+    meal_split: z
+      .object({
+        breakfast: z.number().int().min(0).max(100),
+        lunch: z.number().int().min(0).max(100),
+        snack: z.number().int().min(0).max(100),
+        dinner: z.number().int().min(0).max(100),
+      })
+      .refine((m) => m.breakfast + m.lunch + m.snack + m.dinner === 100, {
+        message: 'La répartition entre les repas doit faire 100 %',
+      })
+      .optional(),
   })
   .refine((v) => v.origin === 'manual' || v.algorithm_version !== null, {
     message: 'Une proposition du moteur porte sa version',

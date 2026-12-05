@@ -44,7 +44,8 @@ export function initialLines(items: Items): ReviewLine[] {
 /** Aliment retenu pour une ligne : ligne de la base, ou produit Open Food Facts à enregistrer. */
 export type LineFood =
   | { kind: 'food'; food: FoodItemRow }
-  | { kind: 'off'; off: Extract<MealPhotoCandidate, { kind: 'off' }> };
+  | { kind: 'off'; off: Extract<MealPhotoCandidate, { kind: 'off' }> }
+  | { kind: 'read'; read: Extract<MealPhotoCandidate, { kind: 'read' }> };
 
 export function lineFood(line: ReviewLine, foods: ReadonlyMap<string, FoodItemRow>): LineFood | null {
   if (line.pickedId) {
@@ -54,6 +55,7 @@ export function lineFood(line: ReviewLine, foods: ReadonlyMap<string, FoodItemRo
   const c = line.choice >= 0 ? line.candidates[line.choice] : undefined;
   if (!c) return null;
   if (c.kind === 'off') return { kind: 'off', off: c };
+  if (c.kind === 'read') return { kind: 'read', read: c };
   const food = foods.get(c.food_item_id);
   return food ? { kind: 'food', food } : null;
 }
@@ -63,17 +65,18 @@ export function candidateName(c: MealPhotoCandidate) {
 }
 
 export function lineFoodName(f: LineFood) {
-  return f.kind === 'food' ? f.food.name : f.off.name;
+  return f.kind === 'food' ? f.food.name : f.kind === 'off' ? f.off.name : f.read.name;
 }
 
 export function lineBasis(f: LineFood | null): 'g' | 'ml' {
-  return f ? (f.kind === 'food' ? f.food.basis : f.off.basis) : 'g';
+  return f ? (f.kind === 'food' ? f.food.basis : f.kind === 'off' ? f.off.basis : f.read.basis) : 'g';
 }
 
 export function lineNutrients(line: ReviewLine, foods: ReadonlyMap<string, FoodItemRow>): NutrientValues | null {
   const f = lineFood(line, foods);
   if (!f || line.removed || !(line.grams > 0)) return null;
-  return foodLineNutrients(f.kind === 'food' ? asFood(f.food) : f.off.nutrients, line.grams);
+  const per100 = f.kind === 'food' ? asFood(f.food) : f.kind === 'off' ? f.off.nutrients : f.read.nutrients;
+  return foodLineNutrients(per100, line.grams);
 }
 
 export function mealTotals(lines: readonly ReviewLine[], foods: ReadonlyMap<string, FoodItemRow>) {

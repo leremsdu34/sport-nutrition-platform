@@ -28,7 +28,8 @@ function slotForNow(d = new Date()): MealSlot {
  * Rien n'entre au journal avant ta validation.
  */
 export default function MealPhotoScreen() {
-  const params = useLocalSearchParams<AddParams>();
+  const params = useLocalSearchParams<AddParams & { screenshot?: string }>();
+  const screenshotFirst = params.screenshot === '1';
   const router = useRouter();
   const ctx = useSportContext();
   const consent = usePhotoConsent();
@@ -41,13 +42,13 @@ export default function MealPhotoScreen() {
   const [photo, setPhoto] = useState<CapturedPhoto | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const take = async (source: PhotoSource) => {
+  const take = async (source: PhotoSource, screenshot = false) => {
     setError(null);
     if (slot === 'custom' && !label.trim()) {
       setError('Donne un nom à cette prise (ex. « Collation 16 h »).');
       return;
     }
-    const res = await capturePhoto(source);
+    const res = await capturePhoto(source, screenshot);
     if (res.status === 'cancelled') return;
     if (res.status === 'denied') {
       setError('L’accès à l’appareil photo est refusé. Autorise-le dans les réglages, ou choisis une photo.');
@@ -65,6 +66,7 @@ export default function MealPhotoScreen() {
         local_date: date,
         meal_slot: slot,
         meal_label: slot === 'custom' ? label.trim() : null,
+        ...(screenshot ? { mode: 'screenshot' as const } : {}),
       },
       {
         onSuccess: (row) => router.replace({ pathname: '/nutrition/photo/[id]', params: { id: row.id } }),
@@ -75,8 +77,12 @@ export default function MealPhotoScreen() {
 
   return (
     <SportScreen
-      title="Photo du repas"
-      intro="Prends ton assiette en photo : j’estime les aliments et les quantités, tu corriges en deux gestes, puis tu valides."
+      title={screenshotFirst ? 'Capture d’écran' : 'Photo du repas'}
+      intro={
+        screenshotFirst
+          ? 'Choisis une capture d’écran d’une autre appli (journal, livraison, recette) : je lis les aliments, les quantités et les valeurs affichées, tu vérifies, puis tu valides.'
+          : 'Prends ton assiette en photo : j’estime les aliments et les quantités, tu corriges en deux gestes, puis tu valides.'
+      }
     >
       {consent.isPending ? (
         <ActivityIndicator accessibilityLabel="Chargement" />
@@ -117,8 +123,19 @@ export default function MealPhotoScreen() {
             {slot === 'custom' ? (
               <TextField label="Nom de la prise" value={label} onChangeText={setLabel} maxLength={40} placeholder="Collation 16 h" />
             ) : null}
-            <Button label="Prendre une photo" variant="nutrition" onPress={() => void take('camera')} />
-            <Button label="Choisir une photo" variant="outline" onPress={() => void take('library')} />
+            {screenshotFirst ? (
+              <Button label="Choisir la capture d’écran" variant="nutrition" onPress={() => void take('library', true)} />
+            ) : (
+              <>
+                <Button label="Prendre une photo" variant="nutrition" onPress={() => void take('camera')} />
+                <Button label="Choisir une photo" variant="outline" onPress={() => void take('library')} />
+                <Button
+                  label="Capture d’écran d’une autre appli"
+                  variant="outline"
+                  onPress={() => void take('library', true)}
+                />
+              </>
+            )}
             <ErrorText message={error} />
           </Card>
           <Text variant="caption">

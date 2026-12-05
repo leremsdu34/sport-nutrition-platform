@@ -1,11 +1,13 @@
 import type { FoodItemRow } from '@tandem/api-client';
 import type { OffSuggestion } from '@tandem/integrations';
-import { Button, ChoiceChip, EmptyState, Text } from '@tandem/ui';
+import { Button, Card, ChoiceChip, EmptyState, Text } from '@tandem/ui';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
+import { useAiConsent } from '@/features/coach/hooks';
+import { photoErrorMessage, useEstimateFood } from '@/features/meal-photo/hooks';
 import { FoodRow, FoodSourceBadge, macroLine } from '@/features/nutrition/components';
 import {
   useFavoriteIds,
@@ -79,6 +81,16 @@ export default function AddFoodScreen() {
             onPress={() => router.push({ pathname: '/nutrition/photo', params: shared } as Href)}
           />
         )}
+        {params.mode === 'pick' || params.mode === 'plan' ? null : (
+          <Button
+            label="Capture d’écran"
+            variant="nutrition"
+            size={36}
+            onPress={() =>
+              router.push({ pathname: '/nutrition/photo', params: { ...shared, screenshot: '1' } } as Href)
+            }
+          />
+        )}
         <Button
           label="Scanner un code-barres"
           variant="nutrition"
@@ -115,6 +127,10 @@ export default function AddFoodScreen() {
               router.push({ pathname: '/nutrition/scanner', params: { ...shared, code: p.barcode } } as Href)
             }
           />
+          <AiEstimate
+            query={q}
+            onCreated={(foodId) => router.push({ pathname: '/nutrition/quantite', params: { ...shared, foodId } })}
+          />
         </>
       ) : (
         <>
@@ -133,6 +149,43 @@ export default function AddFoodScreen() {
         </>
       )}
     </SportScreen>
+  );
+}
+
+/**
+ * Rien ne convient : le coach IA estime la composition pour 100 g, l'aliment est enregistré
+ * (« Valeurs estimées par l'IA ») et on passe directement à la quantité.
+ */
+function AiEstimate({ query, onCreated }: { query: string; onCreated: (foodId: string) => void }) {
+  const consent = useAiConsent();
+  const estimate = useEstimateFood();
+  if (query.trim().length < 2) return null;
+  return (
+    <Card className="gap-s8">
+      <Text variant="heading">Introuvable ?</Text>
+      <Text variant="secondary">
+        Le coach IA peut estimer les valeurs de « {query.trim()} » pour 100 g. Tu pourras les corriger avec
+        l’étiquette.
+      </Text>
+      {consent.granted ? (
+        <Button
+          label="Estimer avec l’IA"
+          variant="nutrition"
+          size={36}
+          loading={estimate.isPending}
+          onPress={() => estimate.mutate(query.trim(), { onSuccess: (food) => onCreated(food.id) })}
+        />
+      ) : (
+        <Button
+          label="Activer le coach IA pour estimer"
+          variant="outline"
+          size={36}
+          loading={consent.granting || consent.isPending}
+          onPress={consent.grant}
+        />
+      )}
+      <ErrorText message={estimate.isError ? photoErrorMessage(estimate.error) : null} />
+    </Card>
   );
 }
 

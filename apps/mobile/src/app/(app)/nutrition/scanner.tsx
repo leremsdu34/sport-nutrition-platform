@@ -1,12 +1,14 @@
-import { lookupOffProduct, normalizeGtin } from '@tandem/integrations';
+import { lookupOffProduct, normalizeGtin, offNeedsReview } from '@tandem/integrations';
 import { Button, Card, Text } from '@tandem/ui';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
+import { foodItemInputSchema } from '@tandem/validation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
-import { useNutritionService } from '@/features/nutrition/hooks';
+import { nutritionKeys, useNutritionService } from '@/features/nutrition/hooks';
 import { addParams, type AddParams } from '@/features/nutrition/params';
 import { useFoodDraft } from '@/features/nutrition/pick';
 import { ErrorText, SportScreen } from '@/features/sport/components';
@@ -28,6 +30,7 @@ export default function ScannerScreen() {
   const shared = addParams(params);
   const router = useRouter();
   const service = useNutritionService();
+  const qc = useQueryClient();
   const [state, setState] = useState<State>(
     params.code ? { step: 'looking', code: params.code } : { step: 'scan' },
   );
@@ -55,6 +58,26 @@ export default function ScannerScreen() {
         withUserAgent: Platform.OS !== 'web',
       });
       if (res.status === 'found') {
+        // Étiquette complète : le produit est enregistré tel quel, on passe à la quantité.
+        // Il reste modifiable depuis l'écran de quantité (« Modifier les valeurs »).
+        const input = offNeedsReview(res.food)
+          ? null
+          : foodItemInputSchema.safeParse({
+              source_code: 'off',
+              barcode: res.food.barcode,
+              name: res.food.name,
+              brand: res.food.brand,
+              category: null,
+              basis: res.food.basis,
+              density_g_per_ml: null,
+              ...res.food.nutrients,
+            });
+        if (input?.success) {
+          const food = await service.createFood(input.data);
+          void qc.invalidateQueries({ queryKey: nutritionKeys.all });
+          router.replace({ pathname: '/nutrition/quantite', params: { ...shared, foodId: food.id } });
+          return;
+        }
         useFoodDraft.setState({
           draft: {
             barcode: res.food.barcode,
@@ -151,8 +174,8 @@ export default function ScannerScreen() {
       ) : null}
       <Text variant="caption">
         Le code-barres est envoyé à Open Food Facts (base collaborative, licence ODbL) pour trouver le
-        produit ; rien d’autre ne quitte ton téléphone. Les valeurs proviennent de l’étiquette et
-        peuvent être incomplètes : tu les vérifies avant de les enregistrer.
+        produit ; rien d’autre ne quitte ton téléphone. Les valeurs proviennent de l’étiquette : si
+        certaines manquent, tu les complètes avant d’ajouter le produit.
       </Text>
     </SportScreen>
   );

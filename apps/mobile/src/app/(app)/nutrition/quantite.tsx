@@ -262,6 +262,7 @@ function Editor({
 
 /** Aliment ou recette : provenance, licence, favori, valeurs pour 100. */
 function SourceCard({ source }: { source: LineSource }) {
+  const router = useRouter();
   const sources = useFoodSources();
   const favorites = useFavoriteIds();
   const toggle = useNutritionMutation((s, v: { id: string; on: boolean }) => s.setFavorite(v.id, v.on));
@@ -294,8 +295,16 @@ function SourceCard({ source }: { source: LineSource }) {
       {meta && f.source_code !== 'user' ? (
         <Text variant="caption">
           {meta.attribution} ({meta.license}).
-          {f.source_code === 'off' ? ' Valeurs de l’étiquette, vérifiées par toi.' : ''}
+          {f.source_code === 'off' ? ' Valeurs de l’étiquette.' : ''}
         </Text>
+      ) : null}
+      {f.owner_user_id ? (
+        <Button
+          label="Modifier les valeurs"
+          variant="outline"
+          size={36}
+          onPress={() => router.push({ pathname: '/nutrition/aliment', params: { id: f.id } })}
+        />
       ) : null}
       <Button
         label={fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}

@@ -5,6 +5,9 @@ import {
   dayTotals,
   entryNutrients,
   mealKey,
+  mealScore,
+  mealSplitOf,
+  mealTargets,
   progressAgainstTargets,
   sumNutrients,
   DAY_TOTALS_ALGORITHM,
@@ -21,6 +24,10 @@ import {
   FoodSourceBadge,
   LevelChip,
   MacroBar,
+  MealGauges,
+  MealScoreFace,
+  missingValues,
+  MissingValuesNote,
   macroLine,
   MacroTotals,
 } from '@/features/nutrition/components';
@@ -114,6 +121,7 @@ function Day({
   const router = useRouter();
   const { type, fromPlan } = dayTypeFor(plan?.day.day_type_id, dayTypes);
   const targets = targetsOf(type);
+  const split = mealSplitOf(type?.meal_split);
   const totals = dayTotals(entries);
   const progress = progressAgainstTargets(totals, targets);
   const energy = progress.find((p) => p.key === 'energy_kcal');
@@ -170,6 +178,10 @@ function Day({
           .map((p) => (
             <MacroBar key={p.key} p={p} />
           ))}
+        <MissingValuesNote
+          items={entries.map((e) => ({ key: e.id, name: e.name, missing: missingValues(e) }))}
+          onOpen={(entryId) => router.push({ pathname: '/nutrition/quantite', params: { entryId, date } })}
+        />
         <View className="flex-row flex-wrap gap-s8">
           <ProvenanceBadge kind="computed" source={`${DAY_TOTALS_ALGORITHM.id} v${DAY_TOTALS_ALGORITHM.version}`} />
           {totals.count ? <ProvenanceBadge kind="declared" source={`${totals.count} saisie${totals.count > 1 ? 's' : ''}`} /> : null}
@@ -227,10 +239,21 @@ function Day({
         const todo = planned.filter((i) => mealKey(i.meal_slot, i.meal_label) === key && !loggedPlanIds.has(i.id));
         const t = sumNutrients(items.map(entryNutrients));
         const title = m.slot === 'custom' ? (m.label ?? mealSlotLabels.custom) : mealSlotLabels[m.slot];
+        const mt = mealTargets(targets, split, m.slot);
+        const mp = mt ? progressAgainstTargets(t, mt) : null;
+        const score = mp ? mealScore(mp, items.length > 0) : null;
         return (
           <Card key={key} className="gap-s8">
-            <CardHeader title={title} right={items.length ? `${Math.round(t.energy_kcal ?? 0)} kcal` : undefined} />
-            {items.length ? <MacroTotals totals={t} compact /> : null}
+            <CardHeader
+              title={title}
+              right={
+                <View className="flex-row items-center gap-s8">
+                  {items.length ? <Text variant="caption">{Math.round(t.energy_kcal ?? 0)} kcal</Text> : null}
+                  <MealScoreFace score={score} />
+                </View>
+              }
+            />
+            {mp ? <MealGauges progress={mp} /> : items.length ? <MacroTotals totals={t} compact /> : null}
             {items.map((e) => (
               <FoodRow
                 key={e.id}

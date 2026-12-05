@@ -40,7 +40,22 @@ export type MealPhotoCandidate =
       brand: string | null;
       basis: FoodBasis;
       nutrients: NutrientValues;
+    }
+  | {
+      /**
+       * Valeurs lues sur une capture d'écran d'une autre application, ramenées à 100 g :
+       * enregistrées comme aliment personnel seulement si tu valides la ligne.
+       */
+      kind: 'read';
+      name: string;
+      brand: string | null;
+      basis: FoodBasis;
+      nutrients: NutrientValues;
     };
+
+/** Analyse d'une photo d'assiette, ou d'une capture d'écran d'une autre application. */
+export const MEAL_PHOTO_MODES = ['photo', 'screenshot'] as const;
+export type MealPhotoMode = (typeof MEAL_PHOTO_MODES)[number];
 
 /** Élément reconnu sur la photo, avec l'estimation du modèle et les correspondances. */
 export interface MealPhotoItem {

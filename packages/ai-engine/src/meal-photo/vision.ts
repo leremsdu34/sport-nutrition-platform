@@ -10,9 +10,10 @@ import { MEAL_PHOTO_OUTPUT_SCHEMA, MEAL_PHOTO_SYSTEM, MEAL_PHOTO_USER_TEXT } fro
  * configuration (COACH_PROVIDER). La réponse reste une donnée non fiable, revalidée par Zod.
  */
 export interface VisionRequest {
-  imageBase64: string;
+  /** Absente : consigne texte seule (estimation d'un aliment à partir de son nom). */
+  imageBase64?: string;
   /** Image (JPEG, PNG, WebP) ou PDF. */
-  mime: string;
+  mime?: string;
   /** Consigne, texte et schéma de sortie ; par défaut ceux de la photo de repas. */
   prompt?: VisionPrompt;
 }
@@ -88,7 +89,10 @@ export function createGeminiVision(
       contents: [
         {
           role: 'user',
-          parts: [{ inlineData: { mimeType: mime, data: imageBase64 } }, { text: prompt.userText }],
+          parts: [
+            ...(imageBase64 && mime ? [{ inlineData: { mimeType: mime, data: imageBase64 } }] : []),
+            { text: prompt.userText },
+          ],
         },
       ],
       generationConfig: {
@@ -157,8 +161,9 @@ export function createAnthropicVision(
   const client = new Anthropic({ apiKey, timeout: opts.timeoutMs ?? 60_000, maxRetries: 2 });
   return async ({ imageBase64, mime, prompt = MEAL_PROMPT }) => {
     try {
-      const file =
-        mime === 'application/pdf'
+      const file = !imageBase64
+        ? null
+        : mime === 'application/pdf'
           ? ({
               type: 'document',
               source: { type: 'base64', media_type: 'application/pdf', data: imageBase64 },
@@ -179,7 +184,7 @@ export function createAnthropicVision(
           {
             role: 'user',
             content: [
-              file,
+              ...(file ? [file] : []),
               {
                 type: 'text',
                 text: `${prompt.userText}\nSchéma : ${JSON.stringify(prompt.schema)}`,

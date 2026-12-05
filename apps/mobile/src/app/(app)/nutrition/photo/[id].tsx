@@ -7,7 +7,7 @@ import {
   type MealSlot,
 } from '@tandem/domain';
 import { parseMealPhotoItems } from '@tandem/validation';
-import { Button, Card, CardHeader, ChoiceChip, EmptyState, Text, Toggle } from '@tandem/ui';
+import { Button, Card, CardHeader, ChoiceChip, EmptyState, ProvenanceBadge, Text, Toggle } from '@tandem/ui';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -189,7 +189,19 @@ function Review({ analysis: a }: { analysis: MealPhotoAnalysisRow }) {
         const food =
           f.kind === 'food'
             ? f.food
-            : ((await nutrition.findOwnByBarcode(f.off.barcode)) ??
+            : f.kind === 'read'
+              ? // Valeurs lues sur la capture d'écran : aliment personnel, réutilisable ensuite.
+                await nutrition.createFood({
+                  source_code: 'user',
+                  barcode: null,
+                  name: f.read.name.slice(0, 200),
+                  brand: f.read.brand,
+                  category: null,
+                  basis: f.read.basis,
+                  density_g_per_ml: null,
+                  ...f.read.nutrients,
+                })
+              : ((await nutrition.findOwnByBarcode(f.off.barcode)) ??
               (await nutrition.createFood({
                 source_code: 'off',
                 barcode: f.off.barcode,
@@ -321,7 +333,15 @@ function Line({
       <FoodRow
         title={title}
         detail={[l.removed ? null : `${l.grams} ${basis}`, l.removed || !n ? null : macroLine(n), seen].filter(Boolean).join(' · ')}
-        badge={f && !l.removed ? <FoodSourceBadge source={f.kind === 'food' ? f.food.source_code : 'off'} /> : null}
+        badge={
+          f && !l.removed ? (
+            f.kind === 'read' ? (
+              <ProvenanceBadge kind="declared" source="lu sur la capture" />
+            ) : (
+              <FoodSourceBadge source={f.kind === 'food' ? f.food.source_code : 'off'} />
+            )
+          ) : null
+        }
         dashed={!f || l.removed}
         onPress={onToggle}
         a11yHint={open ? 'Fermer les corrections' : 'Corriger l’aliment ou la quantité'}
@@ -336,7 +356,7 @@ function Line({
               <View className="flex-row flex-wrap gap-s8">
                 {l.candidates.map((c, i) => (
                   <ChoiceChip
-                    key={`${c.kind}-${c.kind === 'food' ? c.food_item_id : c.barcode}`}
+                    key={`${c.kind}-${c.kind === 'food' ? c.food_item_id : c.kind === 'off' ? c.barcode : i}`}
                     label={candidateName(c)}
                     selected={!l.pickedId && l.choice === i}
                     onPress={() => onChange((x) => ({ ...x, choice: i, pickedId: null }))}

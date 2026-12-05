@@ -5,10 +5,13 @@ import {
   type FoodSourceCode,
   type NutrientValues,
 } from '@tandem/domain';
-import { displayValue, type TargetProgress } from '@tandem/nutrition-engine';
-import { Chip, ProvenanceBadge, Text } from '@tandem/ui';
+import { displayValue, type MealScore, type TargetProgress } from '@tandem/nutrition-engine';
+import { Chip, mealScore as scoreColors, ProvenanceBadge, semantic, Text } from '@tandem/ui';
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
+
+import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 
 import { sourceLabels } from './labels';
 
@@ -43,7 +46,7 @@ export function MacroBar({ p }: { p: TargetProgress }) {
   const label = shortLabel[p.key] ?? p.key;
   const consumed = fmt(p.consumed, 'g');
   const target = p.target === null ? 'sans objectif' : `objectif ${fmt(p.target, 'g')}`;
-  const a11y = `${label} : ${consumed}${p.incomplete ? ' au moins' : ''}, ${target}${
+  const a11y = `${label} : ${consumed}, ${target}${
     over ? ', objectif dépassé' : ''
   }`;
   return (
@@ -51,7 +54,6 @@ export function MacroBar({ p }: { p: TargetProgress }) {
       <View className="flex-row items-baseline justify-between gap-s8">
         <Text variant="label">{label}</Text>
         <Text variant="caption">
-          {p.incomplete ? '≥ ' : ''}
           {consumed}
           {p.target !== null ? ` / ${fmt(p.target, 'g')}` : ''}
         </Text>
@@ -80,7 +82,7 @@ export function EnergySummary({ p }: { p: TargetProgress | undefined }) {
       <View className="gap-s4">
         <Text variant="figure">{Math.round(consumed).toLocaleString('fr-FR')}</Text>
         <Text variant="secondary">
-          kcal {p.incomplete ? 'au moins ' : ''}consommées · aucun objectif d’énergie pour ce type de journée
+          kcal consommées · aucun objectif d’énergie pour ce type de journée
         </Text>
       </View>
     );
@@ -106,12 +108,10 @@ export function EnergySummary({ p }: { p: TargetProgress | undefined }) {
       <View className="h-[10px] overflow-hidden rounded-pill bg-surface-2">
         <View className="h-full rounded-pill bg-nutrition" style={{ width: `${ratio * 100}%` }} />
       </View>
-      <Text variant="caption">
-        {p.incomplete ? 'Au moins ' : ''}
-        {Math.round(consumed).toLocaleString('fr-FR')} kcal consommées sur{' '}
-        {Math.round(p.target).toLocaleString('fr-FR')} kcal
-        {p.incomplete ? ' (certains aliments n’ont pas toutes leurs valeurs)' : ''}
-      </Text>
+      <View className="flex-row items-baseline justify-between gap-s8">
+        <Text variant="caption">{Math.round(consumed).toLocaleString('fr-FR')} kcal consommées</Text>
+        <Text variant="label">Objectif du jour : {Math.round(p.target).toLocaleString('fr-FR')} kcal</Text>
+      </View>
     </View>
   );
 }
@@ -153,14 +153,8 @@ export function FoodRow({
   const body = (
     <>
       <View className="flex-1 gap-s4">
-        <Text variant="body" numberOfLines={2}>
-          {title}
-        </Text>
-        {detail ? (
-          <Text variant="caption" numberOfLines={2}>
-            {detail}
-          </Text>
-        ) : null}
+        <Text variant="body">{title}</Text>
+        {detail ? <Text variant="caption">{detail}</Text> : null}
         {badge}
       </View>
       {value ? <Text variant="heading">{value}</Text> : null}
@@ -242,16 +236,15 @@ export function NutrientTable({
   );
 }
 
-/** Résumé compact : kcal et macros d'une ligne ou d'un repas. */
 /**
- * Totaux en grammes des trois macros (glucides, protéines, lipides), côte à côte.
- * `≥` : une saisie n'a pas cette valeur, le total réel est au moins celui-ci.
+ * Totaux en grammes des trois macros (glucides, protéines, lipides), côte à côte. Une saisie
+ * sans valeur compte pour 0 : elle est signalée à part (`MissingValuesNote`).
  */
 export function MacroTotals({
   totals,
   compact = false,
 }: {
-  totals: { protein_g: number | null; carbs_g: number | null; fat_g: number | null; incomplete?: readonly string[] };
+  totals: { protein_g: number | null; carbs_g: number | null; fat_g: number | null };
   compact?: boolean;
 }) {
   const items = [
@@ -259,8 +252,7 @@ export function MacroTotals({
     { key: 'protein_g', label: 'Protéines', v: totals.protein_g },
     { key: 'fat_g', label: 'Lipides', v: totals.fat_g },
   ] as const;
-  const text = (k: string, v: number | null) =>
-    `${totals.incomplete?.includes(k) ? '≥ ' : ''}${fmt(v ?? 0, 'g')}`;
+  const text = (_k: string, v: number | null) => fmt(v ?? 0, 'g');
   return (
     <View
       accessible
@@ -280,11 +272,139 @@ export function MacroTotals({
   );
 }
 
+/** Résumé compact : kcal et macros d'une ligne ou d'un repas (une décimale sous 10 g). */
 export function macroLine(v: { energy_kcal: number | null; protein_g: number | null; carbs_g: number | null; fat_g: number | null }) {
-  const g = (x: number | null) => (x === null ? '—' : Math.round(x).toLocaleString('fr-FR'));
+  const g = (x: number | null) => (x === null ? '—' : displayValue(x, 'protein_g'));
   return `${v.energy_kcal === null ? '—' : Math.round(v.energy_kcal)} kcal · P ${g(v.protein_g)} · G ${g(
     v.carbs_g,
   )} · L ${g(v.fat_g)}`;
+}
+
+const missingLabel: Record<string, string> = {
+  energy_kcal: 'énergie',
+  protein_g: 'protéines',
+  carbs_g: 'glucides',
+  fat_g: 'lipides',
+  fiber_g: 'fibres',
+};
+
+/** Saisie dont une valeur principale est inconnue (énergie, macros, fibres). */
+type MainNutrient = 'energy_kcal' | 'protein_g' | 'carbs_g' | 'fat_g' | 'fiber_g';
+export function missingValues(v: Partial<Record<MainNutrient, number | null>>): MainNutrient[] {
+  return (Object.keys(missingLabel) as MainNutrient[]).filter((k) => v[k] === null || v[k] === undefined);
+}
+
+/**
+ * Les totaux affichent la somme des valeurs connues, sans « ≥ ». Les aliments dont une valeur
+ * manque sont nommés ici, par nutriment, pour être complétés (touche l'aliment, puis
+ * « Modifier les valeurs »).
+ */
+export function MissingValuesNote({
+  items,
+  onOpen,
+}: {
+  items: readonly { key: string; name: string; missing: readonly string[] }[];
+  /** Ouvre la saisie (puis « Modifier les valeurs ») pour compléter l'aliment. */
+  onOpen?: (key: string) => void;
+}) {
+  const byKey = Object.keys(missingLabel)
+    .map((k) => ({ k, names: [...new Set(items.filter((i) => i.missing.includes(k)).map((i) => i.name))] }))
+    .filter((x) => x.names.length > 0);
+  if (!byKey.length) return null;
+  const list = (names: string[]) =>
+    names.length > 3 ? `${names.slice(0, 2).join(', ')} et ${names.length - 2} autres` : names.join(', ');
+  return (
+    <View className="gap-s4" accessibilityLiveRegion="polite">
+      {byKey.map(({ k, names }) => (
+        <Text key={k} variant="caption">
+          {missingLabel[k]?.replace(/^./, (c) => c.toUpperCase())} inconnu{k === 'energy_kcal' ? 'e' : 's'}, non
+          compté{k === 'energy_kcal' ? 'e' : 's'} : {list(names)}.
+        </Text>
+      ))}
+      {onOpen ? (
+        <View className="flex-row flex-wrap gap-s8">
+          {items
+            .filter((i) => i.missing.length > 0)
+            .slice(0, 4)
+            .map((i) => (
+              <Pressable
+                key={i.key}
+                accessibilityRole="button"
+                accessibilityLabel={`Compléter ${i.name}`}
+                onPress={() => onOpen(i.key)}
+                className="min-h-touch justify-center rounded-pill border border-line px-s12 active:opacity-80"
+              >
+                <Text variant="caption">Compléter : {i.name}</Text>
+              </Pressable>
+            ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const scoreText: Record<MealScore, string> = {
+  green: 'objectif du repas atteint',
+  yellow: 'proche de l’objectif du repas',
+  orange: 'assez loin de l’objectif du repas',
+  red: 'loin de l’objectif du repas',
+};
+/** Bouche de l'émoticône : sourire, léger sourire, neutre, moue. */
+const mouths: Record<MealScore, string> = {
+  green: 'M7 13.5c1.2 2 3 3 5 3s3.8-1 5-3',
+  yellow: 'M7.5 14.5c1.2 1 2.8 1.5 4.5 1.5s3.3-.5 4.5-1.5',
+  orange: 'M8 15h8',
+  red: 'M7.5 16.5c1.2-1.5 2.8-2.2 4.5-2.2s3.3.7 4.5 2.2',
+};
+
+/** Émoticône d'un repas (vert, jaune, orange, rouge) selon l'écart à son objectif. */
+export function MealScoreFace({ score, size = 24 }: { score: MealScore | null; size?: number }) {
+  const scheme = useThemeScheme();
+  if (!score) return null;
+  const ink = semantic['on-accent'][scheme];
+  return (
+    <View accessible accessibilityLabel={`Repas ${scoreText[score]}`}>
+      <Svg width={size} height={size} viewBox="0 0 24 24">
+        <Circle cx={12} cy={12} r={11} fill={scoreColors[score][scheme]} />
+        <Circle cx={8.5} cy={9.5} r={1.3} fill={ink} />
+        <Circle cx={15.5} cy={9.5} r={1.3} fill={ink} />
+        <Path d={mouths[score]} stroke={ink} strokeWidth={1.8} strokeLinecap="round" fill="none" />
+      </Svg>
+    </View>
+  );
+}
+
+/** Jauges d'un repas : énergie (valeur / objectif), puis protéines, glucides, lipides. */
+export function MealGauges({ progress }: { progress: readonly TargetProgress[] }) {
+  const energy = progress.find((p) => p.key === 'energy_kcal');
+  const ratio = Math.min(1, energy?.ratio ?? 0);
+  const consumed = Math.round(energy?.consumed ?? 0).toLocaleString('fr-FR');
+  const target = energy?.target === null || !energy ? null : Math.round(energy.target).toLocaleString('fr-FR');
+  return (
+    <View className="gap-s8">
+      <View
+        accessible
+        accessibilityLabel={`Énergie du repas : ${consumed} kilocalories${target ? ` sur un objectif de ${target}` : ''}`}
+        className="gap-s4"
+      >
+        <View className="flex-row items-baseline justify-between gap-s8">
+          <Text variant="label">Énergie</Text>
+          <Text variant="caption">
+            {consumed}
+            {target ? ` / ${target}` : ''} kcal
+          </Text>
+        </View>
+        <View className="h-[8px] overflow-hidden rounded-pill bg-surface-2">
+          <View className="h-full rounded-pill bg-nutrition" style={{ width: `${ratio * 100}%` }} />
+        </View>
+      </View>
+      {progress
+        .filter((p) => p.key === 'protein_g' || p.key === 'carbs_g' || p.key === 'fat_g')
+        .map((p) => (
+          <MacroBar key={p.key} p={p} />
+        ))}
+    </View>
+  );
 }
 
 export function LevelChip({ level }: { level: string | null }) {
