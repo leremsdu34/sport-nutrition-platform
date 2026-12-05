@@ -939,6 +939,7 @@ var importDailySchema = z5.object({
   local_date: z5.iso.date(),
   resting_hr: int(25, 150).nullable(),
   hrv_rmssd_ms: z5.number().positive().max(500).nullable(),
+  steps: int(0, 2e5).nullable().default(null),
   external_id: externalId,
   origin
 });
@@ -1853,6 +1854,52 @@ function createIntegrationService(client) {
     async deleteImportedData(source) {
       const data = await client.rpc("delete_imported_data", { p_source: importSourceSchema.parse(source) }).then(unwrap5);
       return data;
+    },
+    /**
+     * Données saisies dans Tandem depuis une date, à écrire dans Health Connect : séances,
+     * mesures corporelles (RLS : avec le consentement santé), aliments notés, eau, et les
+     * séances déjà liées à un import Health Connect (jamais réécrites).
+     */
+    async exportContext(fromIso, fromDate) {
+      const DAY = 864e5;
+      const linkFrom = new Date(Date.parse(fromIso) - DAY).toISOString();
+      const [activities, links, measurements, foodEntries, hydration] = await Promise.all([
+        client.from("activities").select(
+          "id, sport, title, started_at, duration_s, distance_m, energy_kcal, notes, source_type, updated_at"
+        ).gte("started_at", fromIso).limit(2e3).then(unwrap5),
+        client.from("activity_imports").select("activity_id").eq("source_type", "health_connect").gte("started_at", linkFrom).limit(5e3).then(unwrap5),
+        client.from("body_measurements").select("id, measured_at, weight_kg, body_fat_pct, source_type, created_at").gte("measured_at", fromIso).limit(2e3).then(unwrap5),
+        client.from("food_entries").select(
+          "id, local_date, meal_slot, consumed_time, name, energy_kcal, protein_g, carbs_g, sugars_g, fat_g, sat_fat_g, fiber_g, salt_g, validation_status, updated_at"
+        ).gte("local_date", fromDate).limit(5e3).then(unwrap5),
+        client.from("hydration_logs").select("id, local_date, volume_ml, created_at").gte("local_date", fromDate).limit(5e3).then(unwrap5)
+      ]);
+      const num4 = (v) => v === null || v === void 0 ? null : Number(v);
+      return {
+        activities: activities.map((a) => ({
+          ...a,
+          distance_m: num4(a.distance_m),
+          energy_kcal: num4(a.energy_kcal)
+        })),
+        hcLinkedActivityIds: links.map((l) => l.activity_id).filter((id) => id !== null),
+        measurements: measurements.map((m) => ({
+          ...m,
+          weight_kg: num4(m.weight_kg),
+          body_fat_pct: num4(m.body_fat_pct)
+        })),
+        foodEntries: foodEntries.map((f) => ({
+          ...f,
+          energy_kcal: num4(f.energy_kcal),
+          protein_g: num4(f.protein_g),
+          carbs_g: num4(f.carbs_g),
+          sugars_g: num4(f.sugars_g),
+          fat_g: num4(f.fat_g),
+          sat_fat_g: num4(f.sat_fat_g),
+          fiber_g: num4(f.fiber_g),
+          salt_g: num4(f.salt_g)
+        })),
+        hydration
+      };
     },
     /** Nuits mesurées (vide sans consentement santé : la RLS masque les lignes). */
     async listSleep(from, to) {
@@ -6677,7 +6724,7 @@ function autoReviewTitle(week) {
 }
 var BRIEF_FORMAT = "Format : 3 \xE0 5 phrases courtes en texte simple (pas de titre, pas de liste \xE0 puces, pas de gras), lues sur une carte de l\u2019Accueil. Premi\xE8re phrase : le verdict du jour. Cite les chiffres lus dans les outils, compare-les aux r\xE9f\xE9rences personnelles de l\u2019utilisateur, jamais \xE0 une norme. Ne propose aucune carte ; si un changement de programme ou d\u2019objectif para\xEEt utile, dis-le en une phrase et invite \xE0 en parler avec toi.";
 var BRIEF_INSTRUCTIONS = {
-  form: "Synth\xE8se de l\u2019\xE9tat de forme du jour, pr\xE9par\xE9e automatiquement par l\u2019app. Lis get_recovery_data (sommeil des derni\xE8res nuits, FC de repos et VFC mesur\xE9es par la montre via Health Connect, compar\xE9es \xE0 leurs r\xE9f\xE9rences), get_training_status (charge r\xE9cente et habituelle) et get_training_calendar sur les 7 derniers jours et les 2 prochains (s\xE9ances faites et pr\xE9vues). Rapproche la r\xE9cup\xE9ration mesur\xE9e des s\xE9ances pass\xE9es et de celles pr\xE9vues aujourd\u2019hui et demain : dis si la s\xE9ance du jour reste adapt\xE9e (intensit\xE9, dur\xE9e) ou s\u2019il vaut mieux l\u2019all\xE9ger. Sans mesure de sommeil ni de r\xE9cup\xE9ration r\xE9cente, dis-le simplement et base-toi sur la charge. Il n\u2019y a plus de questionnaire de ressenti : ne le demande pas.",
+  form: "Synth\xE8se de l\u2019\xE9tat de forme du jour, pr\xE9par\xE9e automatiquement par l\u2019app. Lis get_recovery_data (sommeil des derni\xE8res nuits, FC de repos, VFC et pas mesur\xE9s par la montre via Health Connect, compar\xE9s \xE0 leurs r\xE9f\xE9rences), get_training_status (charge r\xE9cente et habituelle) et get_training_calendar sur les 7 derniers jours et les 2 prochains (s\xE9ances faites et pr\xE9vues). Rapproche la r\xE9cup\xE9ration mesur\xE9e des s\xE9ances pass\xE9es et de celles pr\xE9vues aujourd\u2019hui et demain : dis si la s\xE9ance du jour reste adapt\xE9e (intensit\xE9, dur\xE9e) ou s\u2019il vaut mieux l\u2019all\xE9ger. Sans mesure de sommeil ni de r\xE9cup\xE9ration r\xE9cente, dis-le simplement et base-toi sur la charge. Il n\u2019y a plus de questionnaire de ressenti : ne le demande pas.",
   training: "Bilan entra\xEEnement du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. R\xE9sume la r\xE9gularit\xE9 et la charge (pr\xE9vu / r\xE9alis\xE9, s\xE9ances import\xE9es de la montre comprises), signale une s\xE9ance sans effort not\xE9, puis donne la prochaine s\xE9ance et une piste concr\xE8te. Le premier jour de la semaine, fais aussi le point sur la semaine \xE9coul\xE9e.",
   nutrition: "Bilan alimentation du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_nutrition_targets, get_food_diary pour hier et aujourd\u2019hui, get_weekly_nutrition_summary sur les 7 derniers jours, get_training_schedule (s\xE9ances d\u2019hier, d\u2019aujourd\u2019hui et de demain) et get_body_composition (poids import\xE9). Dis comment s\u2019est pass\xE9e la journ\xE9e d\u2019hier par rapport aux objectifs (\xE9nergie, prot\xE9ines, glucides), ce que la journ\xE9e d\u2019aujourd\u2019hui demande compte tenu des s\xE9ances, et une piste concr\xE8te pour le prochain repas. Si rien n\u2019est not\xE9, ne le reproche pas : rappelle simplement l\u2019objectif du jour."
 };
@@ -7218,10 +7265,8 @@ function createSportToolbox(opts) {
       () => []
     )
   );
-  const metrics90 = () => once(
-    "metrics",
-    async () => mergeMetricsByDay(await data.metrics(addDays(today, -STATUS_WINDOW_DAYS), today))
-  );
+  const rawMetrics90 = () => once("rawMetrics", () => data.metrics(addDays(today, -STATUS_WINDOW_DAYS), today));
+  const metrics90 = () => once("metrics", async () => mergeMetricsByDay(await rawMetrics90()));
   const status = () => once("status", async () => {
     const from = addDays(today, -STATUS_WINDOW_DAYS);
     const [p, acts, nights, metrics] = await Promise.all([
@@ -7314,15 +7359,17 @@ function createSportToolbox(opts) {
         };
       const from = addDays(today, -(RECOVERY_DAYS - 1));
       const foodFrom = addDays(today, -(FOOD_DAYS - 1));
-      const [nights, metrics, entries] = await Promise.all([
+      const [nights, metrics, raw, entries] = await Promise.all([
         sleeps(),
         metrics90(),
+        rawMetrics90(),
         Promise.resolve(data.entries?.(foodFrom, today) ?? []).catch(() => [])
       ]);
       const sleepByDay = applyMeasuredSleep([], nights);
       const days = Array.from({ length: RECOVERY_DAYS }, (_, i) => addDays(from, i));
       const nightOf = (d) => nights.filter((n2) => n2.local_date === d).sort((a, b) => b.asleep_min - a.asleep_min)[0];
       const metricOf = (d) => metrics.find((m) => m.local_date === d);
+      const stepsOf = (d) => raw.filter((m) => m.local_date === d && m.steps != null).reduce((max, m) => Math.max(max ?? 0, m.steps), null);
       const base = (points, min) => {
         const b = personalBaseline(points, today, min);
         return b ? { reference: b.mean, last_7_days: b.recent, today: b.today, days: b.n } : null;
@@ -7334,7 +7381,8 @@ function createSportToolbox(opts) {
         nights: days.flatMap((d) => {
           const n2 = nightOf(d);
           const m = metricOf(d);
-          if (!n2 && m?.resting_hr == null && m?.hrv_rmssd_ms == null) return [];
+          const steps = stepsOf(d);
+          if (!n2 && m?.resting_hr == null && m?.hrv_rmssd_ms == null && steps == null) return [];
           return [
             {
               date: d,
@@ -7344,10 +7392,15 @@ function createSportToolbox(opts) {
               awake_min: n2?.awake_min ?? null,
               resting_hr: m?.resting_hr ?? null,
               hrv_rmssd_ms: m?.hrv_rmssd_ms == null ? null : r12(Number(m.hrv_rmssd_ms)),
+              steps,
               source: n2?.source_type ?? m?.source_type ?? null
             }
           ];
         }),
+        steps_reference: base(
+          raw.flatMap((m) => m.steps == null ? [] : [{ date: m.local_date, value: m.steps }]),
+          MIN_BASELINE_DAYS.sleep
+        ),
         baselines: {
           sleep_min: base(
             sleepByDay.flatMap(
@@ -7687,7 +7740,7 @@ var SPORT_COACH_TOOLS = [
   ),
   tool(
     "get_recovery_data",
-    "Donn\xE9es de forme des 14 derniers jours, nuit par nuit : sommeil mesur\xE9 (dur\xE9e, sommeil profond et paradoxal, \xE9veils) et FC de repos et VFC (rMSSD) import\xE9es de la montre via Health Connect, avec les r\xE9f\xE9rences personnelles calcul\xE9es par le moteur (moyenne des 60 jours pr\xE9c\xE9dents) ; \xE9nergie, prot\xE9ines et glucides not\xE9s au journal alimentaire les 3 derniers jours. Vide sans consentement sant\xE9 ou sans montre connect\xE9e.",
+    "Donn\xE9es de forme des 14 derniers jours, nuit par nuit : sommeil mesur\xE9 (dur\xE9e, sommeil profond et paradoxal, \xE9veils) FC de repos, VFC (rMSSD) et pas quotidiens import\xE9s de la montre via Health Connect, avec les r\xE9f\xE9rences personnelles calcul\xE9es par le moteur (moyenne des 60 jours pr\xE9c\xE9dents) ; \xE9nergie, prot\xE9ines et glucides not\xE9s au journal alimentaire les 3 derniers jours. Vide sans consentement sant\xE9 ou sans montre connect\xE9e.",
     obj({})
   ),
   tool(

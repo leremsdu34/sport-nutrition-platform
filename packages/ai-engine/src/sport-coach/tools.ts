@@ -108,7 +108,7 @@ export const SPORT_COACH_TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     'get_recovery_data',
-    'Données de forme des 14 derniers jours, nuit par nuit : sommeil mesuré (durée, sommeil profond et paradoxal, éveils) et FC de repos et VFC (rMSSD) importées de la montre via Health Connect, avec les références personnelles calculées par le moteur (moyenne des 60 jours précédents) ; énergie, protéines et glucides notés au journal alimentaire les 3 derniers jours. Vide sans consentement santé ou sans montre connectée.',
+    'Données de forme des 14 derniers jours, nuit par nuit : sommeil mesuré (durée, sommeil profond et paradoxal, éveils) FC de repos, VFC (rMSSD) et pas quotidiens importés de la montre via Health Connect, avec les références personnelles calculées par le moteur (moyenne des 60 jours précédents) ; énergie, protéines et glucides notés au journal alimentaire les 3 derniers jours. Vide sans consentement santé ou sans montre connectée.',
     obj({}),
   ),
   tool(

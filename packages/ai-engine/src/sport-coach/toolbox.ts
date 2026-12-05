@@ -81,10 +81,9 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         () => [],
       ),
     );
-  const metrics90 = () =>
-    once('metrics', async () =>
-      mergeMetricsByDay(await data.metrics(addDays(today, -STATUS_WINDOW_DAYS), today)),
-    );
+  const rawMetrics90 = () =>
+    once('rawMetrics', () => data.metrics(addDays(today, -STATUS_WINDOW_DAYS), today));
+  const metrics90 = () => once('metrics', async () => mergeMetricsByDay(await rawMetrics90()));
   const status = () =>
     once('status', async () => {
       const from = addDays(today, -STATUS_WINDOW_DAYS);
@@ -190,9 +189,10 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         };
       const from = addDays(today, -(RECOVERY_DAYS - 1));
       const foodFrom = addDays(today, -(FOOD_DAYS - 1));
-      const [nights, metrics, entries] = await Promise.all([
+      const [nights, metrics, raw, entries] = await Promise.all([
         sleeps(),
         metrics90(),
+        rawMetrics90(),
         Promise.resolve(data.entries?.(foodFrom, today) ?? []).catch(() => []),
       ]);
       const sleepByDay = applyMeasuredSleep([], nights);
@@ -200,6 +200,11 @@ export function createSportToolbox(opts: SportToolboxOptions) {
       const nightOf = (d: string) =>
         nights.filter((n) => n.local_date === d).sort((a, b) => b.asleep_min - a.asleep_min)[0];
       const metricOf = (d: string) => metrics.find((m) => m.local_date === d);
+      // Pas du jour : la plus grande valeur importée (plusieurs sources possibles).
+      const stepsOf = (d: string) =>
+        raw
+          .filter((m) => m.local_date === d && m.steps != null)
+          .reduce<number | null>((max, m) => Math.max(max ?? 0, m.steps as number), null);
       const base = (points: { date: string; value: number }[], min: number) => {
         const b = personalBaseline(points, today, min);
         return b ? { reference: b.mean, last_7_days: b.recent, today: b.today, days: b.n } : null;
@@ -211,7 +216,8 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         nights: days.flatMap((d) => {
           const n = nightOf(d);
           const m = metricOf(d);
-          if (!n && m?.resting_hr == null && m?.hrv_rmssd_ms == null) return [];
+          const steps = stepsOf(d);
+          if (!n && m?.resting_hr == null && m?.hrv_rmssd_ms == null && steps == null) return [];
           return [
             {
               date: d,
@@ -221,10 +227,15 @@ export function createSportToolbox(opts: SportToolboxOptions) {
               awake_min: n?.awake_min ?? null,
               resting_hr: m?.resting_hr ?? null,
               hrv_rmssd_ms: m?.hrv_rmssd_ms == null ? null : r1(Number(m.hrv_rmssd_ms)),
+              steps,
               source: n?.source_type ?? m?.source_type ?? null,
             },
           ];
         }),
+        steps_reference: base(
+          raw.flatMap((m) => (m.steps == null ? [] : [{ date: m.local_date, value: m.steps }])),
+          MIN_BASELINE_DAYS.sleep,
+        ),
         baselines: {
           sleep_min: base(
             sleepByDay.flatMap((c) =>

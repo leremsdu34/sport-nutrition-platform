@@ -130,11 +130,13 @@ describe('outils de lecture', () => {
       asleep_min: 330,
       resting_hr: 56,
       hrv_rmssd_ms: 48,
+      steps: 3200,
       source: 'health_connect',
     });
     expect(v.baselines.sleep_min.reference).toBe(420);
     expect(v.baselines.resting_hr.reference).toBe(50);
     expect(v.baselines.hrv_rmssd_ms.today).toBe(48);
+    expect(v.steps_reference.reference).toBe(9000);
     expect(v.food_last_days).toHaveLength(3);
     // Nuit courte et FC de repos haute : l'état du jour s'appuie sur les mesures.
     const st = JSON.parse((await tb.run('get_training_status', {})).content);

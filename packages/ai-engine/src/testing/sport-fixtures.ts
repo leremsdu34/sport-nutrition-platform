@@ -269,6 +269,7 @@ export function createSportFixtureData(
         local_date: d,
         resting_hr: d === today ? 56 : 50,
         hrv_rmssd_ms: d === today ? 48 : 60,
+        steps: d === today ? 3200 : 9000,
         pain_level: null,
         pain_area: null,
         data_quality: 'measured',
