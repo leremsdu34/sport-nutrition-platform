@@ -268,6 +268,60 @@ function toSuggestions(products: unknown[], limit: number): OffSuggestion[] {
 }
 
 /**
+ * Mots français courants et leur équivalent anglais : beaucoup de produits (compléments sportifs,
+ * marques étrangères) n'ont qu'un nom anglais sur Open Food Facts (« Pure Whey Vanilla »).
+ */
+const FR_EN: Record<string, string> = {
+  vanille: 'vanilla',
+  chocolat: 'chocolate',
+  fraise: 'strawberry',
+  banane: 'banana',
+  noisette: 'hazelnut',
+  cacahuete: 'peanut',
+  framboise: 'raspberry',
+  citron: 'lemon',
+  pomme: 'apple',
+  avoine: 'oat',
+  proteine: 'protein',
+  proteines: 'protein',
+  barre: 'bar',
+  biscuit: 'cookie',
+  lait: 'milk',
+  sucre: 'sugar',
+  amande: 'almond',
+  coco: 'coconut',
+  myrtille: 'blueberry',
+  cerise: 'cherry',
+  mangue: 'mango',
+  cafe: 'coffee',
+};
+
+const fold = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
+ * Requêtes de recherche Open Food Facts pour un texte saisi : d'abord tous les mots (chaque mot
+ * français courant accepte aussi son équivalent anglais), puis, s'il y a plusieurs mots, une
+ * requête souple où il suffit d'un mot (les produits qui en ont le plus passent devant).
+ */
+export function offSearchQueries(text: string): { strict: string; relaxed: string | null } {
+  const words = fold(text)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter((w) => w.length >= 2)
+    .slice(0, 8);
+  const term = (w: string) => {
+    const en = FR_EN[w] ?? (w.endsWith('s') ? FR_EN[w.slice(0, -1)] : undefined);
+    return en && en !== w ? `(${w} OR ${en})` : w;
+  };
+  const terms = words.map(term);
+  return {
+    strict: terms.join(' '),
+    relaxed: terms.length > 1 ? terms.join(' OR ') : null,
+  };
+}
+
+/**
  * Recherche de produits du commerce par mots-clés, pour l'écran « Ajouter un aliment ».
  * D'abord Search-a-licious (search.openfoodfacts.org, prévu pour la recherche interactive),
  * puis, s'il ne répond pas, l'ancienne recherche (quota de 10 requêtes par minute : l'appelant
@@ -294,11 +348,14 @@ export async function searchOffCatalog(
       if (timer) clearTimeout(timer);
     }
   };
-  const modern = await get(
-    `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&langs=fr` +
-      `&page_size=${limit}&fields=${SUGGEST_FIELDS.join(',')}`,
-  );
-  if (isDict(modern) && Array.isArray(modern.hits)) {
+  const { strict, relaxed } = offSearchQueries(q);
+  const searchUrl = (query: string) =>
+    `https://search.openfoodfacts.org/search?q=${encodeURIComponent(query)}&langs=fr,en` +
+    `&page_size=${limit}&fields=${SUGGEST_FIELDS.join(',')}`;
+  for (const query of [strict, relaxed]) {
+    if (!query) continue;
+    const modern = await get(searchUrl(query));
+    if (!isDict(modern) || !Array.isArray(modern.hits)) break;
     const found = toSuggestions(modern.hits, limit);
     if (found.length) return found;
   }

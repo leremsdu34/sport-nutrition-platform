@@ -13,6 +13,7 @@ import {
   parseCiqualValue,
   parseCompoXml,
   parseGroupXml,
+  offSearchQueries,
   searchOffCatalog,
   type FetchLike,
 } from './index';
@@ -157,5 +158,25 @@ describe('Open Food Facts', () => {
     };
     expect(await searchOffCatalog('skyr', down)).toEqual([]);
     expect(await searchOffCatalog('sk', modern)).toEqual([]);
+  });
+
+  it('recherche : mots français avec leur équivalent anglais, puis requête souple', async () => {
+    expect(offSearchQueries('Whey vanille Bulk')).toEqual({
+      strict: 'whey (vanille OR vanilla) bulk',
+      relaxed: 'whey OR (vanille OR vanilla) OR bulk',
+    });
+    expect(offSearchQueries('protéines')).toEqual({ strict: '(proteines OR protein)', relaxed: null });
+    const queries: string[] = [];
+    const strictEmpty: FetchLike = async (url) => {
+      const q = new URL(url).searchParams.get('q') ?? '';
+      queries.push(q);
+      const hits = q.includes(' OR bulk')
+        ? [{ code: '3033490004521', product_name: 'Pure Whey Protein Vanilla', brands: 'Bulk', nutriments: { 'energy-kcal_100g': 390, proteins_100g: 78, carbohydrates_100g: 6, fat_100g: 6 } }]
+        : [];
+      return { ok: true, status: 200, json: async () => ({ hits }) };
+    };
+    const found = await searchOffCatalog('whey vanille bulk', strictEmpty, { withUserAgent: false });
+    expect(found[0]?.name).toBe('Pure Whey Protein Vanilla');
+    expect(queries).toEqual(['whey (vanille OR vanilla) bulk', 'whey OR (vanille OR vanilla) OR bulk']);
   });
 });
