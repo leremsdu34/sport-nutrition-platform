@@ -299,7 +299,14 @@ export function missingValues(v: Partial<Record<MainNutrient, number | null>>): 
  * manque sont nommés ici, par nutriment, pour être complétés (touche l'aliment, puis
  * « Modifier les valeurs »).
  */
-export function MissingValuesNote({ items }: { items: readonly { name: string; missing: readonly string[] }[] }) {
+export function MissingValuesNote({
+  items,
+  onOpen,
+}: {
+  items: readonly { key: string; name: string; missing: readonly string[] }[];
+  /** Ouvre la saisie (puis « Modifier les valeurs ») pour compléter l'aliment. */
+  onOpen?: (key: string) => void;
+}) {
   const byKey = Object.keys(missingLabel)
     .map((k) => ({ k, names: [...new Set(items.filter((i) => i.missing.includes(k)).map((i) => i.name))] }))
     .filter((x) => x.names.length > 0);
@@ -314,6 +321,24 @@ export function MissingValuesNote({ items }: { items: readonly { name: string; m
           compté{k === 'energy_kcal' ? 'e' : 's'} : {list(names)}.
         </Text>
       ))}
+      {onOpen ? (
+        <View className="flex-row flex-wrap gap-s8">
+          {items
+            .filter((i) => i.missing.length > 0)
+            .slice(0, 4)
+            .map((i) => (
+              <Pressable
+                key={i.key}
+                accessibilityRole="button"
+                accessibilityLabel={`Compléter ${i.name}`}
+                onPress={() => onOpen(i.key)}
+                className="min-h-touch justify-center rounded-pill border border-line px-s12 active:opacity-80"
+              >
+                <Text variant="caption">Compléter : {i.name}</Text>
+              </Pressable>
+            ))}
+        </View>
+      ) : null}
     </View>
   );
 }
