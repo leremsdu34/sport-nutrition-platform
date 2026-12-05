@@ -5,10 +5,13 @@ import {
   type FoodSourceCode,
   type NutrientValues,
 } from '@tandem/domain';
-import { displayValue, type TargetProgress } from '@tandem/nutrition-engine';
-import { Chip, ProvenanceBadge, Text } from '@tandem/ui';
+import { displayValue, type MealScore, type TargetProgress } from '@tandem/nutrition-engine';
+import { Chip, mealScore as scoreColors, ProvenanceBadge, semantic, Text } from '@tandem/ui';
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
+
+import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 
 import { sourceLabels } from './labels';
 
@@ -105,10 +108,10 @@ export function EnergySummary({ p }: { p: TargetProgress | undefined }) {
       <View className="h-[10px] overflow-hidden rounded-pill bg-surface-2">
         <View className="h-full rounded-pill bg-nutrition" style={{ width: `${ratio * 100}%` }} />
       </View>
-      <Text variant="caption">
-        {Math.round(consumed).toLocaleString('fr-FR')} kcal consommées sur{' '}
-        {Math.round(p.target).toLocaleString('fr-FR')} kcal
-      </Text>
+      <View className="flex-row items-baseline justify-between gap-s8">
+        <Text variant="caption">{Math.round(consumed).toLocaleString('fr-FR')} kcal consommées</Text>
+        <Text variant="label">Objectif du jour : {Math.round(p.target).toLocaleString('fr-FR')} kcal</Text>
+      </View>
     </View>
   );
 }
@@ -311,6 +314,70 @@ export function MissingValuesNote({ items }: { items: readonly { name: string; m
           compté{k === 'energy_kcal' ? 'e' : 's'} : {list(names)}.
         </Text>
       ))}
+    </View>
+  );
+}
+
+const scoreText: Record<MealScore, string> = {
+  green: 'objectif du repas atteint',
+  yellow: 'proche de l’objectif du repas',
+  orange: 'assez loin de l’objectif du repas',
+  red: 'loin de l’objectif du repas',
+};
+/** Bouche de l'émoticône : sourire, léger sourire, neutre, moue. */
+const mouths: Record<MealScore, string> = {
+  green: 'M7 13.5c1.2 2 3 3 5 3s3.8-1 5-3',
+  yellow: 'M7.5 14.5c1.2 1 2.8 1.5 4.5 1.5s3.3-.5 4.5-1.5',
+  orange: 'M8 15h8',
+  red: 'M7.5 16.5c1.2-1.5 2.8-2.2 4.5-2.2s3.3.7 4.5 2.2',
+};
+
+/** Émoticône d'un repas (vert, jaune, orange, rouge) selon l'écart à son objectif. */
+export function MealScoreFace({ score, size = 24 }: { score: MealScore | null; size?: number }) {
+  const scheme = useThemeScheme();
+  if (!score) return null;
+  const ink = semantic['on-accent'][scheme];
+  return (
+    <View accessible accessibilityLabel={`Repas ${scoreText[score]}`}>
+      <Svg width={size} height={size} viewBox="0 0 24 24">
+        <Circle cx={12} cy={12} r={11} fill={scoreColors[score][scheme]} />
+        <Circle cx={8.5} cy={9.5} r={1.3} fill={ink} />
+        <Circle cx={15.5} cy={9.5} r={1.3} fill={ink} />
+        <Path d={mouths[score]} stroke={ink} strokeWidth={1.8} strokeLinecap="round" fill="none" />
+      </Svg>
+    </View>
+  );
+}
+
+/** Jauges d'un repas : énergie (valeur / objectif), puis protéines, glucides, lipides. */
+export function MealGauges({ progress }: { progress: readonly TargetProgress[] }) {
+  const energy = progress.find((p) => p.key === 'energy_kcal');
+  const ratio = Math.min(1, energy?.ratio ?? 0);
+  const consumed = Math.round(energy?.consumed ?? 0).toLocaleString('fr-FR');
+  const target = energy?.target === null || !energy ? null : Math.round(energy.target).toLocaleString('fr-FR');
+  return (
+    <View className="gap-s8">
+      <View
+        accessible
+        accessibilityLabel={`Énergie du repas : ${consumed} kilocalories${target ? ` sur un objectif de ${target}` : ''}`}
+        className="gap-s4"
+      >
+        <View className="flex-row items-baseline justify-between gap-s8">
+          <Text variant="label">Énergie</Text>
+          <Text variant="caption">
+            {consumed}
+            {target ? ` / ${target}` : ''} kcal
+          </Text>
+        </View>
+        <View className="h-[8px] overflow-hidden rounded-pill bg-surface-2">
+          <View className="h-full rounded-pill bg-nutrition" style={{ width: `${ratio * 100}%` }} />
+        </View>
+      </View>
+      {progress
+        .filter((p) => p.key === 'protein_g' || p.key === 'carbs_g' || p.key === 'fat_g')
+        .map((p) => (
+          <MacroBar key={p.key} p={p} />
+        ))}
     </View>
   );
 }

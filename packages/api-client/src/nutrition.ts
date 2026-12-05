@@ -348,7 +348,8 @@ export function createNutritionService(client: TandemClient) {
     },
 
     async saveDayType(id: string | null, input: DayTypeInput): Promise<DayTypeRow> {
-      const v = dayTypeInputSchema.parse(input);
+      const { meal_split, ...rest } = dayTypeInputSchema.parse(input);
+      const v = { ...rest, ...(meal_split ? { meal_split: meal_split as Json } : {}) };
       if (v.is_default) {
         // Un seul type par défaut : on retire l'ancien avant d'enregistrer le nouveau.
         let q = client.from('nutrition_day_types').update({ is_default: false }).eq('is_default', true);

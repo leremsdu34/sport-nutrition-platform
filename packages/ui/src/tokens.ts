@@ -43,6 +43,17 @@ export const macros = {
   fiber: { light: '#008A17', dark: '#0AAC23' },
 } as const;
 
+/**
+ * Émoticône d'un repas selon l'écart à son objectif (choix de Remi du 05/12/2026 : vert, jaune,
+ * orange, rouge). Réservé à cet indicateur : jamais sur un texte ni sur une jauge.
+ */
+export const mealScore = {
+  green: { light: '#2E9E4A', dark: '#4CC26A' },
+  yellow: { light: '#E8C21C', dark: '#F2D23C' },
+  orange: { light: '#EE7A12', dark: '#F28F35' },
+  red: { light: '#D93B2B', dark: '#EF6A5C' },
+} as const;
+
 export const spacing = [4, 8, 12, 16, 20, 24, 32, 40, 56] as const;
 export const layout = {
   screenMarginMobile: 16,
@@ -111,5 +122,7 @@ export function colorVariables(scheme: ColorScheme): Record<`--color-${string}`,
     out[`--color-${name}`] = hexToRgb(value[scheme]);
   for (const [name, value] of Object.entries(macros))
     out[`--color-macro-${name}`] = hexToRgb(value[scheme]);
+  for (const [name, value] of Object.entries(mealScore))
+    out[`--color-score-${name}`] = hexToRgb(value[scheme]);
   return out;
 }

@@ -19,5 +19,6 @@ export * from './targets';
 export * from './suggestion';
 export * from './plan';
 export * from './review';
+export * from './meals';
 
 export const ALGORITHMS: readonly AlgorithmRef[] = NUTRITION_ALGORITHMS;
