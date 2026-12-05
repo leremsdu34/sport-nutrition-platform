@@ -184,3 +184,58 @@ export function parseMealPhotoItems(raw: unknown) {
     return r.success ? [r.data] : [];
   });
 }
+
+/**
+ * Aliment introuvable : le coach IA estime sa composition pour 100 g (ou 100 ml) à partir de
+ * son nom. Même Edge Function que la photo de repas (corps `kind: 'estimate'`).
+ */
+export const foodEstimateRequestSchema = z.object({
+  kind: z.literal('estimate'),
+  query: z.string().trim().min(2, 'Écris le nom de l’aliment').max(120),
+});
+export type FoodEstimateRequest = z.infer<typeof foodEstimateRequestSchema>;
+
+const per100Value = (max: number) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() !== '' ? Number(v.replace(',', '.')) : v),
+    z
+      .number()
+      .min(0)
+      .max(max)
+      .nullable()
+      .catch(null),
+  );
+
+/** Réponse du modèle (donnée non fiable) : bornée, puis contrôlée (macros ≤ 100 g pour 100 g). */
+export const foodEstimateModelSchema = z
+  .object({
+    is_food: z.boolean().catch(true),
+    name: shortText(120),
+    brand: z
+      .string()
+      .nullable()
+      .optional()
+      .catch(null)
+      .transform((b) => (b && b.trim() ? b.trim().slice(0, 80) : null)),
+    basis: z.enum(FOOD_BASES).catch('g'),
+    energy_kcal: per100Value(900),
+    protein_g: per100Value(100),
+    carbs_g: per100Value(100),
+    sugars_g: per100Value(100),
+    fat_g: per100Value(100),
+    sat_fat_g: per100Value(100),
+    fiber_g: per100Value(100),
+    salt_g: per100Value(100),
+    portion_g: per100Value(2000),
+    confidence: clampNumber(0, 1, 0.5),
+  })
+  .refine((e) => !e.is_food || e.energy_kcal !== null, { message: 'Énergie absente' })
+  .refine((e) => (e.protein_g ?? 0) + (e.carbs_g ?? 0) + (e.fat_g ?? 0) + (e.fiber_g ?? 0) <= 100.5, {
+    message: 'Plus de 100 g de nutriments pour 100 g',
+  })
+  .transform((e) => ({
+    ...e,
+    sugars_g: e.sugars_g !== null && e.carbs_g !== null && e.sugars_g > e.carbs_g ? e.carbs_g : e.sugars_g,
+    sat_fat_g: e.sat_fat_g !== null && e.fat_g !== null && e.sat_fat_g > e.fat_g ? e.fat_g : e.sat_fat_g,
+  }));
+export type FoodEstimate = z.infer<typeof foodEstimateModelSchema>;

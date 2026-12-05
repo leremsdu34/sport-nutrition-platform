@@ -1,6 +1,8 @@
 import {
   analyzeMealPhoto,
   createMealPhotoService,
+  createNutritionService,
+  estimateFood,
   MealPhotoRequestError,
   type MealPhotoService,
 } from '@tandem/api-client';
@@ -8,6 +10,7 @@ import type { MealPhotoRequest } from '@tandem/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
+import { nutritionKeys } from '@/features/nutrition/hooks';
 import { useConsents, useProfileMutation } from '@/features/profile/hooks';
 import { useSessionStore } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
@@ -104,4 +107,48 @@ export function useMealPhotoMutation<TInput, TOut = unknown>(
 export function photoErrorMessage(e: unknown): string {
   if (e instanceof MealPhotoRequestError) return e.message;
   return 'L’analyse n’a pas abouti. Vérifie ta connexion et réessaie.';
+}
+
+export const AI_ESTIMATE_CATEGORY = 'Valeurs estimées par l’IA';
+
+/**
+ * Aliment introuvable : composition estimée par l'IA, enregistrée tout de suite comme aliment
+ * personnel (catégorie « Valeurs estimées par l'IA », modifiable depuis l'écran de quantité).
+ */
+export function useEstimateFood() {
+  const session = useSessionStore((s) => s.session);
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (query: string) => {
+      if (!session || !supabase)
+        throw new MealPhotoRequestError('UNAUTHENTICATED', 'Connecte-toi pour estimer un aliment.', 401);
+      const e = await estimateFood({
+        supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL as string,
+        anonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY as string,
+        accessToken: session.access_token,
+        query,
+        fetch: (url, init) => globalThis.fetch(url, init),
+      });
+      return createNutritionService(supabase).createFood({
+        source_code: 'user',
+        barcode: null,
+        name: e.name,
+        brand: e.brand,
+        category: AI_ESTIMATE_CATEGORY,
+        basis: e.basis,
+        density_g_per_ml: null,
+        energy_kcal: e.energy_kcal,
+        protein_g: e.protein_g,
+        carbs_g: e.carbs_g,
+        sugars_g: e.sugars_g,
+        fat_g: e.fat_g,
+        sat_fat_g: e.sat_fat_g,
+        fiber_g: e.fiber_g,
+        salt_g: e.salt_g,
+        alcohol_g: null,
+        micros: {},
+      });
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: nutritionKeys.all }),
+  });
 }

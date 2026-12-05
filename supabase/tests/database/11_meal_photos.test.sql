@@ -1,7 +1,7 @@
 -- Phase 9 : photo de repas (analyses, validation, stockage privé, retrait du consentement).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(25);
+select plan(26);
 
 insert into auth.users (id, email) values
   ('aaaaaaaa-0000-0000-0000-00000000000a', 'a@test.local'),
@@ -11,6 +11,8 @@ select is((select count(*)::int from public.algorithm_versions where algorithm_i
   'version de la reconnaissance enregistrée');
 select is((select count(*)::int from public.algorithm_versions where algorithm_id = 'meal_photo.screenshot'), 1,
   'version de la lecture de capture d''écran enregistrée');
+select is((select count(*)::int from public.algorithm_versions where algorithm_id = 'food.ai_estimate'), 1,
+  'version de l''estimation d''un aliment enregistrée');
 select is((select public from storage.buckets where id = 'meal-photos'), false, 'bucket des photos privé');
 
 -- ---------- Écritures du serveur (Edge Function, clé service_role) ----------

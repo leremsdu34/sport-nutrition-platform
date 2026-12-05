@@ -329,6 +329,59 @@ describe('Edge Function meal-photo', () => {
     expect(db.rows('meal_photo_analyses')[0]).toMatchObject({ prompt_version: 'screenshot-1.0.0' });
   });
 
+  it('aliment introuvable : composition estimée pour 100 g, sans image, usage noté', async () => {
+    let userText = '';
+    let image: string | undefined = 'x';
+    const estimateVision: VisionCall = async (req) => {
+      userText = req.prompt?.userText ?? '';
+      image = req.imageBase64;
+      return {
+        json: {
+          is_food: true,
+          name: 'Whey protéine vanille',
+          brand: 'Bulk',
+          basis: 'g',
+          energy_kcal: 390,
+          protein_g: 78,
+          carbs_g: 6,
+          sugars_g: 9,
+          fat_g: 6,
+          sat_fat_g: 3,
+          fiber_g: null,
+          salt_g: 0.3,
+          portion_g: 30,
+          confidence: 0.7,
+        },
+        refused: false,
+        model: 'gemini-flash-lite-latest',
+        usage: { input: 300, output: 100 },
+      };
+    };
+    const { db, handler } = setup(estimateVision);
+    const res = await handler(post({ kind: 'estimate', query: 'whey vanille bulk' }));
+    expect(res.status).toBe(200);
+    const { estimate } = (await res.json()) as { estimate: Record<string, unknown> };
+    expect(estimate).toMatchObject({ name: 'Whey protéine vanille', brand: 'Bulk', energy_kcal: 390, sugars_g: 6, portion_g: 30 });
+    expect(userText).toContain('« whey vanille bulk »');
+    expect(image).toBeUndefined();
+    expect(db.rows('ai_usage')[0]).toMatchObject({ coach: 'photo', prompt_version: 'estimate-1.0.0', outcome: 'complete' });
+    expect(db.rows('meal_photo_analyses')).toHaveLength(0);
+  });
+
+  it('estimation : consentement « coach IA » requis, texte qui n’est pas un aliment refusé', async () => {
+    const noConsent = setup(okVision, { consent: false });
+    expect((await noConsent.handler(post({ kind: 'estimate', query: 'pomme' }))).status).toBe(403);
+    const notFood: VisionCall = async () => ({
+      json: { is_food: false, name: 'clavier', basis: 'g', energy_kcal: null, protein_g: null, carbs_g: null, fat_g: null, confidence: 0.9 },
+      refused: false,
+      model: 'm',
+      usage: { input: 1, output: 1 },
+    });
+    const { handler } = setup(notFood);
+    expect((await handler(post({ kind: 'estimate', query: 'clavier' }))).status).toBe(422);
+    expect((await handler(post({ kind: 'estimate', query: 'x' }))).status).toBe(400);
+  });
+
   it('demande le consentement « photos »', async () => {
     const { handler } = setup(okVision, { consent: false });
     const res = await handler(post(request()));

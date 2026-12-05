@@ -6,9 +6,11 @@ import {
 } from '@tandem/domain';
 import {
   foodEntryInputSchema,
+  foodEstimateRequestSchema,
   MEAL_PHOTO_ENDPOINT,
   mealPhotoRequestSchema,
   type FoodEntryInput,
+  type FoodEstimate,
   type MealPhotoRequest,
 } from '@tandem/validation';
 import type { TandemClient } from './client';
@@ -136,4 +138,44 @@ export async function analyzeMealPhoto(opts: {
     );
   }
   return j.analysis;
+}
+
+/** Aliment introuvable : demande à l'Edge Function meal-photo une composition estimée pour 100 g. */
+export async function estimateFood(opts: {
+  supabaseUrl: string;
+  anonKey: string;
+  accessToken: string;
+  query: string;
+  fetch: FetchLike;
+}): Promise<FoodEstimate> {
+  const body = foodEstimateRequestSchema.parse({ kind: 'estimate', query: opts.query });
+  let res: Awaited<ReturnType<FetchLike>>;
+  try {
+    res = await opts.fetch(`${opts.supabaseUrl}/functions/v1/${MEAL_PHOTO_ENDPOINT}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${opts.accessToken}`,
+        apikey: opts.anonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new MealPhotoRequestError('INTERNAL_ERROR', 'L’estimation n’a pas pu être envoyée. Vérifie ta connexion.', 0);
+  }
+  let json: unknown = null;
+  try {
+    json = await res.json();
+  } catch {
+    // corps illisible
+  }
+  const j = json as { estimate?: FoodEstimate; error?: { code?: MealPhotoErrorCode; message?: string } } | null;
+  if (!res.ok || !j?.estimate) {
+    throw new MealPhotoRequestError(
+      j?.error?.code ?? 'INTERNAL_ERROR',
+      j?.error?.message ?? 'L’estimation n’a pas abouti. Réessaie dans un instant.',
+      res.status,
+    );
+  }
+  return j.estimate;
 }
