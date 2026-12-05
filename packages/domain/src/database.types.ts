@@ -139,7 +139,7 @@ export interface Database {
         Relationships: [];
       };
       recovery_metrics: {
-        Row: { id: string; user_id: string; local_date: string; resting_hr: number | null; hrv_rmssd_ms: number | null; pain_area: string | null; pain_level: number | null; source_type: SourceType; data_quality: DataQuality; external_id: string | null; origin: string | null; imported_at: string | null; created_at: string; updated_at: string };
+        Row: { id: string; user_id: string; local_date: string; resting_hr: number | null; hrv_rmssd_ms: number | null; steps: number | null; pain_area: string | null; pain_level: number | null; source_type: SourceType; data_quality: DataQuality; external_id: string | null; origin: string | null; imported_at: string | null; created_at: string; updated_at: string };
         Insert: { local_date: string; resting_hr?: number | null; hrv_rmssd_ms?: number | null; pain_area?: string | null; pain_level?: number | null };
         Update: { resting_hr?: number | null; hrv_rmssd_ms?: number | null; pain_area?: string | null; pain_level?: number | null };
         Relationships: [];

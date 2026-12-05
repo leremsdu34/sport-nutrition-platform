@@ -4,7 +4,7 @@
  */
 
 /** Version des conditions d'utilisation et de la politique de confidentialité affichées. */
-export const LEGAL_DOCUMENT_VERSION = '1.0';
+export const LEGAL_DOCUMENT_VERSION = '1.1';
 
 /** Phrase à taper pour confirmer la suppression du compte. */
 export const ACCOUNT_DELETION_PHRASE = 'SUPPRIMER';

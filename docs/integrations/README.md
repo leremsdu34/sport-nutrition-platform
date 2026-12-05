@@ -98,9 +98,28 @@ l'emportaient déjà (`mergeMetricsByDay`).
   `integration_healthkit`) **et** consentement santé (`health_data`), vérifiés par la base.
 - Fichier importé à la main : sans consentement santé, la séance est importée mais la FC, le
   sommeil et les pesées sont écartés (et comptés dans le bilan de l'import).
-- Autorisations Android : une par type, lecture seule (`app.config.ts`). L'utilisateur choisit le
-  détail dans la fenêtre Android et peut tout retirer dans Health Connect (« Gérer les
+- Autorisations Android : une par type, en lecture et en écriture (`app.config.ts`). L'utilisateur
+  choisit le détail dans la fenêtre Android et peut tout retirer dans Health Connect (« Gérer les
   autorisations »).
+
+## Synchronisation Health Connect dans les deux sens
+
+- Automatique à chaque ouverture de l'app et à chaque retour au premier plan (au plus une toutes
+  les 2 minutes), sans bouton ; « Synchroniser maintenant » reste disponible. L'état de la
+  dernière synchronisation s'affiche dans Sources de données ; une erreur est retentée au
+  prochain retour dans l'app.
+- Lecture : séances (avec FC, distance, énergie, dénivelé), sommeil, FC de repos, VFC, poids,
+  masse grasse, **pas** (agrégat quotidien de Health Connect, sans double comptage entre
+  téléphone et montre, stocké dans `recovery_metrics.steps`). Un type illisible n'empêche pas les
+  autres.
+- Écriture (`health-connect-export.ts`) : repas (un enregistrement Nutrition par aliment noté,
+  à l'heure notée ou à l'heure type du repas), eau, pesées et masse grasse, séances saisies à la
+  main ou importées d'un fichier — **jamais ce qui vient de Health Connect** (séances liées à un
+  import Health Connect, mesures de source `health_connect`). 30 derniers jours, rien dans le futur.
+- Pas de doublon : chaque enregistrement porte un identifiant client `tandem:<table>:<id>` et une
+  version (date de modification) ; Health Connect remplace l'enregistrement du même identifiant.
+  Ce qui a été supprimé dans Tandem est retiré de Health Connect. À l'import, tout enregistrement
+  dont l'identifiant client commence par `tandem:` est ignoré (pas d'aller-retour).
 - Déconnexion : retrait du consentement d'intégration (la base refuse alors tout import),
   révocation des autorisations Android (effective au prochain redémarrage de l'app, limite de la
   plateforme), et au choix conservation ou **suppression des données importées**
