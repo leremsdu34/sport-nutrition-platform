@@ -13,8 +13,8 @@ type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>
 export const TAB_BAR_HEIGHT = 54;
 
 /**
- * Navigation des maquettes Phase 1 : barre de 5 onglets en bas sur mobile, barre latérale
- * à 7 entrées avec le logo à partir de 720 px.
+ * Navigation des maquettes Phase 1 : barre de 4 onglets en bas sur mobile, barre latérale
+ * à 6 entrées avec le logo à partir de 720 px.
  */
 export function TabBar({
   state,

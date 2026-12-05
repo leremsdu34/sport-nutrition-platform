@@ -1,5 +1,5 @@
 import { NUTRITION_PROMPT } from './prompt';
-import type { CoachStreamEvent } from '@tandem/domain';
+import { COACH_BRIEF_MAX_PER_DAY, type CoachStreamEvent } from '@tandem/domain';
 import { describe, expect, it } from 'vitest';
 import { FakeDb, fakeClient } from '../testing/fake-supabase';
 import { createFixtureData, FIX } from '../testing/fixtures';
@@ -321,6 +321,57 @@ describe('Edge Function coach-nutrition', () => {
       .push({ user_id: USER, week_starts_on: 1, coach_auto_review: false });
     expect((await off.handler(post(auto))).status).toBe(409);
     expect(off.db.rows('coach_conversations')).toHaveLength(0);
+  });
+
+  it('synthèse du jour : une conversation par jour, actualisée dans la même conversation', async () => {
+    const brief = {
+      message: 'Fais-moi le bilan alimentation du jour.',
+      automatic: true,
+      brief: 'nutrition',
+    };
+    const { db, handler, model } = setup(
+      [{ text: 'Hier, objectifs tenus.' }, { text: 'Mise à jour : déjeuner noté.' }],
+      { dailyMessageLimit: 10 },
+    );
+    expect((await events(await handler(post(brief)))).at(-1)?.type).toBe('done');
+    expect(db.rows('coach_conversations')).toHaveLength(1);
+    expect(db.rows('coach_conversations')[0]).toMatchObject({
+      coach: 'nutrition',
+      origin: 'auto_daily',
+      brief: 'nutrition',
+      brief_date: '2026-12-01',
+      title: 'Bilan alimentation du 1 décembre',
+    });
+    const sys = model.requests[0]!.messages.find((m) => m.role === 'system') as { text: string };
+    expect(sys.text).toContain('Bilan alimentation du jour');
+    expect(sys.text).not.toContain('Actualisation');
+
+    expect((await events(await handler(post(brief)))).at(-1)?.type).toBe('done');
+    expect(db.rows('coach_conversations')).toHaveLength(1);
+    const last = model.requests.at(-1)!.messages.find((m) => m.role === 'system') as {
+      text: string;
+    };
+    expect(last.text).toContain('Actualisation');
+    expect(
+      db.rows('coach_messages').filter((m) => (m as { role: string }).role === 'assistant'),
+    ).toHaveLength(2);
+
+    // Synthèse d'un autre coach, preset ou brief sans automatic : refusés.
+    expect((await handler(post({ ...brief, brief: 'form' }))).status).toBe(400);
+    expect((await handler(post({ ...brief, preset: 'weekly_review' }))).status).toBe(400);
+    expect((await handler(post({ ...brief, automatic: false }))).status).toBe(400);
+  });
+
+  it('synthèse du jour : limite d’actualisations', async () => {
+    const brief = { message: 'Bilan.', automatic: true, brief: 'nutrition' };
+    const { db, handler } = setup(
+      Array.from({ length: 5 }, () => ({ text: 'ok' })),
+      { dailyMessageLimit: 10 },
+    );
+    for (let i = 0; i < COACH_BRIEF_MAX_PER_DAY; i++) await events(await handler(post(brief)));
+    const res = await handler(post(brief));
+    expect(res.status).toBe(409);
+    expect(db.rows('coach_conversations')).toHaveLength(1);
   });
 
   it('conversation inconnue refusée', async () => {

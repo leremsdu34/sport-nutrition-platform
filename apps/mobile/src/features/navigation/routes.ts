@@ -3,7 +3,7 @@ import { usePathname } from 'expo-router';
 
 import { useSessionStore } from '@/lib/session';
 
-/** Les 7 rubriques (spec Phase 1) : nom de route des onglets, chemin, titre, pictogramme. */
+/** Les 6 rubriques (spec Phase 1) : nom de route des onglets, chemin, titre, pictogramme. */
 export const sections = [
   { name: 'index', path: '/', title: 'Accueil', short: 'Accueil', icon: 'accueil' },
   { name: 'sport', path: '/sport', title: 'Sport', short: 'Sport', icon: 'sport' },
@@ -13,13 +13,6 @@ export const sections = [
     title: 'Nutrition',
     short: 'Nutrition',
     icon: 'nutrition',
-  },
-  {
-    name: 'recuperation',
-    path: '/recuperation',
-    title: 'Récupération',
-    short: 'Récup.',
-    icon: 'recuperation',
   },
   {
     name: 'progression',
@@ -40,12 +33,11 @@ export const sections = [
 
 export type Section = (typeof sections)[number];
 
-/** Sur mobile : 5 onglets en bas ; Coach (bouton flottant) et Profil (avatar) à part. */
+/** Sur mobile : 4 onglets en bas ; Coach (bouton flottant) et Profil (avatar) à part. */
 export const mobileTabs: readonly Section['name'][] = [
   'index',
   'sport',
   'nutrition',
-  'recuperation',
   'progression',
 ];
 

@@ -1,8 +1,8 @@
 import {
+  createCoachService,
   createCoordinationService,
   createNutritionService,
   createProfileService,
-  createRecoveryService,
   createTrainingService,
   type TandemClient,
 } from '@tandem/api-client';
@@ -40,7 +40,7 @@ async function ensureChannel() {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL, {
     name: 'Rappels',
-    description: 'Check-in, séances, journal alimentaire et bilan de la semaine.',
+    description: 'État de forme, séances, journal alimentaire et bilan de la semaine.',
     // Exporté par un « export * » que la règle import/namespace ne suit pas (typecheck OK).
     // eslint-disable-next-line import/namespace
     importance: Notifications.AndroidImportance.DEFAULT,
@@ -107,12 +107,10 @@ async function doSync(client: TandemClient, userId: string): Promise<number> {
   const tz = bundle.profile.timezone || 'Europe/Paris';
   const today = dateIn(tz);
   const training = createTrainingService(client);
-  const [planned, activities, checkins, entries, alerts] = await Promise.all([
+  const [planned, activities, briefs, entries, alerts] = await Promise.all([
     safe(training.listPlanned(today, addDays(today, 6)), []),
     safe(training.listActivities({ from: today, to: today }), []),
-    bundle.healthConsent
-      ? safe(createRecoveryService(client).listCheckins(today, today), [])
-      : Promise.resolve([]),
+    safe(createCoachService(client).listDailyBriefs(today), []),
     safe(createNutritionService(client).listEntries(today, today), []),
     safe(createCoordinationService(client).listOpen(today), []),
   ]);
@@ -129,8 +127,7 @@ async function doSync(client: TandemClient, userId: string): Promise<number> {
     },
     today,
     nowTime: timeIn(tz),
-    healthConsent: bundle.healthConsent,
-    checkinDone: checkins.length > 0,
+    formBriefReady: briefs.some((b) => b.brief === 'form' && b.versions > 0),
     foodLoggedToday: entries.length > 0,
     planned: planned.map((s) => ({
       id: s.id,

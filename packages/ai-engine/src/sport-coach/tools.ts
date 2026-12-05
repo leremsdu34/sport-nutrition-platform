@@ -107,6 +107,11 @@ export const SPORT_COACH_TOOLS: readonly ToolDefinition[] = [
     obj({}),
   ),
   tool(
+    'get_recovery_data',
+    'Données de forme des 14 derniers jours, nuit par nuit : sommeil mesuré (durée, sommeil profond et paradoxal, éveils) et FC de repos et VFC (rMSSD) importées de la montre via Health Connect, avec les références personnelles calculées par le moteur (moyenne des 60 jours précédents) ; énergie, protéines et glucides notés au journal alimentaire les 3 derniers jours. Vide sans consentement santé ou sans montre connectée.',
+    obj({}),
+  ),
+  tool(
     'get_training_calendar',
     'Séances prévues (avec id, statut, structure) et réalisées sur une période (62 jours au plus), types de journée de l’utilisateur (day_types_available : id, nom, niveau de glucides HIGH / MODERATE / LOW) et types déjà inscrits par date (day_types_planned). Indispensable pour modifier, déplacer ou annuler une séance, ou programmer les types de journée.',
     range(62),

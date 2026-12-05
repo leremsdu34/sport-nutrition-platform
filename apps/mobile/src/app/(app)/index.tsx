@@ -1,13 +1,12 @@
 import { Card, CardHeader, Chip, Text } from '@tandem/ui';
 import { Link } from 'expo-router';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { Screen } from '@/components/Screen';
-import { AutoReviewCard } from '@/features/coach/autoReview';
+import { BriefCard } from '@/features/coach/dailyBriefs';
 import { CoordinationCard } from '@/features/coordination/AlertCard';
 import { TodayNutritionCard } from '@/features/nutrition/TodayCard';
-import { ReadinessCard } from '@/features/recovery/components';
-import { useRecoveryAnalysis } from '@/features/recovery/hooks';
+import { FormMeasures } from '@/features/recovery/components';
 import { sessionTypeLabel } from '@/features/sport/components';
 import { useActivities, usePlanned, useSportContext } from '@/features/sport/hooks';
 import { longDate, sportLabels } from '@/features/sport/labels';
@@ -25,12 +24,19 @@ export default function HomeScreen() {
       <View className="gap-s12 md:flex-row">
         <TodaySportCard />
         <TodayNutritionCard />
-        <TodayRecoveryCard />
+      </View>
+      {/* Synthèse quotidienne de l'état de forme : sommeil et récupération mesurés (Health
+          Connect) rapprochés des séances passées et prévues, par le coach sportif. */}
+      <BriefCard brief="form" variant="recovery">
+        <FormMeasures />
+      </BriefCard>
+      {/* Bilans préparés automatiquement chaque jour par les coachs. */}
+      <View className="gap-s12 md:flex-row">
+        <BriefCard brief="training" />
+        <BriefCard brief="nutrition" />
       </View>
       {/* Moteur de coordination (Phase 8) : contradictions sport ↔ nutrition ↔ récupération. */}
       {ready ? <CoordinationCard today={today} /> : null}
-      {/* Initiative des coachs : bilan de la semaine préparé à la première ouverture. */}
-      {ready ? <AutoReviewCard /> : null}
     </Screen>
   );
 }
@@ -83,38 +89,6 @@ function TodaySportCard() {
             </Text>
           ) : null}
         </Card>
-      </Pressable>
-    </Link>
-  );
-}
-
-/** État du jour (moteur de récupération, Phase 5). */
-function TodayRecoveryCard() {
-  const analysis = useRecoveryAnalysis();
-  const r = analysis.data?.readiness.value;
-  return (
-    <Link href="/recuperation" asChild>
-      <Pressable accessibilityRole="button" className="flex-1 active:opacity-80">
-        {r ? (
-          <ReadinessCard
-            readiness={r}
-            footer={
-              r.hasCheckinToday ? null : (
-                <Text variant="caption">Touche pour faire ton check-in du jour.</Text>
-              )
-            }
-          />
-        ) : (
-          <Card variant="recovery" className="flex-1 gap-s8">
-            <Chip label="Récupération" variant="recovery" />
-            <Text variant="heading">État du jour</Text>
-            {analysis.isPending ? (
-              <ActivityIndicator accessibilityLabel="Chargement : état du jour" />
-            ) : (
-              <Text variant="secondary">État indisponible pour le moment.</Text>
-            )}
-          </Card>
-        )}
       </Pressable>
     </Link>
   );

@@ -1,4 +1,5 @@
 import type {
+  CoachBrief,
   CoachDocumentErrorCode,
   CoachErrorCode,
   CoachKind,
@@ -16,6 +17,7 @@ import {
   type CoachMemoryInput,
   type CoachMessageRequest,
 } from '@tandem/validation';
+import { addDays } from '@tandem/domain';
 import type { TandemClient } from './client';
 
 type Tables = Database['public']['Tables'];
@@ -26,10 +28,30 @@ export type CoachMemoryRow = Tables['coach_memory_items']['Row'];
 /** Document importé, sans son texte (lu par le serveur seulement). */
 export type CoachDocumentInfo = Pick<
   Tables['coach_documents']['Row'],
-  'id' | 'coach' | 'conversation_id' | 'name' | 'mime' | 'size_bytes' | 'kind' | 'title' | 'summary' | 'truncated' | 'created_at'
+  | 'id'
+  | 'coach'
+  | 'conversation_id'
+  | 'name'
+  | 'mime'
+  | 'size_bytes'
+  | 'kind'
+  | 'title'
+  | 'summary'
+  | 'truncated'
+  | 'created_at'
 >;
 const DOCUMENT_COLUMNS =
   'id, coach, conversation_id, name, mime, size_bytes, kind, title, summary, truncated, created_at';
+
+/** Synthèse du jour préparée par un coach (Accueil). */
+export interface DailyBrief {
+  brief: CoachBrief;
+  conversation: CoachConversationRow;
+  /** Dernière version (la dernière réussie, sinon la dernière tentative) ; null en cours. */
+  message: CoachMessageRow | null;
+  /** Versions réussies (limite : COACH_BRIEF_MAX_PER_DAY). */
+  versions: number;
+}
 
 function unwrap<T>({ data, error }: { data: T; error: unknown }): T {
   if (error) throw error;
@@ -47,13 +69,17 @@ export function createCoachService(client: TandemClient) {
       coach: CoachKind = 'nutrition',
       limit = 30,
     ): Promise<CoachConversationRow[]> {
-      return (await client
-        .from('coach_conversations')
-        .select('*')
-        .eq('coach', coach)
-        .order('last_message_at', { ascending: false })
-        .limit(limit)
-        .then(unwrap)) as CoachConversationRow[];
+      return (
+        (await client
+          .from('coach_conversations')
+          .select('*')
+          .eq('coach', coach)
+          // Les synthèses du jour (Accueil) ne s'empilent pas dans l'historique du coach.
+          .neq('origin', 'auto_daily')
+          .order('last_message_at', { ascending: false })
+          .limit(limit)
+          .then(unwrap)) as CoachConversationRow[]
+      );
     },
     /** Bilans automatiques d'une semaine (un par coach au plus). */
     async listAutoReviews(week: string): Promise<CoachConversationRow[]> {
@@ -63,6 +89,81 @@ export function createCoachService(client: TandemClient) {
         .eq('origin', 'auto_weekly')
         .eq('review_week', week)
         .then(unwrap)) as CoachConversationRow[];
+    },
+    /**
+     * Synthèses d'un jour (Accueil) : conversation, dernière version (message du coach) et
+     * nombre de versions, par synthèse.
+     */
+    async listDailyBriefs(date: string): Promise<DailyBrief[]> {
+      const convs = (await client
+        .from('coach_conversations')
+        .select('*')
+        .eq('origin', 'auto_daily')
+        .eq('brief_date', date)
+        .then(unwrap)) as CoachConversationRow[];
+      if (!convs.length) return [];
+      const msgs = (await client
+        .from('coach_messages')
+        .select('*')
+        .in(
+          'conversation_id',
+          convs.map((c) => c.id),
+        )
+        .eq('role', 'assistant')
+        .order('created_at', { ascending: false })
+        .then(unwrap)) as CoachMessageRow[];
+      return convs.flatMap((c) => {
+        const own = msgs.filter((m) => m.conversation_id === c.id);
+        const done = own.filter((m) => m.status === 'complete');
+        return c.brief
+          ? [
+              {
+                brief: c.brief,
+                conversation: c,
+                message: done[0] ?? own[0] ?? null,
+                versions: done.length,
+              },
+            ]
+          : [];
+      });
+    },
+    /**
+     * Dernière donnée utile à une synthèse arrivée dans l'app (ISO), pour l'actualiser :
+     * nuits et mesures importées, séances, programme, aliments notés. Dates de création (une
+     * resynchronisation qui réécrit la même nuit ne compte pas), sauf le programme modifié.
+     */
+    async briefDataAt(brief: CoachBrief, date: string): Promise<string | null> {
+      const latest = async (
+        table:
+          'sleep_records' | 'recovery_metrics' | 'activities' | 'food_entries' | 'planned_sessions',
+        column: 'created_at' | 'updated_at',
+        dateColumn: 'local_date' | 'scheduled_on',
+        from: string,
+      ): Promise<string | null> => {
+        const rows = (await client
+          .from(table)
+          .select(column)
+          .gte(dateColumn, from)
+          .order(column, { ascending: false })
+          .limit(1)
+          .then(unwrap)) as Record<string, string>[];
+        return rows[0]?.[column] ?? null;
+      };
+      const yesterday = addDays(date, -1);
+      const all =
+        brief === 'form'
+          ? await Promise.all([
+              latest('sleep_records', 'created_at', 'local_date', yesterday),
+              latest('recovery_metrics', 'created_at', 'local_date', yesterday),
+              latest('activities', 'created_at', 'local_date', yesterday),
+            ])
+          : brief === 'training'
+            ? await Promise.all([
+                latest('activities', 'created_at', 'local_date', addDays(date, -7)),
+                latest('planned_sessions', 'updated_at', 'scheduled_on', date),
+              ])
+            : await Promise.all([latest('food_entries', 'created_at', 'local_date', date)]);
+      return all.reduce<string | null>((m, v) => (v && (!m || v > m) ? v : m), null);
     },
     async listMessages(conversationId: string): Promise<CoachMessageRow[]> {
       return (await client

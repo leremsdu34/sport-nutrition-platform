@@ -273,9 +273,9 @@ function Content({
         onPress={() => router.push('/sport/records')}
       />
       <ListRow
-        title="Charge et récupération"
-        summary="État du jour, charge récente et habituelle"
-        onPress={() => router.push('/recuperation')}
+        title="Charge et forme"
+        summary="Sommeil, récupération mesurée, charge récente et habituelle"
+        onPress={() => router.push('/progression/forme')}
       />
     </>
   );

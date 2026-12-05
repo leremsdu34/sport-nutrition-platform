@@ -3,7 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   autoReviewWeek,
+  briefRefreshDue,
+  COACH_BRIEF_MAX_PER_DAY,
+  COACH_BRIEFS,
   COACH_KINDS,
+  coachBriefTitle,
   MEMORY_CATEGORIES,
   PROPOSAL_KINDS,
   PROPOSAL_STATUSES,
@@ -65,5 +69,45 @@ describe('bilan automatique de la semaine', () => {
     // Semaine du dimanche.
     expect(autoReviewWeek('2026-11-29', 7)).toBe('2026-11-22');
     expect(autoReviewWeek('2026-12-05', 7)).toBe('2026-11-22');
+  });
+});
+
+const briefsSql = readFileSync(
+  fileURLToPath(
+    new URL('../../../supabase/migrations/20261214090000_coach_daily_briefs.sql', import.meta.url),
+  ),
+  'utf8',
+);
+
+describe('synthèses du jour', () => {
+  it('liste ↔ CHECK de la migration', () => {
+    const m = /check \(brief in \(([^)]*)/i.exec(briefsSql);
+    expect(quoted(m?.[1] ?? '')).toEqual([...COACH_BRIEFS]);
+  });
+  it('titre', () => {
+    expect(coachBriefTitle('form', '2026-12-05')).toBe('État de forme du 5 décembre');
+    expect(coachBriefTitle('nutrition', '2026-12-05')).toBe('Bilan alimentation du 5 décembre');
+  });
+  it('actualisation : nouvelles données, délai et limite', () => {
+    const generatedAt = '2026-12-05T07:00:00.000Z';
+    const now = Date.parse('2026-12-05T10:00:00.000Z');
+    const base = { generatedAt, versions: 1, now };
+    expect(briefRefreshDue({ ...base, lastDataAt: '2026-12-05T09:00:00.000Z' })).toBe(true);
+    expect(briefRefreshDue({ ...base, lastDataAt: null })).toBe(false);
+    expect(briefRefreshDue({ ...base, lastDataAt: '2026-12-05T06:00:00.000Z' })).toBe(false);
+    expect(
+      briefRefreshDue({
+        ...base,
+        now: Date.parse('2026-12-05T08:00:00.000Z'),
+        lastDataAt: '2026-12-05T07:30:00.000Z',
+      }),
+    ).toBe(false);
+    expect(
+      briefRefreshDue({
+        ...base,
+        versions: COACH_BRIEF_MAX_PER_DAY,
+        lastDataAt: '2026-12-05T09:00:00.000Z',
+      }),
+    ).toBe(false);
   });
 });

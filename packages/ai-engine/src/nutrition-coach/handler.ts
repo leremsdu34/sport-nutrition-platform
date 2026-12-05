@@ -7,6 +7,10 @@ import {
   COACH_DOCUMENT_KIND_LABELS,
   COACH_DOCUMENT_MAX_PER_MESSAGE,
   type CoachDocumentKind,
+  COACH_BRIEF_COACH,
+  COACH_BRIEF_MAX_PER_DAY,
+  coachBriefTitle,
+  type CoachBrief,
   type CoachErrorCode,
   type CoachKind,
   type CoachStreamEvent,
@@ -130,6 +134,33 @@ export function autoReviewTitle(week: string): string {
   const d = new Date(`${week}T12:00:00Z`);
   const day = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
   return `Bilan de la semaine du ${day}`;
+}
+
+const BRIEF_FORMAT =
+  'Format : 3 à 5 phrases courtes en texte simple (pas de titre, pas de liste à puces, pas de gras), lues sur une carte de l’Accueil. Première phrase : le verdict du jour. Cite les chiffres lus dans les outils, compare-les aux références personnelles de l’utilisateur, jamais à une norme. Ne propose aucune carte ; si un changement de programme ou d’objectif paraît utile, dis-le en une phrase et invite à en parler avec toi.';
+
+const BRIEF_INSTRUCTIONS: Record<CoachBrief, string> = {
+  form: 'Synthèse de l’état de forme du jour, préparée automatiquement par l’app. Lis get_recovery_data (sommeil des dernières nuits, FC de repos et VFC mesurées par la montre via Health Connect, comparées à leurs références), get_training_status (charge récente et habituelle) et get_training_calendar sur les 7 derniers jours et les 2 prochains (séances faites et prévues). Rapproche la récupération mesurée des séances passées et de celles prévues aujourd’hui et demain : dis si la séance du jour reste adaptée (intensité, durée) ou s’il vaut mieux l’alléger. Sans mesure de sommeil ni de récupération récente, dis-le simplement et base-toi sur la charge. Il n’y a plus de questionnaire de ressenti : ne le demande pas.',
+  training:
+    'Bilan entraînement du jour, préparé automatiquement par l’app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. Résume la régularité et la charge (prévu / réalisé, séances importées de la montre comprises), signale une séance sans effort noté, puis donne la prochaine séance et une piste concrète. Le premier jour de la semaine, fais aussi le point sur la semaine écoulée.',
+  nutrition:
+    'Bilan alimentation du jour, préparé automatiquement par l’app. Lis get_nutrition_targets, get_food_diary pour hier et aujourd’hui, get_weekly_nutrition_summary sur les 7 derniers jours, get_training_schedule (séances d’hier, d’aujourd’hui et de demain) et get_body_composition (poids importé). Dis comment s’est passée la journée d’hier par rapport aux objectifs (énergie, protéines, glucides), ce que la journée d’aujourd’hui demande compte tenu des séances, et une piste concrète pour le prochain repas. Si rien n’est noté, ne le reproche pas : rappelle simplement l’objectif du jour.',
+};
+
+/**
+ * Consigne d'une synthèse du jour (Accueil). Une actualisation reprend la conversation du
+ * jour : le coach relit les données et dit ce qui a changé.
+ */
+export function briefContext(brief: CoachBrief, today: string, refresh: boolean): string {
+  return [
+    `${BRIEF_INSTRUCTIONS[brief]} (l’utilisateur ne l’a pas tapé ; jour : ${today}).`,
+    refresh
+      ? 'Actualisation : de nouvelles données sont arrivées depuis ta synthèse précédente ; relis les outils et donne la synthèse complète à jour, en disant ce qui a changé.'
+      : '',
+    BRIEF_FORMAT,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 /** Contexte volatil du tour (message système après le message de l'utilisateur). */
@@ -394,12 +425,20 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       (profile as { timezone?: string } | null)?.timezone ?? 'Europe/Paris',
     );
 
-    // Bilan automatique de la semaine : demandé par l'app, une conversation par coach et par
-    // semaine. Mêmes lectures (jeton de l'utilisateur) qu'un message tapé.
+    // Bilan automatique de la semaine ou synthèse du jour : demandés par l'app, une
+    // conversation par coach et par semaine (par synthèse et par jour). Mêmes lectures (jeton
+    // de l'utilisateur) qu'un message tapé.
     let autoWeek: string | null = null;
+    let brief: CoachBrief | null = null;
+    let briefConversation: string | null = null;
+    if (body.brief && !body.automatic) return fail(req, 400, 'VALIDATION_ERROR', ['brief']);
     if (body.automatic) {
-      if (body.conversation_id || body.document_ids?.length || body.preset !== 'weekly_review')
+      if (body.conversation_id || body.document_ids?.length)
         return fail(req, 400, 'VALIDATION_ERROR', ['automatic']);
+      if (body.brief ? body.preset : body.preset !== 'weekly_review')
+        return fail(req, 400, 'VALIDATION_ERROR', ['automatic']);
+      if (body.brief && COACH_BRIEF_COACH[body.brief] !== spec.kind)
+        return fail(req, 400, 'VALIDATION_ERROR', ['brief']);
       const { data: prefs } = await client
         .from('user_preferences')
         .select('week_starts_on, coach_auto_review')
@@ -407,21 +446,46 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
         .maybeSingle();
       const pr = prefs as { week_starts_on?: number; coach_auto_review?: boolean } | null;
       if (pr?.coach_auto_review === false) return fail(req, 409, 'ALREADY_DONE');
-      autoWeek = autoReviewWeek(today, pr?.week_starts_on === 7 ? 7 : 1);
-      const { data: done } = await service
-        .from('coach_conversations')
-        .select('id')
-        .eq('user_id', userId)
-        .eq('coach', spec.kind)
-        .eq('origin', 'auto_weekly')
-        .eq('review_week', autoWeek)
-        .maybeSingle();
-      if (done) return fail(req, 409, 'ALREADY_DONE');
+      if (body.brief) {
+        brief = body.brief;
+        const { data: existing } = await service
+          .from('coach_conversations')
+          .select('id')
+          .eq('user_id', userId)
+          .eq('origin', 'auto_daily')
+          .eq('brief', brief)
+          .eq('brief_date', today)
+          .maybeSingle();
+        if (existing) {
+          briefConversation = (existing as { id: string }).id;
+          const { count } = await service
+            .from('coach_messages')
+            .select('id', { count: 'exact', head: true })
+            .eq('conversation_id', briefConversation)
+            .eq('role', 'assistant')
+            .eq('status', 'complete');
+          if ((count ?? 0) >= COACH_BRIEF_MAX_PER_DAY) return fail(req, 409, 'ALREADY_DONE');
+        }
+      } else {
+        autoWeek = autoReviewWeek(today, pr?.week_starts_on === 7 ? 7 : 1);
+        const { data: done } = await service
+          .from('coach_conversations')
+          .select('id')
+          .eq('user_id', userId)
+          .eq('coach', spec.kind)
+          .eq('origin', 'auto_weekly')
+          .eq('review_week', autoWeek)
+          .maybeSingle();
+        if (done) return fail(req, 409, 'ALREADY_DONE');
+      }
     }
 
     // Conversation : existante (vérifiée avec la RLS) ou nouvelle.
+    // Synthèse du jour déjà ouverte : la nouvelle version s'ajoute à la même conversation.
     let conversationId = body.conversation_id ?? null;
-    if (conversationId) {
+    if (briefConversation) {
+      conversationId = briefConversation;
+    } else if (conversationId) {
       const { data: conv } = await client
         .from('coach_conversations')
         .select('id')
@@ -435,13 +499,18 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
         .insert({
           user_id: userId,
           coach: spec.kind,
-          title: autoWeek ? autoReviewTitle(autoWeek) : body.message.slice(0, 80),
+          title: brief
+            ? coachBriefTitle(brief, today)
+            : autoWeek
+              ? autoReviewTitle(autoWeek)
+              : body.message.slice(0, 80),
           ...(autoWeek ? { origin: 'auto_weekly', review_week: autoWeek } : {}),
+          ...(brief ? { origin: 'auto_daily', brief, brief_date: today } : {}),
         })
         .select('id')
         .single();
       // Deux appareils en même temps : l'index unique garde un seul bilan.
-      if (autoWeek && error?.code === '23505') return fail(req, 409, 'ALREADY_DONE');
+      if ((autoWeek || brief) && error?.code === '23505') return fail(req, 409, 'ALREADY_DONE');
       if (error || !conv) {
         // Code Postgres/PostgREST seulement (ex. 42501 = droit manquant), sans donnée personnelle.
         console.error('coach conversation insert failed', error?.code ?? 'no-row', error?.message);
@@ -498,9 +567,11 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       .limit(COACH_DOCUMENT_MAX_PER_MESSAGE);
     const documentsBlock = documentsContext((convDocs ?? []) as ContextDocument[]);
 
-    const autoBlock = autoWeek
-      ? `Bilan préparé automatiquement par l’app (l’utilisateur ne l’a pas tapé) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette période-là (pas les 7 derniers jours). Commence par une phrase qui dit que c’est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concrète pour la semaine qui vient.`
-      : '';
+    const autoBlock = brief
+      ? briefContext(brief, today, history.length > 0)
+      : autoWeek
+        ? `Bilan préparé automatiquement par l’app (l’utilisateur ne l’a pas tapé) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette période-là (pas les 7 derniers jours). Commence par une phrase qui dit que c’est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concrète pour la semaine qui vient.`
+        : '';
     const proposalCols = 'coach, kind, status, title, created_at, decided_at';
     const { data: ownProposals } = await service
       .from('coach_proposals')
@@ -556,7 +627,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       deps.createModel ??
       ((e: CoachEnv) => createModel(e.provider, apiKey, e.model, e.fallbackModels))
     )(env);
-    const effort: Effort = body.preset === 'weekly_review' ? 'high' : 'medium';
+    const effort: Effort = body.preset === 'weekly_review' && !brief ? 'high' : 'medium';
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({

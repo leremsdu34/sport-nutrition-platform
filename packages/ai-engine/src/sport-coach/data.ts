@@ -1,4 +1,5 @@
 import {
+  createIntegrationService,
   createNutritionService,
   createProfileService,
   createRecoveryService,
@@ -8,9 +9,11 @@ import {
   type ConstraintRow,
   type ExerciseRow,
   type ExerciseSetRow,
+  type FoodEntryRow,
   type PlannedSessionRow,
   type ProfileBundle,
   type RecoveryMetricRow,
+  type SleepRecordRow,
   type TandemClient,
 } from '@tandem/api-client';
 import type { PlannedInfo } from '@tandem/coach-coordination';
@@ -31,6 +34,10 @@ export interface SportCoachData {
   sets(): Promise<ExerciseSetRow[]>;
   checkins(from: string, to: string): Promise<CheckinRow[]>;
   metrics(from: string, to: string): Promise<RecoveryMetricRow[]>;
+  /** Nuits mesurées par un appareil (Health Connect) ; facultatif. */
+  sleep?(from: string, to: string): Promise<SleepRecordRow[]>;
+  /** Aliments notés au journal ; facultatif. */
+  entries?(from: string, to: string): Promise<FoodEntryRow[]>;
   /** Types de journée déjà planifiés côté nutrition (coordination), par date. */
   nutritionDays?(from: string, to: string): Promise<NutritionDayInfo[]>;
   /** Types de journée de l'utilisateur (HIGH / MODERATE / LOW), à programmer avec les séances. */
@@ -57,6 +64,7 @@ export function createSupabaseSportData(client: TandemClient, userId: string): S
   const training = createTrainingService(client);
   const recovery = createRecoveryService(client);
   const nutrition = createNutritionService(client);
+  const integrations = createIntegrationService(client);
   return {
     profile: () => profile.load(),
     constraints: () => profile.listConstraints(),
@@ -75,6 +83,8 @@ export function createSupabaseSportData(client: TandemClient, userId: string): S
     sets: () => training.listSets(),
     checkins: (from, to) => recovery.listCheckins(from, to),
     metrics: (from, to) => recovery.listMetrics(from, to),
+    sleep: (from, to) => integrations.listSleep(from, to),
+    entries: (from, to) => nutrition.listEntries(from, to),
     async nutritionDays(from, to) {
       const [plan, types] = await Promise.all([
         nutrition.listPlan(from, to),

@@ -111,8 +111,34 @@ describe('outils de lecture', () => {
     expect(v.recent_weekly_load_4w).toBeGreaterThan(0);
     expect(v.weekly_loads).toHaveLength(6);
     expect(v.srpe.ratio).not.toBeNull();
-    expect(v.readiness.signals.map((s: { code: string }) => s.code)).toContain('checkin_missing');
+    // Plus de questionnaire de ressenti : aucun check-in réclamé.
+    expect(v.readiness.signals.map((s: { code: string }) => s.code)).not.toContain(
+      'checkin_missing',
+    );
     expect(v.algorithms).toEqual(['recovery.load_metrics@1.0.0', 'recovery.readiness@1.1.0']);
+  });
+
+  it('sommeil, récupération et alimentation des derniers jours, avec références', async () => {
+    const { tb } = toolbox({ measured: true });
+    const out = await tb.run('get_recovery_data', {});
+    expect(out.isError).toBe(false);
+    const v = JSON.parse(out.content);
+    expect(v.available).toBe(true);
+    expect(v.nights).toHaveLength(14);
+    expect(v.nights.at(-1)).toMatchObject({
+      date: SPORT_FIX.today,
+      asleep_min: 330,
+      resting_hr: 56,
+      hrv_rmssd_ms: 48,
+      source: 'health_connect',
+    });
+    expect(v.baselines.sleep_min.reference).toBe(420);
+    expect(v.baselines.resting_hr.reference).toBe(50);
+    expect(v.baselines.hrv_rmssd_ms.today).toBe(48);
+    expect(v.food_last_days).toHaveLength(3);
+    // Nuit courte et FC de repos haute : l'état du jour s'appuie sur les mesures.
+    const st = JSON.parse((await tb.run('get_training_status', {})).content);
+    expect(st.readiness.signals.map((s: { code: string }) => s.code)).toContain('sleep_short');
   });
 
   it('calendrier avec id et structure lisible', async () => {
@@ -230,7 +256,7 @@ describe('proposition de programme', () => {
   });
 
   it('état « à ménager » : la séance intense de demain est refusée, avec la raison', async () => {
-    const { tb, saved } = toolbox({ fatigueToday: 5 });
+    const { tb, saved } = toolbox({ painToday: 8 });
     const out = await tb.run('propose_training_change', {
       title: 'Fractionné demain',
       rationale: 'Avancer le fractionné.',
@@ -375,7 +401,10 @@ describe('Edge Function coach-sport', () => {
       coach: 'sport',
       kind: 'training_change',
     });
-    expect(db.rows('ai_usage')[0]).toMatchObject({ coach: 'sport', prompt_version: SPORT_PROMPT.version });
+    expect(db.rows('ai_usage')[0]).toMatchObject({
+      coach: 'sport',
+      prompt_version: SPORT_PROMPT.version,
+    });
     expect(db.rows('audit_logs')[0]).toMatchObject({ actor: 'coach.sport' });
     const answer = db.rows('coach_messages').find((m) => m.role === 'assistant');
     expect(answer?.number_check).toMatchObject({ ok: true });

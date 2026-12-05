@@ -28,6 +28,7 @@ type FoodLineUpdate = { meal_slot?: MealSlot; meal_label?: string | null; quanti
 type FoodItemRow = { id: string; owner_user_id: string | null; source_code: FoodSource; source_version: string | null; external_id: string | null; barcode: string | null; name: string; brand: string | null; category: string | null; basis: 'g' | 'ml'; density_g_per_ml: number | null; data_quality: DataQuality; confidence: number | null; imported_at: string | null; search_text: string; created_at: string; updated_at: string } & Nutrients;
 
 type CoachKind = 'nutrition' | 'sport';
+type CoachBrief = 'form' | 'training' | 'nutrition';
 type ProposalKind = 'meal' | 'day_template' | 'target_change' | 'memory' | 'training_change' | 'nutrition_plan';
 type ProposalStatus = 'pending' | 'accepted' | 'rejected' | 'expired';
 type MemoryCategory = 'goals' | 'preferences' | 'constraints' | 'habits' | 'decisions' | 'communication';
@@ -258,7 +259,7 @@ export interface Database {
         Relationships: [];
       };
       coach_conversations: {
-        Row: { id: string; user_id: string; coach: CoachKind; title: string | null; origin: 'user' | 'auto_weekly'; review_week: string | null; created_at: string; last_message_at: string };
+        Row: { id: string; user_id: string; coach: CoachKind; title: string | null; origin: 'user' | 'auto_weekly' | 'auto_daily'; review_week: string | null; brief: CoachBrief | null; brief_date: string | null; created_at: string; last_message_at: string };
         Insert: never;
         Update: { title?: string | null };
         Relationships: [];

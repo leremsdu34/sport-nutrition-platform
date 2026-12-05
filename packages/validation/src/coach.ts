@@ -1,4 +1,5 @@
 import {
+  COACH_BRIEFS,
   COACH_DOCUMENT_MAX_PER_MESSAGE,
   DAY_CATEGORIES,
   MEAL_SLOTS,
@@ -40,6 +41,8 @@ export const coachMessageRequestSchema = z.object({
   document_ids: z.array(uuid).max(COACH_DOCUMENT_MAX_PER_MESSAGE).optional(),
   /** Bilan de la semaine demandé par l'app (pas par l'utilisateur) : une fois par semaine. */
   automatic: z.boolean().optional(),
+  /** Avec automatic : synthèse du jour de l'Accueil (au lieu du bilan de la semaine). */
+  brief: z.enum(COACH_BRIEFS).optional(),
 });
 export type CoachMessageRequest = z.infer<typeof coachMessageRequestSchema>;
 
@@ -289,6 +292,7 @@ export const sportToolInputSchemas = {
   get_coach_memory: z.object({}).strict(),
   get_exercise_library: z.object({}).strict(),
   get_training_status: z.object({}).strict(),
+  get_recovery_data: z.object({}).strict(),
   get_training_calendar: dayRange(62),
   get_training_history: dayRange(92),
   propose_training_change: trainingChangeInputSchema,

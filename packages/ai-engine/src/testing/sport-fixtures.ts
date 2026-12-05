@@ -1,6 +1,7 @@
 import type {
   ActivityRow,
   CheckinRow,
+  SleepRecordRow,
   ExerciseRow,
   ExerciseSetRow,
   PlannedSessionRow,
@@ -123,6 +124,8 @@ export interface SportFixtureOptions {
   painToday?: number | null;
   /** Sans historique (nouvel utilisateur). */
   noHistory?: boolean;
+  /** Nuits et mesures de la montre (Health Connect) sur 70 jours, nuit du jour plus courte. */
+  measured?: boolean;
 }
 
 export function createSportFixtureData(
@@ -233,6 +236,50 @@ export function createSportFixtureData(
           } as unknown as RecoveryMetricRow,
         ]
       : [];
+  const days70 = Array.from({ length: 70 }, (_, i) => addDays(today, i - 69));
+  const sleeps: SleepRecordRow[] = opts.measured
+    ? days70.map(
+        (d) =>
+          ({
+            id: `s-${d}`,
+            user_id: 'u',
+            local_date: d,
+            started_at: `${d}T00:00:00Z`,
+            ended_at: `${d}T07:00:00Z`,
+            asleep_min: d === today ? 330 : 420,
+            awake_min: 20,
+            deep_min: 80,
+            light_min: 240,
+            rem_min: 90,
+            source_type: 'health_connect',
+            data_quality: 'measured',
+            external_id: `hc-${d}`,
+            origin: null,
+            imported_at: T,
+            created_at: T,
+            updated_at: T,
+          }) as SleepRecordRow,
+      )
+    : [];
+  if (opts.measured) {
+    for (const d of days70)
+      metrics.push({
+        id: `m-${d}`,
+        user_id: 'u',
+        local_date: d,
+        resting_hr: d === today ? 56 : 50,
+        hrv_rmssd_ms: d === today ? 48 : 60,
+        pain_level: null,
+        pain_area: null,
+        data_quality: 'measured',
+        source_type: 'health_connect',
+        external_id: null,
+        origin: null,
+        imported_at: T,
+        created_at: T,
+        updated_at: T,
+      } as unknown as RecoveryMetricRow);
+  }
   const calls = base.calls;
   const log = <T>(name: string, v: T) => {
     calls.push(name);
@@ -280,5 +327,11 @@ export function createSportFixtureData(
         'metrics',
         metrics.filter((m) => within(m.local_date, from, to)),
       ),
+    sleep: (from, to) =>
+      log(
+        'sleep',
+        sleeps.filter((s) => within(s.local_date, from, to)),
+      ),
+    entries: (from, to) => base.entries(from, to),
   };
 }
