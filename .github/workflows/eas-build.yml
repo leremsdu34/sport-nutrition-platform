@@ -43,6 +43,10 @@ jobs:
           EAS_ENV: ${{ inputs.profile == 'staging' && 'preview' || startsWith(inputs.profile, 'production') && 'production' || inputs.profile }}
           SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+          PRIVACY_CONTACT: ${{ vars.EXPO_PUBLIC_PRIVACY_CONTACT }}
+          LEGAL_PUBLISHER: ${{ vars.EXPO_PUBLIC_LEGAL_PUBLISHER }}
+          LEGAL_ADDRESS: ${{ vars.EXPO_PUBLIC_LEGAL_ADDRESS }}
+          COACH_PROVIDER: ${{ vars.COACH_PROVIDER }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
             echo "::error::Variables EXPO_PUBLIC_SUPABASE_* absentes de l'environnement GitHub"; exit 1
@@ -50,6 +54,16 @@ jobs:
           for kv in "EXPO_PUBLIC_SUPABASE_URL=$SUPABASE_URL" "EXPO_PUBLIC_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"; do
             eas env:create --scope project --environment "$EAS_ENV" --name "${kv%%=*}" --value "${kv#*=}" \
               --visibility plaintext --type string --force --non-interactive
+          done
+          # Textes légaux et fournisseur d'IA : publiés seulement s'ils sont définis.
+          for kv in "EXPO_PUBLIC_PRIVACY_CONTACT=$PRIVACY_CONTACT" "EXPO_PUBLIC_LEGAL_PUBLISHER=$LEGAL_PUBLISHER" \
+            "EXPO_PUBLIC_LEGAL_ADDRESS=$LEGAL_ADDRESS" "EXPO_PUBLIC_COACH_PROVIDER=$COACH_PROVIDER"; do
+            if [ -n "${kv#*=}" ]; then
+              eas env:create --scope project --environment "$EAS_ENV" --name "${kv%%=*}" --value "${kv#*=}" \
+                --visibility plaintext --type string --force --non-interactive
+            else
+              echo "::warning::${kv%%=*} absent de l'environnement GitHub : textes légaux incomplets."
+            fi
           done
       - working-directory: apps/mobile
         run: eas build --profile ${{ inputs.profile }} --platform ${{ inputs.platform }} --non-interactive --no-wait

@@ -1,7 +1,8 @@
 # Registre des traitements (RGPD art. 30) — brouillon
 
-Responsable du traitement : éditeur de Tandem (identité et contact à compléter avant le
-lancement public, `EXPO_PUBLIC_PRIVACY_CONTACT`).
+Responsable du traitement : éditeur de Tandem (identité et contact renseignés au build par
+`EXPO_PUBLIC_LEGAL_PUBLISHER`, `EXPO_PUBLIC_LEGAL_ADDRESS` et `EXPO_PUBLIC_PRIVACY_CONTACT` ;
+voir `docs/launch/checklist.md`).
 
 | Traitement                           | Données                                                                            | Base légale                    | Destinataires / sous-traitants              | Conservation                                                            |
 | ------------------------------------ | ---------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------- |

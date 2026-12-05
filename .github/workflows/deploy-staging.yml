@@ -80,6 +80,12 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
       APP_VARIANT: staging
+      # Identité de l'éditeur et contact RGPD, affichés dans les textes légaux (variables publiques).
+      EXPO_PUBLIC_PRIVACY_CONTACT: ${{ vars.EXPO_PUBLIC_PRIVACY_CONTACT }}
+      EXPO_PUBLIC_LEGAL_PUBLISHER: ${{ vars.EXPO_PUBLIC_LEGAL_PUBLISHER }}
+      EXPO_PUBLIC_LEGAL_ADDRESS: ${{ vars.EXPO_PUBLIC_LEGAL_ADDRESS }}
+      # Fournisseur d'IA nommé dans les consentements : le même que celui des Edge Functions.
+      EXPO_PUBLIC_COACH_PROVIDER: ${{ vars.COACH_PROVIDER }}
     steps:
       - uses: actions/checkout@v4
       - name: Vérifier la configuration

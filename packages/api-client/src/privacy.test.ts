@@ -1,3 +1,4 @@
+import { LEGAL_DOCUMENT_VERSION } from '@tandem/domain';
 import { describe, expect, it } from 'vitest';
 import type { TandemClient } from './client';
 import { createPrivacyService, legalAccepted, PrivacyRequestError } from './privacy';
@@ -44,7 +45,11 @@ const input = { email: 'a@test.local', password: 'bon', confirm: 'SUPPRIMER' };
 
 describe('PrivacyService', () => {
   it('documents légaux : les deux, version courante, accordés', () => {
-    const c = (consent_type: string, granted = true, document_version = '1.0') => ({
+    const c = (
+      consent_type: string,
+      granted = true,
+      document_version = LEGAL_DOCUMENT_VERSION,
+    ) => ({
       consent_type,
       granted,
       document_version,

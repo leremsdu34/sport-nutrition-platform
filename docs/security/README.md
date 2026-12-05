@@ -108,6 +108,8 @@ Détail produit : `docs/product/securite-rgpd.md`. Registre des traitements et d
 
 ### Avant le lancement public
 
+Liste complète et état : `docs/launch/checklist.md` ; fiche Google Play : `docs/launch/play-store.md`.
+
 - Renseigner `EXPO_PUBLIC_PRIVACY_CONTACT` (adresse de contact RGPD affichée dans la politique) et
   l'identité de l'éditeur ; faire relire les textes (`apps/mobile/src/features/privacy/policy.ts`).
 - AIPD (données de santé à grande échelle) ; décision sur le chiffrement par colonne.

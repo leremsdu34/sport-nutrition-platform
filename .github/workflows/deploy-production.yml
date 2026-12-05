@@ -27,6 +27,12 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
       APP_VARIANT: production
+      # Identité de l'éditeur et contact RGPD, affichés dans les textes légaux (variables publiques).
+      EXPO_PUBLIC_PRIVACY_CONTACT: ${{ vars.EXPO_PUBLIC_PRIVACY_CONTACT }}
+      EXPO_PUBLIC_LEGAL_PUBLISHER: ${{ vars.EXPO_PUBLIC_LEGAL_PUBLISHER }}
+      EXPO_PUBLIC_LEGAL_ADDRESS: ${{ vars.EXPO_PUBLIC_LEGAL_ADDRESS }}
+      # Fournisseur d'IA nommé dans les consentements : le même que celui des Edge Functions.
+      EXPO_PUBLIC_COACH_PROVIDER: ${{ vars.COACH_PROVIDER }}
       # Coach IA : clé du fournisseur (facultative : sans clé, le coach répond « indisponible »).
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -60,6 +66,12 @@ jobs:
         with: { node-version-file: .nvmrc, cache: pnpm }
       - name: Web (Vercel)
         run: |
+          if [ -z "$EXPO_PUBLIC_PRIVACY_CONTACT" ] || [ -z "$EXPO_PUBLIC_LEGAL_PUBLISHER" ] || [ -z "$EXPO_PUBLIC_LEGAL_ADDRESS" ]; then
+            echo "::warning::Identité de l'éditeur ou contact RGPD absents (EXPO_PUBLIC_LEGAL_*, EXPO_PUBLIC_PRIVACY_CONTACT) : à renseigner avant l'ouverture publique (docs/launch/checklist.md)."
+          fi
+          if [ -z "$COACH_PROVIDER" ]; then
+            echo "::warning::COACH_PROVIDER non défini : les textes nomment Gemini, vérifier que c'est bien le fournisseur appelé."
+          fi
           # Build dans la CI avec les réglages du projet Vercel (Root Directory = apps/web),
           # puis envoi du résultat. Les builds déclenchés par Git côté Vercel sont ignorés (ignoreCommand).
           npx vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN"
