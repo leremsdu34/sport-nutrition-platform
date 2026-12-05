@@ -19,7 +19,13 @@ export function CoachButton() {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Parler à tes coachs"
-      onPress={() => router.push('/coach')}
+      onPress={() =>
+        // Depuis Sport : le coach sportif ; ailleurs : le coach alimentaire. Les deux gèrent
+        // repas et séances.
+        root.name === 'sport' || root.name === 'nutrition'
+          ? router.push({ pathname: '/coach', params: { coach: root.name, screen: root.name } })
+          : router.push('/coach')
+      }
       className="absolute right-s16 h-[52px] flex-row items-center gap-s8 rounded-pill bg-accent pl-[14px] pr-[18px] active:opacity-90"
       style={{
         bottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, 12) + 16,

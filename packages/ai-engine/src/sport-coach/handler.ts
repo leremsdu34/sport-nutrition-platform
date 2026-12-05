@@ -1,5 +1,9 @@
 import type { CoachMessageRequest } from '@tandem/validation';
 import { createCoachHandler, type CoachHandlerDeps } from '../nutrition-coach/handler';
+import { combineToolboxes, NUTRITION_TOOLS_FOR_SPORT, pickTools } from '../cross-coach';
+import { createSupabaseCoachData } from '../nutrition-coach/data';
+import { createToolbox } from '../nutrition-coach/toolbox';
+import { NUTRITION_COACH_TOOLS, type ToolDefinition } from '../nutrition-coach/tools';
 import { createSupabaseSportData } from './data';
 import { SPORT_COACH_SYSTEM, SPORT_PROMPT } from './prompt';
 import { createSportToolbox } from './toolbox';
@@ -29,19 +33,35 @@ export function sportTurnContext(
   return lines.join('\n');
 }
 
+/** Outils du coach sportif, plus ceux du plan alimentaire. */
+export const SPORT_WITH_NUTRITION_TOOLS: readonly ToolDefinition[] = [
+  ...SPORT_COACH_TOOLS,
+  ...pickTools(NUTRITION_COACH_TOOLS, NUTRITION_TOOLS_FOR_SPORT),
+];
+
 /** Requête HTTP du coach sportif (Edge Function coach-sport). */
 export function createSportCoachHandler(deps: CoachHandlerDeps) {
   return createCoachHandler(deps, {
     kind: 'sport',
     prompt: SPORT_PROMPT,
     system: SPORT_COACH_SYSTEM,
-    tools: SPORT_COACH_TOOLS,
+    tools: SPORT_WITH_NUTRITION_TOOLS,
+    // Le coach sportif prépare aussi les repas assortis au programme (outils du coach alimentaire).
     createToolbox: ({ client, userId, today, saveProposal }) =>
-      createSportToolbox({
-        data: (deps.createSportData ?? createSupabaseSportData)(client, userId),
-        today,
-        saveProposal,
-      }),
+      combineToolboxes(
+        createSportToolbox({
+          data: (deps.createSportData ?? createSupabaseSportData)(client, userId),
+          today,
+          saveProposal,
+        }),
+        () =>
+          createToolbox({
+            data: (deps.createData ?? createSupabaseCoachData)(client, userId),
+            today,
+            saveProposal,
+          }),
+        NUTRITION_TOOLS_FOR_SPORT,
+      ),
     context: sportTurnContext,
     numberGuard: 'sport',
     prefetch: ['get_user_profile', 'get_coach_memory', 'get_training_status'],

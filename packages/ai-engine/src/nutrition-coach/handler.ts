@@ -33,7 +33,10 @@ import { NUTRITION_COACH_SYSTEM, NUTRITION_PROMPT } from './prompt';
 import { NUTRITION_COACH_TOOLS, type ToolDefinition } from './tools';
 import { createModel, modelList, resolveProvider, type CoachProvider } from './provider';
 import { createToolbox, type NewProposal } from './toolbox';
-import type { SportCoachData } from '../sport-coach/data';
+import { createSupabaseSportData, type SportCoachData } from '../sport-coach/data';
+import { createSportToolbox } from '../sport-coach/toolbox';
+import { SPORT_COACH_TOOLS } from '../sport-coach/tools';
+import { combineToolboxes, pickTools, TRAINING_TOOLS_FOR_NUTRITION } from '../cross-coach';
 import { allowOriginHeader, parseAllowedOrigins } from './origins';
 
 /**
@@ -200,23 +203,42 @@ export interface CoachSpec {
   context(today: string, req: Pick<CoachMessageRequest, 'screen' | 'preset'>): string;
   /** Profil du contrôle des chiffres (nutrition par défaut). */
   numberGuard?: NumberGuardProfile;
+  /** Outils dont l'appel fait passer le contrôle des chiffres au profil sport. */
+  sessionTools?: readonly string[];
   /** Lectures jointes d'office au contexte (voir runCoachTurn). */
   prefetch?: readonly string[];
 }
+
+/** Outils du coach alimentaire, plus ceux du programme sportif. */
+export const NUTRITION_WITH_TRAINING_TOOLS: readonly ToolDefinition[] = [
+  ...NUTRITION_COACH_TOOLS,
+  ...pickTools(SPORT_COACH_TOOLS, TRAINING_TOOLS_FOR_NUTRITION),
+];
 
 export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
   return createCoachHandler(deps, {
     kind: 'nutrition',
     prompt: NUTRITION_PROMPT,
     system: NUTRITION_COACH_SYSTEM,
-    tools: NUTRITION_COACH_TOOLS,
+    tools: NUTRITION_WITH_TRAINING_TOOLS,
+    // Le coach alimentaire programme aussi les séances (outils du coach sportif).
     createToolbox: ({ client, userId, today, saveProposal }) =>
-      createToolbox({
-        data: (deps.createData ?? createSupabaseCoachData)(client, userId),
-        today,
-        saveProposal,
-      }),
+      combineToolboxes(
+        createToolbox({
+          data: (deps.createData ?? createSupabaseCoachData)(client, userId),
+          today,
+          saveProposal,
+        }),
+        () =>
+          createSportToolbox({
+            data: (deps.createSportData ?? createSupabaseSportData)(client, userId),
+            today,
+            saveProposal,
+          }),
+        TRAINING_TOOLS_FOR_NUTRITION,
+      ),
     context: turnContext,
+    sessionTools: ['propose_training_change'],
     prefetch: ['get_user_profile', 'get_coach_memory'],
   });
 }
@@ -644,6 +666,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             system: spec.system,
             tools: spec.tools,
             numberGuard: spec.numberGuard ?? 'nutrition',
+            sessionTools: spec.sessionTools ?? [],
             prefetch: spec.prefetch ?? [],
             history,
             userMessage: body.message,

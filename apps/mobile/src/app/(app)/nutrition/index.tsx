@@ -18,6 +18,7 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
+import { CoachShortcut } from '@/features/coach/CoachShortcut';
 import {
   EnergySummary,
   FoodRow,
@@ -101,6 +102,7 @@ export default function NutritionScreen() {
       <QueryState query={query} label="ton journal">
         {(d) => <Day date={date} {...d} />}
       </QueryState>
+      <CoachShortcut coach="nutrition" />
       <Links date={date} />
     </SportScreen>
   );

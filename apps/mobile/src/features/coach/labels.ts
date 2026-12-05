@@ -34,9 +34,9 @@ export const coachLabels: Record<CoachKind, string> = {
 
 export const coachIntros: Record<CoachKind, string> = {
   nutrition:
-    'Ton coach alimentaire lit tes données, calcule avec le moteur de l’app et te propose repas, journées types ou plan de la semaine. Rien ne change sans ta validation.',
+    'Ton coach alimentaire lit tes données, calcule avec le moteur de l’app et te propose repas, journées types ou plan de la semaine. Il peut aussi programmer tes séances. Rien ne change sans ta validation.',
   sport:
-    'Ton coach sportif lit ta charge, ta récupération et ton calendrier, et te propose des séances ou un programme, avec les fichiers pour ta montre Garmin. Rien ne change sans ta validation.',
+    'Ton coach sportif lit ta charge, ta récupération et ton calendrier, et te propose des séances ou un programme, avec les fichiers pour ta montre Garmin, et les repas qui vont avec. Rien ne change sans ta validation.',
 };
 
 export const trainingOpLabels: Record<TrainingOperationKind, string> = {
@@ -62,6 +62,7 @@ export const SUGGESTED_PROMPTS: Record<CoachKind, readonly string[]> = {
     'Il me reste combien de protéines pour aujourd’hui ?',
     'Prépare mon plan alimentaire de la semaine selon mes séances.',
     'Prépare-moi une journée type pour mes jours de musculation.',
+    'Programme mes séances et mes repas de la semaine.',
     'Mon dîner d’hier était-il adapté à ma sortie longue ?',
   ],
   sport: [
@@ -69,6 +70,19 @@ export const SUGGESTED_PROMPTS: Record<CoachKind, readonly string[]> = {
     'Je ne peux pas m’entraîner jeudi, réorganise ma semaine.',
     'Prépare-moi un bloc de 4 semaines pour un 10 km.',
     'Crée-moi une séance de fractionné pour ma montre.',
+    'Programme ma semaine : séances et repas qui vont avec.',
+  ],
+};
+
+/** Questions proposées depuis les rubriques Nutrition et Sport (accès direct au coach). */
+export const SCREEN_PROMPTS: Record<CoachKind, readonly string[]> = {
+  nutrition: [
+    'Programme mes séances et mes repas de la semaine.',
+    'Que manger aujourd’hui selon ma séance ?',
+  ],
+  sport: [
+    'Programme mes séances de la semaine.',
+    'Je ne peux pas m’entraîner un jour, réorganise ma semaine.',
   ],
 };
 

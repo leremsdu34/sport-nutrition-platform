@@ -97,6 +97,11 @@ export interface TurnInput {
   tools?: readonly ToolDefinition[];
   /** Contrôle des chiffres : « sport » exempte les recommandations de séance. */
   numberGuard?: NumberGuardProfile;
+  /**
+   * Outils qui font passer le contrôle au profil « sport » quand le tour les appelle : le coach
+   * alimentaire qui programme des séances recommande lui aussi durées, allures et séries.
+   */
+  sessionTools?: readonly string[];
   /** Messages précédents de la conversation (texte seul, du plus ancien au plus récent). */
   history: readonly { role: 'user' | 'assistant'; content: string }[];
   userMessage: string;
@@ -249,7 +254,9 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
 
     // Réponse finale (end_turn, ou max_tokens : texte gardé tel quel).
     const answer = text.trim() || LIMIT_TEXT;
-    const guard = input.numberGuard ?? 'nutrition';
+    const guard: NumberGuardProfile = toolsUsed.some((t) => input.sessionTools?.includes(t))
+      ? 'sport'
+      : (input.numberGuard ?? 'nutrition');
     const check = checkNumbers(answer, sources, guard);
     if (check.ok) return finish('complete', answer, check);
     if (!retried) {
