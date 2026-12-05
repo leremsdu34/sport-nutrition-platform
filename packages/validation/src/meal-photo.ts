@@ -4,6 +4,7 @@ import {
   MEAL_PHOTO_MAX_CANDIDATES,
   MEAL_PHOTO_MAX_ITEMS,
   MEAL_PHOTO_MIME_TYPES,
+  MEAL_PHOTO_MODES,
   MEAL_SLOTS,
 } from '@tandem/domain';
 import { z } from 'zod';
@@ -28,6 +29,8 @@ export const mealPhotoRequestSchema = z
     local_date: z.iso.date(),
     meal_slot: z.enum(MEAL_SLOTS),
     meal_label: z.string().trim().min(1).max(40).nullable().optional(),
+    /** Photo d'assiette (par défaut) ou capture d'écran d'une autre application. */
+    mode: z.enum(MEAL_PHOTO_MODES).optional(),
   })
   .refine((v) => v.meal_slot === 'custom' || !v.meal_label, {
     message: 'Nom de prise réservé à « autre prise »',
@@ -42,6 +45,18 @@ const clampNumber = (min: number, max: number, fallback: number) =>
       .number()
       .catch(fallback)
       .transform((n) => (Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback)),
+  );
+const shownValue = (max: number) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' ? Number(v.replace(',', '.')) : v),
+    z
+      .number()
+      .min(0)
+      .max(max)
+      .nullable()
+      .optional()
+      .catch(null)
+      .transform((n) => (n === undefined || n === null || !Number.isFinite(n) ? null : n)),
   );
 const shortText = (max: number) =>
   z
@@ -70,6 +85,18 @@ export const mealPhotoModelItemSchema = z
       .optional()
       .catch(null)
       .transform((b) => (b && b.trim() ? b.trim().slice(0, 80) : null)),
+    /** Capture d'écran : valeurs affichées pour la quantité notée (null si absentes). */
+    shown: z
+      .object({
+        energy_kcal: shownValue(5000),
+        protein_g: shownValue(500),
+        carbs_g: shownValue(1000),
+        fat_g: shownValue(500),
+      })
+      .nullable()
+      .optional()
+      .catch(null)
+      .transform((v) => (v && v.energy_kcal !== null ? v : null)),
   })
   .transform((i) => {
     // Fourchette cohérente : basse ≤ estimation ≤ haute (±30 % si absente).
@@ -102,6 +129,18 @@ export const mealPhotoModelOutputSchema = z.object({
 export type MealPhotoModelOutput = z.infer<typeof mealPhotoModelOutputSchema>;
 
 const nutrientValue = z.number().min(0).max(1000).nullable();
+const candidateNutrients = z.object({
+  energy_kcal: nutrientValue,
+  protein_g: nutrientValue,
+  carbs_g: nutrientValue,
+  sugars_g: nutrientValue,
+  fat_g: nutrientValue,
+  sat_fat_g: nutrientValue,
+  fiber_g: nutrientValue,
+  salt_g: nutrientValue,
+  alcohol_g: nutrientValue,
+  micros: z.record(z.string(), z.number()),
+});
 export const mealPhotoCandidateSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('food'),
@@ -116,18 +155,14 @@ export const mealPhotoCandidateSchema = z.discriminatedUnion('kind', [
     name: z.string().min(1).max(200),
     brand: z.string().max(80).nullable(),
     basis: z.enum(FOOD_BASES),
-    nutrients: z.object({
-      energy_kcal: nutrientValue,
-      protein_g: nutrientValue,
-      carbs_g: nutrientValue,
-      sugars_g: nutrientValue,
-      fat_g: nutrientValue,
-      sat_fat_g: nutrientValue,
-      fiber_g: nutrientValue,
-      salt_g: nutrientValue,
-      alcohol_g: nutrientValue,
-      micros: z.record(z.string(), z.number()),
-    }),
+    nutrients: candidateNutrients,
+  }),
+  z.object({
+    kind: z.literal('read'),
+    name: z.string().min(1).max(200),
+    brand: z.string().max(80).nullable(),
+    basis: z.enum(FOOD_BASES),
+    nutrients: candidateNutrients,
   }),
 ]);
 

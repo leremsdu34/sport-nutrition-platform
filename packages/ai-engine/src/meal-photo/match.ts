@@ -1,5 +1,6 @@
 import type { FoodItemRow } from '@tandem/api-client';
 import {
+  emptyNutrients,
   MEAL_PHOTO_MAX_CANDIDATES,
   type MealPhotoCandidate,
   type MealPhotoItem,
@@ -42,6 +43,26 @@ const offCandidate = (o: OffFood): MealPhotoCandidate => ({
   basis: o.basis,
   nutrients: o.nutrients,
 });
+
+/**
+ * Capture d'écran : valeurs affichées pour la quantité notée, ramenées à 100 g. Aucune
+ * proposition si elles sont incohérentes (plus de 900 kcal ou de 100 g de macros pour 100 g).
+ */
+export function readCandidate(item: MealPhotoModelItem): MealPhotoCandidate | null {
+  const shown = item.shown;
+  if (!shown || shown.energy_kcal === null || !(item.grams > 0)) return null;
+  const per100 = (v: number | null) => (v === null ? null : Math.round((v * 1000) / item.grams) / 10);
+  const nutrients = {
+    ...emptyNutrients(),
+    energy_kcal: per100(shown.energy_kcal),
+    protein_g: per100(shown.protein_g),
+    carbs_g: per100(shown.carbs_g),
+    fat_g: per100(shown.fat_g),
+  };
+  const macros = (nutrients.protein_g ?? 0) + (nutrients.carbs_g ?? 0) + (nutrients.fat_g ?? 0);
+  if ((nutrients.energy_kcal ?? 0) > 900 || macros > 100.5) return null;
+  return { kind: 'read', name: item.name.slice(0, 200), brand: item.brand, basis: 'g', nutrients };
+}
 
 export async function matchItems(
   items: readonly MealPhotoModelItem[],
@@ -91,6 +112,10 @@ export async function matchItems(
           ];
         }
       }
+
+      // Capture d'écran : les valeurs lues passent en tête, la base reste proposée à côté.
+      const read = readCandidate(item);
+      if (read) candidates = [read, ...candidates];
 
       return {
         label: item.name,

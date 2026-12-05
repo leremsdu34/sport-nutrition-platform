@@ -79,6 +79,16 @@ export default function AddFoodScreen() {
             onPress={() => router.push({ pathname: '/nutrition/photo', params: shared } as Href)}
           />
         )}
+        {params.mode === 'pick' || params.mode === 'plan' ? null : (
+          <Button
+            label="Capture d’écran"
+            variant="nutrition"
+            size={36}
+            onPress={() =>
+              router.push({ pathname: '/nutrition/photo', params: { ...shared, screenshot: '1' } } as Href)
+            }
+          />
+        )}
         <Button
           label="Scanner un code-barres"
           variant="nutrition"

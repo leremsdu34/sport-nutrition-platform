@@ -20,8 +20,11 @@ export type CaptureResult =
   | { status: 'error' };
 
 const MAX_SIDE = 1280;
+/** Capture d'écran : plus de pixels et moins de compression, pour que le texte reste lisible. */
+const SCREENSHOT = { maxSide: 2048, compress: 0.85 };
 
-export async function capturePhoto(source: PhotoSource): Promise<CaptureResult> {
+export async function capturePhoto(source: PhotoSource, screenshot = false): Promise<CaptureResult> {
+  const maxSide = screenshot ? SCREENSHOT.maxSide : MAX_SIDE;
   try {
     if (source === 'camera' && Platform.OS !== 'web') {
       const perm = await requestCameraPermissionsAsync();
@@ -33,11 +36,11 @@ export async function capturePhoto(source: PhotoSource): Promise<CaptureResult> 
     const asset = picked.canceled ? null : picked.assets[0];
     if (!asset) return { status: 'cancelled' };
     const landscape = asset.width >= asset.height;
-    const tooBig = Math.max(asset.width, asset.height) > MAX_SIDE;
+    const tooBig = Math.max(asset.width, asset.height) > maxSide;
     const context = ImageManipulator.manipulate(asset.uri);
-    if (tooBig) context.resize(landscape ? { width: MAX_SIDE } : { height: MAX_SIDE });
+    if (tooBig) context.resize(landscape ? { width: maxSide } : { height: maxSide });
     const image = await context.renderAsync();
-    const resized = await image.saveAsync({ compress: 0.7, format: SaveFormat.JPEG, base64: true });
+    const resized = await image.saveAsync({ compress: screenshot ? SCREENSHOT.compress : 0.7, format: SaveFormat.JPEG, base64: true });
     if (!resized.base64) return { status: 'error' };
     // Sur le web, le base64 peut arriver sous forme d'URL data:.
     const base64 = resized.base64.replace(/^data:[^,]+,/, '');

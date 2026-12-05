@@ -17,7 +17,13 @@ import { ModelError } from '../nutrition-coach/loop';
 import { allowOriginHeader, parseAllowedOrigins } from '../nutrition-coach/origins';
 import { modelList, resolveProvider, type CoachProvider } from '../nutrition-coach/provider';
 import { matchItems } from './match';
-import { MEAL_PHOTO_PROMPT } from './prompt';
+import {
+  MEAL_PHOTO_PROMPT,
+  MEAL_SCREENSHOT_OUTPUT_SCHEMA,
+  MEAL_SCREENSHOT_PROMPT,
+  MEAL_SCREENSHOT_SYSTEM,
+  MEAL_SCREENSHOT_USER_TEXT,
+} from './prompt';
 import { createVision, type VisionCall, type VisionResult } from './vision';
 
 /**
@@ -189,13 +195,17 @@ export function createMealPhotoHandler(deps: MealPhotoDeps) {
       .gte('created_at', dayStart);
     if ((todayCount ?? 0) >= env.dailyLimit) return fail(req, 429, 'DAILY_LIMIT');
 
+    const screenshot = body.mode === 'screenshot';
+    const promptRef = screenshot ? MEAL_SCREENSHOT_PROMPT : MEAL_PHOTO_PROMPT;
+    // Version tracée : « 1.0.0 » pour la photo (inchangé), « screenshot-1.0.0 » pour la capture.
+    const promptVersion = screenshot ? `screenshot-${promptRef.version}` : promptRef.version;
     const id = newId();
     const usage = async (result: VisionResult | null, outcome: 'complete' | 'error' | 'refused' | 'limit') =>
       service.from('ai_usage').insert({
         user_id: userId,
         coach: 'photo',
         model: (result?.model ?? 'unknown').slice(0, 64),
-        prompt_version: MEAL_PHOTO_PROMPT.version,
+        prompt_version: promptVersion,
         requests: result ? 1 : 0,
         input_tokens: result?.usage.input ?? 0,
         output_tokens: result?.usage.output ?? 0,
@@ -221,7 +231,19 @@ export function createMealPhotoHandler(deps: MealPhotoDeps) {
     const vision = (deps.createVision ?? ((e: MealPhotoEnv) => createVision(e.provider, apiKey, e.model, e.fallbackModels)))(env);
     let result: VisionResult;
     try {
-      result = await vision({ imageBase64: body.image_base64, mime: body.mime });
+      result = await vision({
+        imageBase64: body.image_base64,
+        mime: body.mime,
+        ...(screenshot
+          ? {
+              prompt: {
+                system: MEAL_SCREENSHOT_SYSTEM,
+                userText: MEAL_SCREENSHOT_USER_TEXT,
+                schema: MEAL_SCREENSHOT_OUTPUT_SCHEMA,
+              },
+            }
+          : {}),
+      });
     } catch (e) {
       console.error('meal photo vision failed', e instanceof Error ? e.message : e);
       await dropPhoto();
@@ -264,7 +286,7 @@ export function createMealPhotoHandler(deps: MealPhotoDeps) {
         questions: output.is_food ? output.questions : [],
         description: output.description || null,
         model: result.model.slice(0, 64),
-        prompt_version: MEAL_PHOTO_PROMPT.version,
+        prompt_version: promptVersion,
       })
       .select('*')
       .single();
@@ -279,7 +301,7 @@ export function createMealPhotoHandler(deps: MealPhotoDeps) {
       actor: 'meal_photo',
       action: 'meal_photo.analyzed',
       target: id,
-      metadata: { items: items.length, prompt_version: MEAL_PHOTO_PROMPT.version },
+      metadata: { items: items.length, prompt: promptRef.id, prompt_version: promptRef.version },
     });
 
     // 6. Conservation : photos de plus de 30 jours, non gardées, supprimées.

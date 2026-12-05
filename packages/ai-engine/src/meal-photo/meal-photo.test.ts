@@ -294,6 +294,41 @@ describe('Edge Function meal-photo', () => {
     expect(db.rows('audit_logs')[0]).toMatchObject({ action: 'meal_photo.analyzed', target: ID });
   });
 
+  it('capture d’écran d’une autre appli : consigne de lecture, valeurs lues proposées en tête', async () => {
+    let system = '';
+    const screenVision: VisionCall = async (req) => {
+      system = req.prompt?.system ?? '';
+      return {
+        json: {
+          is_food: true,
+          description: 'Petit-déjeuner noté dans une autre appli',
+          items: [
+            modelItem({ name: 'Pure Whey vanille', brand: 'Bulk', packaged: true, grams: 30, grams_low: 30, grams_high: 30,
+              shown: { energy_kcal: 117, protein_g: 23.4, carbs_g: 1.8, fat_g: 1.8 } }),
+            modelItem({ shown: null }),
+          ],
+          questions: [],
+        },
+        refused: false,
+        model: 'gemini-flash-lite-latest',
+        usage: { input: 900, output: 200 },
+      };
+    };
+    const { db, handler } = setup(screenVision);
+    const res = await handler(post(request({ mode: 'screenshot' })));
+    expect(res.status).toBe(200);
+    expect(system).toContain('capture d\'écran');
+    const { analysis } = (await res.json()) as { analysis: { items: MealPhotoItem[] } };
+    expect(analysis.items[0]?.candidates[0]).toMatchObject({
+      kind: 'read',
+      name: 'Pure Whey vanille',
+      brand: 'Bulk',
+      nutrients: { energy_kcal: 390, protein_g: 78, carbs_g: 6, fat_g: 6 },
+    });
+    expect(analysis.items[1]?.candidates[0]).toMatchObject({ kind: 'food', food_item_id: RIZ.id });
+    expect(db.rows('meal_photo_analyses')[0]).toMatchObject({ prompt_version: 'screenshot-1.0.0' });
+  });
+
   it('demande le consentement « photos »', async () => {
     const { handler } = setup(okVision, { consent: false });
     const res = await handler(post(request()));
