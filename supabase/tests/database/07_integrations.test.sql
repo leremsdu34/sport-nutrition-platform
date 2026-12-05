@@ -2,7 +2,7 @@
 -- consentements, sommeil mesuré, suppression des données d'une source.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(48);
+select plan(50);
 
 insert into auth.users (id, email) values
   ('aaaaaaaa-0000-0000-0000-000000000001', 'a@test.local'),
@@ -128,6 +128,20 @@ select results_eq(
        "weights": [{"measured_at": "2026-11-28T06:30:00Z", "weight_kg": 71.23, "body_fat_pct": 25, "external_id": "hc:w1"}]}$j$::jsonb) r) x $$,
   $$ values (0) $$,
   'une masse grasse déjà importée n''est pas réécrite');
+
+-- Pas du jour : seuls, ou ajoutés à la FC de repos déjà importée ; le total le plus récent l'emporte.
+select results_eq(
+  $$ select (r->>'daily')::int
+     from (select public.import_health_data('health_connect', $j${"activities": [], "sleep": [], "weights": [],
+       "daily": [
+         {"local_date": "2026-11-28", "resting_hr": null, "hrv_rmssd_ms": null, "steps": 8000, "external_id": "hc:steps:2026-11-28"},
+         {"local_date": "2026-11-29", "resting_hr": null, "hrv_rmssd_ms": null, "steps": 4321, "external_id": "hc:steps:2026-11-29"}]}$j$::jsonb) r) x $$,
+  $$ values (2) $$,
+  'pas importés, seuls ou avec la FC de repos du jour');
+select results_eq(
+  $$ select local_date::text, resting_hr::int, steps from public.recovery_metrics order by local_date $$,
+  $$ values ('2026-11-28', 50, 8000), ('2026-11-29', null::int, 4321) $$,
+  'pas ajoutés sans effacer la FC de repos ni créer de doublon');
 
 -- Le client ne peut pas écrire lui-même une mesure importée.
 select throws_ok(

@@ -44,11 +44,12 @@ export function toImportPayload(
       origin: s.origin,
     })),
     daily: batch.daily
-      .filter((d) => d.restingHr !== null || d.hrvRmssdMs !== null)
+      .filter((d) => d.restingHr !== null || d.hrvRmssdMs !== null || (d.steps ?? null) !== null)
       .map((d) => ({
         local_date: d.localDate,
         resting_hr: d.restingHr,
         hrv_rmssd_ms: d.hrvRmssdMs,
+        steps: d.steps ?? null,
         external_id: d.externalId,
         origin: d.origin,
       })),

@@ -19,7 +19,7 @@ const contact = PRIVACY_CONTACT
   ? `Pour toute question, écris à ${PRIVACY_CONTACT}.`
   : 'Pour toute question, utilise l’adresse de contact indiquée sur la fiche de l’app.';
 
-export const LEGAL_UPDATED_AT = '2 décembre 2026';
+export const LEGAL_UPDATED_AT = '5 décembre 2026';
 
 export const privacyPolicy: LegalSection[] = [
   {
@@ -54,7 +54,7 @@ export const privacyPolicy: LegalSection[] = [
       'Base de données et fichiers : Supabase, hébergés dans l’Union européenne. Site web : Vercel (région Paris).',
       `Modèle d’IA : ${COACH_AI_PROVIDER}, seulement si tu as activé les coachs IA ou les photos de repas.`,
       'Recherche de produits par code-barres : Open Food Facts reçoit le code-barres, rien d’autre.',
-      'Les fichiers de ta montre (FIT, TCX) sont lus sur ton appareil et ne sont jamais envoyés ; seuls les résumés le sont. Tandem ne lit Health Connect et Apple Santé qu’avec ton autorisation, et n’y écrit rien.',
+      'Les fichiers de ta montre (FIT, TCX) sont lus sur ton appareil et ne sont jamais envoyés ; seuls les résumés le sont. Tandem ne lit Health Connect et Apple Santé qu’avec ton autorisation ; avec ton autorisation d’écriture, il écrit dans Health Connect ce que tu notes dans Tandem (repas, eau, pesées, séances), rien d’autre.',
       'Personne d’autre n’a accès à tes données. Chaque utilisateur ne voit que les siennes, contrôle fait par la base elle-même.',
     ],
   },

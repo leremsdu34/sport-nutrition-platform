@@ -177,6 +177,119 @@ export function createIntegrationService(client: TandemClient) {
       return data as unknown as { activities: number; restored: number; health_rows: number };
     },
 
+    /**
+     * Données saisies dans Tandem depuis une date, à écrire dans Health Connect : séances,
+     * mesures corporelles (RLS : avec le consentement santé), aliments notés, eau, et les
+     * séances déjà liées à un import Health Connect (jamais réécrites).
+     */
+    async exportContext(fromIso: string, fromDate: string) {
+      const DAY = 86_400_000;
+      const linkFrom = new Date(Date.parse(fromIso) - DAY).toISOString();
+      const [activities, links, measurements, foodEntries, hydration] = await Promise.all([
+        client
+          .from('activities')
+          .select(
+            'id, sport, title, started_at, duration_s, distance_m, energy_kcal, notes, source_type, updated_at',
+          )
+          .gte('started_at', fromIso)
+          .limit(2000)
+          .then(unwrap),
+        client
+          .from('activity_imports')
+          .select('activity_id')
+          .eq('source_type', 'health_connect')
+          .gte('started_at', linkFrom)
+          .limit(5000)
+          .then(unwrap),
+        client
+          .from('body_measurements')
+          .select('id, measured_at, weight_kg, body_fat_pct, source_type, created_at')
+          .gte('measured_at', fromIso)
+          .limit(2000)
+          .then(unwrap),
+        client
+          .from('food_entries')
+          .select(
+            'id, local_date, meal_slot, consumed_time, name, energy_kcal, protein_g, carbs_g, sugars_g, fat_g, sat_fat_g, fiber_g, salt_g, validation_status, updated_at',
+          )
+          .gte('local_date', fromDate)
+          .limit(5000)
+          .then(unwrap),
+        client
+          .from('hydration_logs')
+          .select('id, local_date, volume_ml, created_at')
+          .gte('local_date', fromDate)
+          .limit(5000)
+          .then(unwrap),
+      ]);
+      const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+      type Act = Pick<
+        Tables['activities']['Row'],
+        | 'id'
+        | 'sport'
+        | 'title'
+        | 'started_at'
+        | 'duration_s'
+        | 'distance_m'
+        | 'energy_kcal'
+        | 'notes'
+        | 'source_type'
+        | 'updated_at'
+      >;
+      type Body = Pick<
+        Tables['body_measurements']['Row'],
+        'id' | 'measured_at' | 'weight_kg' | 'body_fat_pct' | 'source_type' | 'created_at'
+      >;
+      type Food = Pick<
+        Tables['food_entries']['Row'],
+        | 'id'
+        | 'local_date'
+        | 'meal_slot'
+        | 'consumed_time'
+        | 'name'
+        | 'energy_kcal'
+        | 'protein_g'
+        | 'carbs_g'
+        | 'sugars_g'
+        | 'fat_g'
+        | 'sat_fat_g'
+        | 'fiber_g'
+        | 'salt_g'
+        | 'validation_status'
+        | 'updated_at'
+      >;
+      return {
+        activities: (activities as Act[]).map((a) => ({
+          ...a,
+          distance_m: num(a.distance_m),
+          energy_kcal: num(a.energy_kcal),
+        })),
+        hcLinkedActivityIds: (links as { activity_id: string | null }[])
+          .map((l) => l.activity_id)
+          .filter((id): id is string => id !== null),
+        measurements: (measurements as Body[]).map((m) => ({
+          ...m,
+          weight_kg: num(m.weight_kg),
+          body_fat_pct: num(m.body_fat_pct),
+        })),
+        foodEntries: (foodEntries as Food[]).map((f) => ({
+          ...f,
+          energy_kcal: num(f.energy_kcal),
+          protein_g: num(f.protein_g),
+          carbs_g: num(f.carbs_g),
+          sugars_g: num(f.sugars_g),
+          fat_g: num(f.fat_g),
+          sat_fat_g: num(f.sat_fat_g),
+          fiber_g: num(f.fiber_g),
+          salt_g: num(f.salt_g),
+        })),
+        hydration: hydration as Pick<
+          Tables['hydration_logs']['Row'],
+          'id' | 'local_date' | 'volume_ml' | 'created_at'
+        >[],
+      };
+    },
+
     /** Nuits mesurées (vide sans consentement santé : la RLS masque les lignes). */
     async listSleep(from: string, to: string): Promise<SleepRecordRow[]> {
       return (await client
