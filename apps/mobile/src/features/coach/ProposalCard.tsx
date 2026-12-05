@@ -47,7 +47,7 @@ function Totals({ t, label }: { t: ProposalTotals; label?: string }) {
     <Text variant="body" className="font-semibold">
       {label ? `${label} : ` : ''}
       {min}
-      {n0(t.energy_kcal)} kcal · P {n1(t.protein_g)} g · G {n1(t.carbs_g)} g · L {n1(t.fat_g)} g
+      {n0(t.energy_kcal)} kcal · Protéines {n1(t.protein_g)} g · Glucides {n1(t.carbs_g)} g · Lipides {n1(t.fat_g)} g
     </Text>
   );
 }
@@ -162,8 +162,8 @@ function PlanDay({ d }: { d: NutritionPlanDayView }) {
       ) : null}
       {d.totals ? (
         <Text variant="caption">
-          {d.meals.length} repas · {n0(d.totals.energy_kcal)} kcal · P {n1(d.totals.protein_g)} g ·
-          G {n1(d.totals.carbs_g)} g{d.target_kcal ? ` (objectif ${n0(d.target_kcal)} kcal)` : ''}
+          {d.meals.length} repas · {n0(d.totals.energy_kcal)} kcal · Protéines {n1(d.totals.protein_g)} g ·
+          Glucides {n1(d.totals.carbs_g)} g{d.target_kcal ? ` (objectif ${n0(d.target_kcal)} kcal)` : ''}
           {d.replaced_items ? ' · remplace les repas déjà prévus' : ''}
         </Text>
       ) : null}

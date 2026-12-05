@@ -5,7 +5,7 @@ import {
   dayTotals,
   entryNutrients,
   mealKey,
-  mealScore,
+  mealScoreDetail,
   mealSplitOf,
   mealTargets,
   progressAgainstTargets,
@@ -25,6 +25,7 @@ import {
   LevelChip,
   MacroBar,
   MealGauges,
+  MealScoreExplanation,
   MealScoreFace,
   missingValues,
   MissingValuesNote,
@@ -126,6 +127,7 @@ function Day({
   const progress = progressAgainstTargets(totals, targets);
   const energy = progress.find((p) => p.key === 'energy_kcal');
   const [choosing, setChoosing] = useState(false);
+  const [explained, setExplained] = useState<string | null>(null);
   const setType = useNutritionMutation((s, id: string | null) => s.setPlanDayType(date, id));
   const log = useNutritionMutation((s, inputs: Parameters<typeof s.addEntries>[0]) => s.addEntries(inputs));
 
@@ -241,7 +243,7 @@ function Day({
         const title = m.slot === 'custom' ? (m.label ?? mealSlotLabels.custom) : mealSlotLabels[m.slot];
         const mt = mealTargets(targets, split, m.slot);
         const mp = mt ? progressAgainstTargets(t, mt) : null;
-        const score = mp ? mealScore(mp, items.length > 0) : null;
+        const detail = mp ? mealScoreDetail(mp, items.length > 0) : null;
         return (
           <Card key={key} className="gap-s8">
             <CardHeader
@@ -249,10 +251,14 @@ function Day({
               right={
                 <View className="flex-row items-center gap-s8">
                   {items.length ? <Text variant="caption">{Math.round(t.energy_kcal ?? 0)} kcal</Text> : null}
-                  <MealScoreFace score={score} />
+                  <MealScoreFace
+                    score={detail?.score ?? null}
+                    onPress={() => setExplained(explained === key ? null : key)}
+                  />
                 </View>
               }
             />
+            {detail && mp && explained === key ? <MealScoreExplanation detail={detail} progress={mp} /> : null}
             {mp ? <MealGauges progress={mp} /> : items.length ? <MacroTotals totals={t} compact /> : null}
             {items.map((e) => (
               <FoodRow

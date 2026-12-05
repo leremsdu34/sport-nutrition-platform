@@ -85,8 +85,8 @@ function Content({ r, completeness }: { r: NutritionReview; completeness: number
         <Card className="gap-s8">
           <CardHeader title="Par rapport aux objectifs" />
           <Text variant="body">
-            Objectif moyen {n0(r.averageTargets.energy_kcal)} kcal · P {n0(r.averageTargets.protein_g)} g · G{' '}
-            {n0(r.averageTargets.carbs_g)} g · L {n0(r.averageTargets.fat_g)} g
+            Objectif moyen {n0(r.averageTargets.energy_kcal)} kcal · Protéines {n0(r.averageTargets.protein_g)} g · Glucides{' '}
+            {n0(r.averageTargets.carbs_g)} g · Lipides {n0(r.averageTargets.fat_g)} g
           </Text>
           <Text variant="caption">
             Énergie à ±10 % de l’objectif : {r.daysNearEnergyTarget} jour{r.daysNearEnergyTarget > 1 ? 's' : ''} sur{' '}

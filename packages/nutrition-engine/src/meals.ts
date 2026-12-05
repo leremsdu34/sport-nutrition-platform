@@ -46,23 +46,46 @@ export function mealTargets(day: DayTargets | null, split: MealSplit, slot: Meal
 
 export type MealScore = 'green' | 'yellow' | 'orange' | 'red';
 
-/** Seuils d'écart à l'objectif du repas (0,10 = 10 %). */
-export const MEAL_SCORE_THRESHOLDS = { green: 0.1, yellow: 0.2, orange: 0.35 } as const;
+/** Seuils d'écart à l'objectif du repas (0,15 = 15 %). */
+export const MEAL_SCORE_THRESHOLDS = { green: 0.15, yellow: 0.3, orange: 0.5 } as const;
+/** Un manque de protéines compte pour moitié : l'énergie reste le premier repère du repas. */
+export const MEAL_SCORE_PROTEIN_WEIGHT = 0.5;
+
+export interface MealScoreDetail {
+  score: MealScore;
+  /** Écart d'énergie signé (−0,24 = 24 % sous l'objectif). */
+  energyGap: number;
+  /** Manque de protéines (0,47 = 47 % sous l'objectif ; 0 si atteint), null sans objectif. */
+  proteinShortfall: number | null;
+  /** Écart retenu pour l'émoticône. */
+  gap: number;
+}
 
 /**
- * Émoticône d'un repas noté : plus grand écart entre l'énergie (au-dessus ou en dessous) et
- * les protéines (en dessous seulement : en manger plus n'est pas un écart). Sans objectif
- * d'énergie ou sans saisie : pas d'émoticône.
+ * Émoticône d'un repas noté : écart d'énergie (au-dessus ou en dessous), et manque de protéines
+ * compté pour moitié (en manger plus n'est pas un écart). Vert jusqu'à 15 %, jaune jusqu'à 30 %,
+ * orange jusqu'à 50 %, rouge au-delà. Sans objectif d'énergie ou sans saisie : pas d'émoticône.
  */
-export function mealScore(progress: readonly TargetProgress[], hasEntries: boolean): MealScore | null {
+export function mealScoreDetail(progress: readonly TargetProgress[], hasEntries: boolean): MealScoreDetail | null {
   if (!hasEntries) return null;
   const energy = progress.find((p) => p.key === 'energy_kcal');
   if (!energy || energy.ratio === null) return null;
-  let gap = Math.abs(energy.ratio - 1);
+  const energyGap = Math.round((energy.ratio - 1) * 1000) / 1000;
   const protein = progress.find((p) => p.key === 'protein_g');
-  if (protein && protein.ratio !== null) gap = Math.max(gap, Math.max(0, 1 - protein.ratio));
-  if (gap <= MEAL_SCORE_THRESHOLDS.green) return 'green';
-  if (gap <= MEAL_SCORE_THRESHOLDS.yellow) return 'yellow';
-  if (gap <= MEAL_SCORE_THRESHOLDS.orange) return 'orange';
-  return 'red';
+  const proteinShortfall =
+    protein && protein.ratio !== null ? Math.round(Math.max(0, 1 - protein.ratio) * 1000) / 1000 : null;
+  const gap = Math.max(Math.abs(energyGap), (proteinShortfall ?? 0) * MEAL_SCORE_PROTEIN_WEIGHT);
+  const score: MealScore =
+    gap <= MEAL_SCORE_THRESHOLDS.green
+      ? 'green'
+      : gap <= MEAL_SCORE_THRESHOLDS.yellow
+        ? 'yellow'
+        : gap <= MEAL_SCORE_THRESHOLDS.orange
+          ? 'orange'
+          : 'red';
+  return { score, energyGap, proteinShortfall, gap };
+}
+
+export function mealScore(progress: readonly TargetProgress[], hasEntries: boolean): MealScore | null {
+  return mealScoreDetail(progress, hasEntries)?.score ?? null;
 }
