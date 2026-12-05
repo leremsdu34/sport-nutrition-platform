@@ -153,7 +153,7 @@ function DayTypeCard({ t, onEdit }: { t: DayTypeRow; onEdit: () => void }) {
         {t.is_default ? ' · par défaut' : ''}
       </Text>
       <Text variant="body">
-        {t.energy_kcal ?? '—'} kcal · P {t.protein_g ?? '—'} g · G {t.carbs_g ?? '—'} g · L{' '}
+        {t.energy_kcal ?? '—'} kcal · Protéines {t.protein_g ?? '—'} g · Glucides {t.carbs_g ?? '—'} g · Lipides{' '}
         {t.fat_g ?? '—'} g{t.fiber_g ? ` · fibres ${t.fiber_g} g` : ''}
       </Text>
       <ProvenanceBadge
@@ -517,8 +517,8 @@ function Calculator({ onUse }: { onUse: (init: Partial<DayTypeInput>) => void })
       {proposal ? (
         <View className="gap-s8 rounded-control bg-surface-2 p-s12">
           <Text variant="heading">
-            {proposal.value.energy_kcal} kcal · P {proposal.value.protein_g} g · G{' '}
-            {proposal.value.carbs_g} g · L {proposal.value.fat_g} g
+            {proposal.value.energy_kcal} kcal · Protéines {proposal.value.protein_g} g · Glucides{' '}
+            {proposal.value.carbs_g} g · Lipides {proposal.value.fat_g} g
           </Text>
           {proposal.value.rationale.map((r) => (
             <Text key={r} variant="caption">
@@ -564,7 +564,7 @@ function Calculator({ onUse }: { onUse: (init: Partial<DayTypeInput>) => void })
           </Text>
           {cycling.value.map((d) => (
             <Text key={d.level} variant="body">
-              {carbLevelShort[d.level]} : {d.energy_kcal} kcal · G {d.carbs_g} g
+              {carbLevelShort[d.level]} : {d.energy_kcal} kcal · Glucides {d.carbs_g} g
               {d.raisedToFloor ? ' (relevé au métabolisme de base)' : ''}
             </Text>
           ))}

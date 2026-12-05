@@ -5,7 +5,13 @@ import {
   type FoodSourceCode,
   type NutrientValues,
 } from '@tandem/domain';
-import { displayValue, type MealScore, type TargetProgress } from '@tandem/nutrition-engine';
+import {
+  displayValue,
+  MEAL_SCORE_THRESHOLDS,
+  type MealScore,
+  type MealScoreDetail,
+  type TargetProgress,
+} from '@tandem/nutrition-engine';
 import { Chip, mealScore as scoreColors, ProvenanceBadge, semantic, Text } from '@tandem/ui';
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
@@ -274,10 +280,10 @@ export function MacroTotals({
 
 /** Résumé compact : kcal et macros d'une ligne ou d'un repas (une décimale sous 10 g). */
 export function macroLine(v: { energy_kcal: number | null; protein_g: number | null; carbs_g: number | null; fat_g: number | null }) {
-  const g = (x: number | null) => (x === null ? '—' : displayValue(x, 'protein_g'));
-  return `${v.energy_kcal === null ? '—' : Math.round(v.energy_kcal)} kcal · P ${g(v.protein_g)} · G ${g(
+  const g = (x: number | null) => (x === null ? '—' : `${displayValue(x, 'protein_g')} g`);
+  return `${v.energy_kcal === null ? '—' : Math.round(v.energy_kcal)} kcal · Protéines ${g(v.protein_g)} · Glucides ${g(
     v.carbs_g,
-  )} · L ${g(v.fat_g)}`;
+  )} · Lipides ${g(v.fat_g)}`;
 }
 
 const missingLabel: Record<string, string> = {
@@ -357,19 +363,80 @@ const mouths: Record<MealScore, string> = {
   red: 'M7.5 16.5c1.2-1.5 2.8-2.2 4.5-2.2s3.3.7 4.5 2.2',
 };
 
-/** Émoticône d'un repas (vert, jaune, orange, rouge) selon l'écart à son objectif. */
-export function MealScoreFace({ score, size = 24 }: { score: MealScore | null; size?: number }) {
+/** Émoticône d'un repas (vert, jaune, orange, rouge) selon l'écart à son objectif ; touchée, elle s'explique. */
+export function MealScoreFace({
+  score,
+  size = 24,
+  onPress,
+}: {
+  score: MealScore | null;
+  size?: number;
+  onPress?: () => void;
+}) {
   const scheme = useThemeScheme();
   if (!score) return null;
   const ink = semantic['on-accent'][scheme];
   return (
-    <View accessible accessibilityLabel={`Repas ${scoreText[score]}`}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Repas ${scoreText[score]}`}
+      accessibilityHint="Affiche l’explication"
+      onPress={onPress}
+      hitSlop={10}
+      disabled={!onPress}
+    >
       <Svg width={size} height={size} viewBox="0 0 24 24">
         <Circle cx={12} cy={12} r={11} fill={scoreColors[score][scheme]} />
         <Circle cx={8.5} cy={9.5} r={1.3} fill={ink} />
         <Circle cx={15.5} cy={9.5} r={1.3} fill={ink} />
         <Path d={mouths[score]} stroke={ink} strokeWidth={1.8} strokeLinecap="round" fill="none" />
       </Svg>
+    </Pressable>
+  );
+}
+
+const scoreName: Record<MealScore, string> = { green: 'Vert', yellow: 'Jaune', orange: 'Orange', red: 'Rouge' };
+const pct = (x: number) => `${Math.round(Math.abs(x) * 100)} %`;
+
+/** Explication de l'émoticône : écarts mesurés et règle appliquée. */
+export function MealScoreExplanation({
+  detail,
+  progress,
+}: {
+  detail: MealScoreDetail;
+  progress: readonly TargetProgress[];
+}) {
+  const e = progress.find((p) => p.key === 'energy_kcal');
+  const p = progress.find((x) => x.key === 'protein_g');
+  const n = (v: number | null | undefined) => Math.round(v ?? 0).toLocaleString('fr-FR');
+  const energy =
+    Math.abs(detail.energyGap) < 0.005
+      ? 'pile sur l’objectif'
+      : `${pct(detail.energyGap)} ${detail.energyGap < 0 ? 'en dessous' : 'au-dessus'}`;
+  const protein =
+    detail.proteinShortfall === null
+      ? null
+      : detail.proteinShortfall === 0
+        ? 'objectif atteint'
+        : `${pct(detail.proteinShortfall)} en dessous, compté pour moitié (${pct(detail.proteinShortfall / 2)})`;
+  const t = MEAL_SCORE_THRESHOLDS;
+  return (
+    <View className="gap-s4 rounded-control bg-surface-2 p-s8" accessibilityLiveRegion="polite">
+      <Text variant="caption">
+        {scoreName[detail.score]} : écart de {pct(detail.gap)} avec l’objectif du repas.
+      </Text>
+      <Text variant="caption">
+        Énergie {n(e?.consumed)} / {n(e?.target)} kcal : {energy}.
+      </Text>
+      {protein ? (
+        <Text variant="caption">
+          Protéines {n(p?.consumed)} / {n(p?.target)} g : {protein}.
+        </Text>
+      ) : null}
+      <Text variant="caption">
+        Vert jusqu’à {pct(t.green)}, jaune jusqu’à {pct(t.yellow)}, orange jusqu’à {pct(t.orange)}, rouge au-delà. Un
+        repas pas encore fini remonte en ajoutant les aliments.
+      </Text>
     </View>
   );
 }
