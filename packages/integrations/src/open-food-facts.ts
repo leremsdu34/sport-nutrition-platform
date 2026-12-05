@@ -136,6 +136,15 @@ export function normalizeOffProduct(payload: unknown, barcode: string): OffFood 
   };
 }
 
+/**
+ * Un produit trouvé peut être ajouté sans passer par l'écran de vérification quand
+ * l'étiquette donne énergie, protéines, glucides et lipides pour 100 g ou 100 ml.
+ * Sinon, l'écran de vérification s'ouvre pour compléter les valeurs.
+ */
+export function offNeedsReview(food: Pick<OffFood, 'missing' | 'perServingOnly'>): boolean {
+  return food.perServingOnly || food.missing.length > 0;
+}
+
 export type FetchLike = (
   url: string,
   init?: { headers?: Record<string, string>; signal?: AbortSignal },

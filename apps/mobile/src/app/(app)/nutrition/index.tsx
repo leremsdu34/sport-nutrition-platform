@@ -21,6 +21,8 @@ import {
   FoodSourceBadge,
   LevelChip,
   MacroBar,
+  missingValues,
+  MissingValuesNote,
   macroLine,
   MacroTotals,
 } from '@/features/nutrition/components';
@@ -170,6 +172,7 @@ function Day({
           .map((p) => (
             <MacroBar key={p.key} p={p} />
           ))}
+        <MissingValuesNote items={entries.map((e) => ({ name: e.name, missing: missingValues(e) }))} />
         <View className="flex-row flex-wrap gap-s8">
           <ProvenanceBadge kind="computed" source={`${DAY_TOTALS_ALGORITHM.id} v${DAY_TOTALS_ALGORITHM.version}`} />
           {totals.count ? <ProvenanceBadge kind="declared" source={`${totals.count} saisie${totals.count > 1 ? 's' : ''}`} /> : null}

@@ -8,6 +8,7 @@ import {
   lookupOffProduct,
   normalizeGtin,
   normalizeOffProduct,
+  offNeedsReview,
   parseAlimXml,
   parseCiqualValue,
   parseCompoXml,
@@ -97,12 +98,14 @@ describe('Open Food Facts', () => {
     expect(f?.nutrients.micros.calcium_mg).toBe(150);
     expect(f?.serving).toEqual({ label: '1 pot (150 g)', quantity: 150 });
     expect(f?.missing).toEqual([]);
+    expect(f && offNeedsReview(f)).toBe(false);
   });
   it('énergie en kJ seulement : convertie ; produit sans nom : ignoré', () => {
     const f = normalizeOffProduct({ product: { product_name: 'Jus', product_quantity_unit: 'ml', nutriments: { energy_100g: 184 } } }, '96385074');
     expect(f?.nutrients.energy_kcal).toBe(44);
     expect(f?.basis).toBe('ml');
     expect(f?.missing).toEqual(['protein_g', 'carbs_g', 'fat_g']);
+    expect(f && offNeedsReview(f)).toBe(true);
     expect(normalizeOffProduct({ product: {} }, '96385074')).toBeNull();
   });
   it('recherche : code invalide, introuvable, trouvé, panne', async () => {
