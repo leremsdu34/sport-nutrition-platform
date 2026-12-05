@@ -80,6 +80,11 @@ export interface ReadinessInput {
   /** Séances des 7 derniers jours sans RPE. */
   missingRpe: number;
   sensitivity: LoadSensitivity;
+  /**
+   * Plus de questionnaire de ressenti (l'app ne le propose plus) : pas de signal « check-in
+   * manquant », l'état repose sur les mesures (sommeil, FC de repos, VFC) et la charge.
+   */
+  measuredOnly?: boolean;
 }
 
 export interface Readiness {
@@ -175,7 +180,7 @@ export function assessReadiness(input: ReadinessInput): EngineResult<Readiness> 
         values: { sleepQuality: today.sleep_quality },
       });
     }
-  } else {
+  } else if (!input.measuredOnly) {
     signals.push({
       code: 'checkin_missing',
       level: 'info',

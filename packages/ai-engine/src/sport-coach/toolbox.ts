@@ -14,8 +14,13 @@ import {
   type MuscleGroup,
   type ProposalKind,
 } from '@tandem/domain';
+import { dayTotals, DAY_TOTALS_ALGORITHM } from '@tandem/nutrition-engine';
 import {
+  applyMeasuredSleep,
+  BASELINES_ALGORITHM,
   mergeMetricsByDay,
+  MIN_BASELINE_DAYS,
+  personalBaseline,
   READINESS_ALGORITHM,
   LOAD_METRICS_ALGORITHM,
 } from '@tandem/recovery-engine';
@@ -51,6 +56,9 @@ const pace = (sPerKm: number | null) =>
 
 /** Fenêtre lue pour l'état du jour : 90 jours (lignes de base et charge chronique). */
 const STATUS_WINDOW_DAYS = 90;
+/** Nuits rendues par get_recovery_data, et jours de journal alimentaire. */
+const RECOVERY_DAYS = 14;
+const FOOD_DAYS = 3;
 
 export function createSportToolbox(opts: SportToolboxOptions) {
   const { data, today } = opts;
@@ -67,20 +75,31 @@ export function createSportToolbox(opts: SportToolboxOptions) {
     once('dayTypes', () => Promise.resolve(data.dayTypes?.() ?? []).catch(() => []));
   const nutritionDays = (from: string, to: string) =>
     Promise.resolve(data.nutritionDays?.(from, to) ?? []).catch(() => []);
+  const sleeps = () =>
+    once('sleep', () =>
+      Promise.resolve(data.sleep?.(addDays(today, -STATUS_WINDOW_DAYS), today) ?? []).catch(
+        () => [],
+      ),
+    );
+  const rawMetrics90 = () =>
+    once('rawMetrics', () => data.metrics(addDays(today, -STATUS_WINDOW_DAYS), today));
+  const metrics90 = () => once('metrics', async () => mergeMetricsByDay(await rawMetrics90()));
   const status = () =>
     once('status', async () => {
       const from = addDays(today, -STATUS_WINDOW_DAYS);
-      const [p, acts, checkins, metrics] = await Promise.all([
+      const [p, acts, nights, metrics] = await Promise.all([
         profile(),
         data.activities(from, today),
-        data.checkins(from, today),
-        data.metrics(from, today),
+        sleeps(),
+        metrics90(),
       ]);
+      // Plus de questionnaire de ressenti : le sommeil vient des nuits mesurées (Health Connect).
       return trainingStatus({
         today,
         activities: acts,
-        checkins,
-        metrics: mergeMetricsByDay(metrics),
+        checkins: applyMeasuredSleep([], nights),
+        metrics,
+        measuredOnly: true,
         sensitivity: (p.training.load_sensitivity ?? 'standard') as LoadSensitivity,
       });
     });
@@ -160,6 +179,103 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         })),
       };
     },
+    async get_recovery_data() {
+      const p = await profile();
+      if (!p.healthConsent)
+        return {
+          available: false,
+          reason:
+            'Consentement santé non donné : sommeil, FC de repos et VFC ne sont pas visibles. L’utilisateur peut l’activer dans Profil > Confidentialité.',
+        };
+      const from = addDays(today, -(RECOVERY_DAYS - 1));
+      const foodFrom = addDays(today, -(FOOD_DAYS - 1));
+      const [nights, metrics, raw, entries] = await Promise.all([
+        sleeps(),
+        metrics90(),
+        rawMetrics90(),
+        Promise.resolve(data.entries?.(foodFrom, today) ?? []).catch(() => []),
+      ]);
+      const sleepByDay = applyMeasuredSleep([], nights);
+      const days = Array.from({ length: RECOVERY_DAYS }, (_, i) => addDays(from, i));
+      const nightOf = (d: string) =>
+        nights.filter((n) => n.local_date === d).sort((a, b) => b.asleep_min - a.asleep_min)[0];
+      const metricOf = (d: string) => metrics.find((m) => m.local_date === d);
+      // Pas du jour : la plus grande valeur importée (plusieurs sources possibles).
+      const stepsOf = (d: string) =>
+        raw
+          .filter((m) => m.local_date === d && m.steps != null)
+          .reduce<number | null>((max, m) => Math.max(max ?? 0, m.steps as number), null);
+      const base = (points: { date: string; value: number }[], min: number) => {
+        const b = personalBaseline(points, today, min);
+        return b ? { reference: b.mean, last_7_days: b.recent, today: b.today, days: b.n } : null;
+      };
+      const r1 = (v: number) => Math.round(v * 10) / 10;
+      return {
+        available: true,
+        date: today,
+        nights: days.flatMap((d) => {
+          const n = nightOf(d);
+          const m = metricOf(d);
+          const steps = stepsOf(d);
+          if (!n && m?.resting_hr == null && m?.hrv_rmssd_ms == null && steps == null) return [];
+          return [
+            {
+              date: d,
+              asleep_min: n?.asleep_min ?? null,
+              deep_min: n?.deep_min ?? null,
+              rem_min: n?.rem_min ?? null,
+              awake_min: n?.awake_min ?? null,
+              resting_hr: m?.resting_hr ?? null,
+              hrv_rmssd_ms: m?.hrv_rmssd_ms == null ? null : r1(Number(m.hrv_rmssd_ms)),
+              steps,
+              source: n?.source_type ?? m?.source_type ?? null,
+            },
+          ];
+        }),
+        steps_reference: base(
+          raw.flatMap((m) => (m.steps == null ? [] : [{ date: m.local_date, value: m.steps }])),
+          MIN_BASELINE_DAYS.sleep,
+        ),
+        baselines: {
+          sleep_min: base(
+            sleepByDay.flatMap((c) =>
+              c.sleep_duration_min == null
+                ? []
+                : [{ date: c.local_date, value: c.sleep_duration_min }],
+            ),
+            MIN_BASELINE_DAYS.sleep,
+          ),
+          resting_hr: base(
+            metrics.flatMap((m) =>
+              m.resting_hr == null ? [] : [{ date: m.local_date, value: m.resting_hr }],
+            ),
+            MIN_BASELINE_DAYS.restingHr,
+          ),
+          hrv_rmssd_ms: base(
+            metrics.flatMap((m) =>
+              m.hrv_rmssd_ms == null ? [] : [{ date: m.local_date, value: Number(m.hrv_rmssd_ms) }],
+            ),
+            MIN_BASELINE_DAYS.hrv,
+          ),
+        },
+        food_last_days: Array.from({ length: FOOD_DAYS }, (_, i) => addDays(foodFrom, i)).map(
+          (d) => {
+            const day = entries.filter((e) => e.local_date === d);
+            if (!day.length) return { date: d, logged: false };
+            const t = dayTotals(day);
+            return {
+              date: d,
+              logged: true,
+              energy_kcal: t.energy_kcal == null ? null : Math.round(t.energy_kcal),
+              protein_g: t.protein_g == null ? null : r1(t.protein_g),
+              carbs_g: t.carbs_g == null ? null : r1(t.carbs_g),
+            };
+          },
+        ),
+        note: 'Références : moyenne des 60 jours qui précèdent les 7 derniers (null tant qu’il n’y a pas assez de mesures). Journée du jour en cours : peut être incomplète.',
+        algorithms: [tag(BASELINES_ALGORITHM), tag(DAY_TOTALS_ALGORITHM)],
+      };
+    },
     async get_training_status() {
       const s = await status();
       const r = s.readiness;
@@ -167,7 +283,6 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         date: today,
         readiness: {
           level: r.level,
-          checkin_today: r.hasCheckinToday,
           signals: r.signals.map((x) => ({
             code: x.code,
             level: x.level,

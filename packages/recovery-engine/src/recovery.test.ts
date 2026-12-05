@@ -212,6 +212,8 @@ describe('état du jour', () => {
     const r = assessReadiness(i);
     expect(r.value.level).toBeNull();
     expect(codes(i)).toContain('checkin_missing');
+    // Sans questionnaire de ressenti : on ne réclame pas de check-in.
+    expect(codes({ ...i, measuredOnly: true })).not.toContain('checkin_missing');
   });
   it('fatigue 4 → à surveiller, 5 → à ménager', () => {
     const with4 = base({

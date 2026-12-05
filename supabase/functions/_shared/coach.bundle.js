@@ -188,7 +188,7 @@ function expandRecurrence(weekdays, from, to, max = 182) {
   }
   return out;
 }
-function tzOffsetMinutes(instant, timeZone) {
+function tzOffsetMinutes(instant2, timeZone) {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
     hourCycle: "h23",
@@ -198,7 +198,7 @@ function tzOffsetMinutes(instant, timeZone) {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit"
-  }).formatToParts(new Date(instant));
+  }).formatToParts(new Date(instant2));
   const get = (t) => Number(parts.find((p) => p.type === t)?.value);
   const asUtc = Date.UTC(
     get("year"),
@@ -208,7 +208,7 @@ function tzOffsetMinutes(instant, timeZone) {
     get("minute"),
     get("second")
   );
-  return Math.round((asUtc - Math.floor(instant / 1e3) * 1e3) / 6e4);
+  return Math.round((asUtc - Math.floor(instant2 / 1e3) * 1e3) / 6e4);
 }
 function utcToZoned(iso, timeZone) {
   const t = new Date(iso).getTime();
@@ -315,6 +315,17 @@ var toNum = (v) => {
   return Number.isFinite(n2) ? n2 : null;
 };
 
+// packages/domain/src/integrations.ts
+var IMPORT_SOURCES = ["health_connect", "healthkit", "file_import"];
+var DEFAULT_SOURCE_PRIORITY = {
+  activities: ["file_import", "health_connect", "healthkit", "manual"],
+  heart_rate: ["file_import", "health_connect", "healthkit", "manual"],
+  resting_hr: ["health_connect", "healthkit", "manual"],
+  hrv: ["health_connect", "manual"],
+  sleep: ["health_connect", "healthkit", "manual"],
+  weight: ["health_connect", "healthkit", "file_import", "manual"]
+};
+
 // packages/domain/src/coach.ts
 var COACH_KINDS = ["nutrition", "sport"];
 var MEMORY_CATEGORIES = [
@@ -342,6 +353,7 @@ var COACH_TOOL_LABELS = {
   propose_target_change: "une proposition d\u2019objectif",
   propose_memory_update: "une proposition de m\xE9moire",
   get_training_status: "ta charge et ta r\xE9cup\xE9ration",
+  get_recovery_data: "ton sommeil, ta r\xE9cup\xE9ration et ton alimentation",
   get_training_history: "ton historique d\u2019entra\xEEnement",
   get_exercise_library: "la biblioth\xE8que d\u2019exercices",
   get_training_calendar: "ton calendrier sportif",
@@ -351,6 +363,24 @@ var COACH_TOOL_LABELS = {
 };
 function autoReviewWeek(today, weekStartsOn) {
   return addDays(startOfWeek(today, weekStartsOn), -7);
+}
+var COACH_BRIEFS = ["form", "training", "nutrition"];
+var COACH_BRIEF_COACH = {
+  form: "sport",
+  training: "sport",
+  nutrition: "nutrition"
+};
+var COACH_BRIEF_MAX_PER_DAY = 4;
+var COACH_BRIEF_REFRESH_MIN_MS = 2 * 60 * 6e4;
+var BRIEF_TITLES = {
+  form: "\xC9tat de forme",
+  training: "Bilan entra\xEEnement",
+  nutrition: "Bilan alimentation"
+};
+function coachBriefTitle(brief, date2) {
+  const d = /* @__PURE__ */ new Date(`${date2}T12:00:00Z`);
+  const day = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
+  return `${BRIEF_TITLES[brief]} du ${day}`;
 }
 
 // packages/domain/src/meal-photo.ts
@@ -866,50 +896,116 @@ var applyTemplateInputSchema = z4.object({
 });
 var searchQuerySchema = z4.string().trim().min(2, "Au moins 2 caract\xE8res").max(80);
 
-// packages/validation/src/coach.ts
+// packages/validation/src/integrations.ts
 import { z as z5 } from "npm:zod@4";
-var isoDate3 = z5.iso.date();
-var uuid2 = z5.uuid();
-var text = (min, max) => z5.string().trim().min(min).max(max);
+var externalId = z5.string().min(1).max(128);
+var origin = z5.string().max(120).nullable();
+var instant = z5.iso.datetime({ offset: true });
+var int = (min, max) => z5.number().int().min(min).max(max);
+var importActivitySchema = z5.object({
+  action: z5.enum(["create", "merge", "ignore"]),
+  target_id: z5.uuid().nullable(),
+  fill_only: z5.boolean(),
+  external_id: externalId,
+  origin,
+  source_sport: z5.string().max(40).nullable(),
+  sport: z5.enum(SPORT_TYPES),
+  title: z5.string().max(80).nullable(),
+  started_at: instant,
+  duration_s: int(60, 86400),
+  distance_m: z5.number().positive().max(1e6).nullable(),
+  elevation_gain_m: z5.number().min(0).max(2e4).nullable(),
+  avg_cadence_spm: int(60, 260).nullable(),
+  energy_kcal: int(0, 2e4).nullable(),
+  avg_hr: int(30, 240).nullable(),
+  max_hr: int(30, 240).nullable()
+}).refine((a) => a.action !== "merge" || a.target_id !== null, {
+  message: "Fusion sans activit\xE9 cible",
+  path: ["target_id"]
+});
+var importSleepSchema = z5.object({
+  local_date: z5.iso.date(),
+  started_at: instant,
+  ended_at: instant,
+  asleep_min: int(0, 1080),
+  awake_min: int(0, 1080).nullable(),
+  deep_min: int(0, 1080).nullable(),
+  light_min: int(0, 1080).nullable(),
+  rem_min: int(0, 1080).nullable(),
+  external_id: externalId,
+  origin
+});
+var importDailySchema = z5.object({
+  local_date: z5.iso.date(),
+  resting_hr: int(25, 150).nullable(),
+  hrv_rmssd_ms: z5.number().positive().max(500).nullable(),
+  steps: int(0, 2e5).nullable().default(null),
+  external_id: externalId,
+  origin
+});
+var importWeightSchema = z5.object({
+  measured_at: instant,
+  weight_kg: z5.number().min(20).max(400).nullable(),
+  body_fat_pct: z5.number().min(2).max(70).nullable().default(null),
+  external_id: externalId,
+  origin
+}).refine((w) => w.weight_kg !== null || w.body_fat_pct !== null, {
+  message: "Poids ou masse grasse requis."
+});
+var importPayloadSchema = z5.object({
+  activities: z5.array(importActivitySchema).max(500),
+  sleep: z5.array(importSleepSchema).max(400),
+  daily: z5.array(importDailySchema).max(400),
+  weights: z5.array(importWeightSchema).max(1e3)
+});
+var importSourceSchema = z5.enum(IMPORT_SOURCES);
+
+// packages/validation/src/coach.ts
+import { z as z6 } from "npm:zod@4";
+var isoDate3 = z6.iso.date();
+var uuid2 = z6.uuid();
+var text = (min, max) => z6.string().trim().min(min).max(max);
 var COACH_PRESETS = ["daily_review", "weekly_review"];
-var coachMessageRequestSchema = z5.object({
+var coachMessageRequestSchema = z6.object({
   conversation_id: uuid2.nullable().optional(),
   message: text(1, 2e3),
   /** Écran d'où l'utilisateur parle au coach (contexte, cahier § 17). */
-  screen: z5.string().regex(/^[a-z0-9/_-]{1,60}$/).nullable().optional(),
+  screen: z6.string().regex(/^[a-z0-9/_-]{1,60}$/).nullable().optional(),
   /** Bilan demandé depuis un bouton : effort plus élevé, mêmes règles. */
-  preset: z5.enum(COACH_PRESETS).nullable().optional(),
+  preset: z6.enum(COACH_PRESETS).nullable().optional(),
   /** Documents importés (coach-document) joints à ce message. */
-  document_ids: z5.array(uuid2).max(COACH_DOCUMENT_MAX_PER_MESSAGE).optional(),
+  document_ids: z6.array(uuid2).max(COACH_DOCUMENT_MAX_PER_MESSAGE).optional(),
   /** Bilan de la semaine demandé par l'app (pas par l'utilisateur) : une fois par semaine. */
-  automatic: z5.boolean().optional()
+  automatic: z6.boolean().optional(),
+  /** Avec automatic : synthèse du jour de l'Accueil (au lieu du bilan de la semaine). */
+  brief: z6.enum(COACH_BRIEFS).optional()
 });
-var coachMemoryInputSchema = z5.object({
-  category: z5.enum(MEMORY_CATEGORIES),
+var coachMemoryInputSchema = z6.object({
+  category: z6.enum(MEMORY_CATEGORIES),
   content: text(1, 500)
 });
-var dayRange = (maxDays) => z5.object({ from: isoDate3, to: isoDate3 }).strict().refine((r) => r.from <= r.to, "from doit pr\xE9c\xE9der to").refine(
+var dayRange = (maxDays) => z6.object({ from: isoDate3, to: isoDate3 }).strict().refine((r) => r.from <= r.to, "from doit pr\xE9c\xE9der to").refine(
   (r) => (Date.parse(r.to) - Date.parse(r.from)) / 864e5 < maxDays,
   `au plus ${maxDays} jours`
 );
-var proposalLineSchema = z5.object({
+var proposalLineSchema = z6.object({
   food_item_id: uuid2.nullable(),
   recipe_id: uuid2.nullable(),
-  grams: z5.number().min(1).max(1500)
+  grams: z6.number().min(1).max(1500)
 }).strict().refine((l) => l.food_item_id === null !== (l.recipe_id === null), "un aliment OU une recette");
 var mealLabel = text(1, 40).nullable();
-var plannedMealSchema = z5.object({
-  meal_slot: z5.enum(MEAL_SLOTS),
+var plannedMealSchema = z6.object({
+  meal_slot: z6.enum(MEAL_SLOTS),
   meal_label: mealLabel,
-  items: z5.array(proposalLineSchema).min(1).max(15)
+  items: z6.array(proposalLineSchema).min(1).max(15)
 }).strict();
 var NUTRITION_PLAN_LIMITS = { maxDays: 14, maxMealsPerDay: 8, maxLines: 150 };
-var nutritionPlanDaySchema = z5.object({
+var nutritionPlanDaySchema = z6.object({
   date: isoDate3,
   day_type_id: uuid2.nullable(),
   template_id: uuid2.nullable(),
-  replace_meals: z5.boolean(),
-  meals: z5.array(plannedMealSchema).max(NUTRITION_PLAN_LIMITS.maxMealsPerDay),
+  replace_meals: z6.boolean(),
+  meals: z6.array(plannedMealSchema).max(NUTRITION_PLAN_LIMITS.maxMealsPerDay),
   notes: text(1, 1e3).nullable()
 }).strict().refine((d) => !(d.template_id && d.meals.length), "une journ\xE9e type OU des repas, pas les deux").refine(
   (d) => d.day_type_id !== null || d.template_id !== null || d.meals.length > 0 || d.notes !== null,
@@ -918,60 +1014,60 @@ var nutritionPlanDaySchema = z5.object({
   (d) => !d.replace_meals || d.template_id !== null || d.meals.length > 0,
   "replace_meals demande des repas ou une journ\xE9e type"
 );
-var nutritionPlanInputSchema = z5.object({
+var nutritionPlanInputSchema = z6.object({
   title: text(1, 120),
   rationale: text(1, 1500),
-  days: z5.array(nutritionPlanDaySchema).min(1).max(NUTRITION_PLAN_LIMITS.maxDays)
+  days: z6.array(nutritionPlanDaySchema).min(1).max(NUTRITION_PLAN_LIMITS.maxDays)
 }).strict().refine((v) => new Set(v.days.map((d) => d.date)).size === v.days.length, "dates en double").refine(
   (v) => v.days.reduce((n2, d) => n2 + d.meals.reduce((m, x) => m + x.items.length, 0), 0) <= NUTRITION_PLAN_LIMITS.maxLines,
   `au plus ${NUTRITION_PLAN_LIMITS.maxLines} lignes d\u2019aliments en tout`
 );
 var coachToolInputSchemas = {
-  get_user_profile: z5.object({}).strict(),
-  get_coach_memory: z5.object({}).strict(),
-  get_nutrition_library: z5.object({}).strict(),
+  get_user_profile: z6.object({}).strict(),
+  get_coach_memory: z6.object({}).strict(),
+  get_nutrition_library: z6.object({}).strict(),
   get_training_schedule: dayRange(31),
-  get_nutrition_targets: z5.object({ date: isoDate3 }).strict(),
+  get_nutrition_targets: z6.object({ date: isoDate3 }).strict(),
   get_food_diary: dayRange(14),
   get_weekly_nutrition_summary: dayRange(31),
-  get_body_composition: z5.object({}).strict(),
-  get_recovery_status: z5.object({}).strict(),
-  search_foods: z5.object({ query: text(2, 80), limit: z5.number().int().min(1).max(15).nullable() }).strict(),
-  calculate_nutrition_summary: z5.object({ items: z5.array(proposalLineSchema).min(1).max(40) }).strict(),
-  create_meal_proposal: z5.object({
+  get_body_composition: z6.object({}).strict(),
+  get_recovery_status: z6.object({}).strict(),
+  search_foods: z6.object({ query: text(2, 80), limit: z6.number().int().min(1).max(15).nullable() }).strict(),
+  calculate_nutrition_summary: z6.object({ items: z6.array(proposalLineSchema).min(1).max(40) }).strict(),
+  create_meal_proposal: z6.object({
     title: text(1, 120),
     rationale: text(1, 1500),
     date: isoDate3,
-    meal_slot: z5.enum(MEAL_SLOTS),
+    meal_slot: z6.enum(MEAL_SLOTS),
     meal_label: mealLabel,
-    items: z5.array(proposalLineSchema).min(1).max(15)
+    items: z6.array(proposalLineSchema).min(1).max(15)
   }).strict(),
-  create_day_template_proposal: z5.object({
+  create_day_template_proposal: z6.object({
     title: text(1, 120),
     rationale: text(1, 1500),
     name: text(1, 60),
-    category: z5.enum(DAY_CATEGORIES),
+    category: z6.enum(DAY_CATEGORIES),
     notes: text(1, 1e3).nullable(),
-    meals: z5.array(
-      z5.object({
-        meal_slot: z5.enum(MEAL_SLOTS),
+    meals: z6.array(
+      z6.object({
+        meal_slot: z6.enum(MEAL_SLOTS),
         meal_label: mealLabel,
-        items: z5.array(proposalLineSchema).min(1).max(15)
+        items: z6.array(proposalLineSchema).min(1).max(15)
       }).strict()
     ).min(2).max(8)
   }).strict(),
-  propose_target_change: z5.object({
+  propose_target_change: z6.object({
     title: text(1, 120),
     rationale: text(1, 1500),
     day_type_id: uuid2,
-    energy_kcal: z5.number().int().min(800).max(8e3).nullable(),
-    protein_g: z5.number().min(0).max(500).nullable(),
-    carbs_g: z5.number().min(0).max(1500).nullable(),
-    fat_g: z5.number().min(0).max(400).nullable(),
-    fiber_g: z5.number().min(0).max(150).nullable()
+    energy_kcal: z6.number().int().min(800).max(8e3).nullable(),
+    protein_g: z6.number().min(0).max(500).nullable(),
+    carbs_g: z6.number().min(0).max(1500).nullable(),
+    fat_g: z6.number().min(0).max(400).nullable(),
+    fiber_g: z6.number().min(0).max(150).nullable()
   }).strict(),
-  propose_memory_update: z5.object({
-    category: z5.enum(MEMORY_CATEGORIES),
+  propose_memory_update: z6.object({
+    category: z6.enum(MEMORY_CATEGORIES),
     content: text(1, 300),
     replaces_id: uuid2.nullable()
   }).strict(),
@@ -984,41 +1080,41 @@ var SESSION_TYPES = [
   ...TENNIS_SESSION_TYPES
 ];
 var STEP_KINDS = ["warmup", "run", "recovery", "cooldown", "repeat", "exercise"];
-var hhmm2 = z5.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Heure HH:MM");
-var nInt = (min, max) => z5.number().int().min(min).max(max).nullable();
+var hhmm2 = z6.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Heure HH:MM");
+var nInt = (min, max) => z6.number().int().min(min).max(max).nullable();
 var stepFields = {
   duration_s: nInt(10, 14400),
-  distance_m: z5.number().positive().max(1e5).nullable(),
+  distance_m: z6.number().positive().max(1e5).nullable(),
   pace_min_s_per_km: nInt(120, 1200),
   pace_max_s_per_km: nInt(120, 1200),
   note: text(1, 120).nullable()
 };
-var subStepSchema = z5.object({ kind: z5.enum(["warmup", "run", "recovery", "cooldown"]), ...stepFields }).strict();
-var stepSchema = z5.object({
-  kind: z5.enum(STEP_KINDS),
+var subStepSchema = z6.object({ kind: z6.enum(["warmup", "run", "recovery", "cooldown"]), ...stepFields }).strict();
+var stepSchema = z6.object({
+  kind: z6.enum(STEP_KINDS),
   ...stepFields,
   times: nInt(2, 50),
-  steps: z5.array(subStepSchema).min(1).max(10).nullable(),
+  steps: z6.array(subStepSchema).min(1).max(10).nullable(),
   exercise_id: uuid2.nullable(),
   sets: nInt(1, 20),
   reps: nInt(1, 1e3),
-  load_kg: z5.number().min(0).max(1e3).nullable(),
+  load_kg: z6.number().min(0).max(1e3).nullable(),
   rest_s: nInt(0, 3600)
 }).strict();
 var sessionFields = {
-  sport: z5.enum(SPORT_TYPES),
+  sport: z6.enum(SPORT_TYPES),
   title: text(1, 80).nullable(),
   scheduled_on: isoDate3,
   start_time: hhmm2.nullable(),
   planned_duration_min: nInt(5, 600),
-  planned_distance_m: z5.number().positive().max(1e6).nullable(),
+  planned_distance_m: z6.number().positive().max(1e6).nullable(),
   target_rpe: nInt(1, 10),
-  session_type: z5.enum(SESSION_TYPES).nullable(),
-  steps: z5.array(stepSchema).max(30),
+  session_type: z6.enum(SESSION_TYPES).nullable(),
+  steps: z6.array(stepSchema).max(30),
   notes: text(1, 1e3).nullable()
 };
-var sessionSpecSchema = z5.object(sessionFields).strict();
-var sessionUpdateSchema = z5.object({
+var sessionSpecSchema = z6.object(sessionFields).strict();
+var sessionUpdateSchema = z6.object({
   planned_session_id: uuid2,
   sport: sessionFields.sport.nullable(),
   title: sessionFields.title,
@@ -1031,25 +1127,26 @@ var sessionUpdateSchema = z5.object({
   steps: sessionFields.steps.nullable(),
   notes: sessionFields.notes
 }).strict();
-var dayTypeAssignmentSchema = z5.object({ date: isoDate3, day_type_id: uuid2 }).strict();
-var trainingChangeInputSchema = z5.object({
+var dayTypeAssignmentSchema = z6.object({ date: isoDate3, day_type_id: uuid2 }).strict();
+var trainingChangeInputSchema = z6.object({
   title: text(1, 120),
   rationale: text(1, 1500),
-  block: z5.boolean(),
-  creates: z5.array(sessionSpecSchema).max(40),
-  updates: z5.array(sessionUpdateSchema).max(20),
-  cancels: z5.array(uuid2).max(20),
+  block: z6.boolean(),
+  creates: z6.array(sessionSpecSchema).max(40),
+  updates: z6.array(sessionUpdateSchema).max(20),
+  cancels: z6.array(uuid2).max(20),
   /** Types de journée de la période (HIGH / MODERATE / LOW), inscrits avec les séances. */
-  day_types: z5.array(dayTypeAssignmentSchema).max(28).default([])
+  day_types: z6.array(dayTypeAssignmentSchema).max(28).default([])
 }).strict().refine(
   (v) => v.creates.length + v.updates.length + v.cancels.length + v.day_types.length > 0,
   "aucun changement"
 );
 var sportToolInputSchemas = {
-  get_user_profile: z5.object({}).strict(),
-  get_coach_memory: z5.object({}).strict(),
-  get_exercise_library: z5.object({}).strict(),
-  get_training_status: z5.object({}).strict(),
+  get_user_profile: z6.object({}).strict(),
+  get_coach_memory: z6.object({}).strict(),
+  get_exercise_library: z6.object({}).strict(),
+  get_training_status: z6.object({}).strict(),
+  get_recovery_data: z6.object({}).strict(),
   get_training_calendar: dayRange(62),
   get_training_history: dayRange(92),
   propose_training_change: trainingChangeInputSchema,
@@ -1057,63 +1154,63 @@ var sportToolInputSchemas = {
 };
 
 // packages/validation/src/meal-photo.ts
-import { z as z6 } from "npm:zod@4";
+import { z as z7 } from "npm:zod@4";
 var MAX_BASE64 = Math.ceil(MEAL_PHOTO_MAX_BYTES / 3) * 4;
-var mealPhotoRequestSchema = z6.object({
-  image_base64: z6.string().min(100).max(MAX_BASE64, "Photo trop lourde").regex(/^[A-Za-z0-9+/]+={0,2}$/, "Image illisible"),
-  mime: z6.enum(MEAL_PHOTO_MIME_TYPES),
-  local_date: z6.iso.date(),
-  meal_slot: z6.enum(MEAL_SLOTS),
-  meal_label: z6.string().trim().min(1).max(40).nullable().optional()
+var mealPhotoRequestSchema = z7.object({
+  image_base64: z7.string().min(100).max(MAX_BASE64, "Photo trop lourde").regex(/^[A-Za-z0-9+/]+={0,2}$/, "Image illisible"),
+  mime: z7.enum(MEAL_PHOTO_MIME_TYPES),
+  local_date: z7.iso.date(),
+  meal_slot: z7.enum(MEAL_SLOTS),
+  meal_label: z7.string().trim().min(1).max(40).nullable().optional()
 }).refine((v) => v.meal_slot === "custom" || !v.meal_label, {
   message: "Nom de prise r\xE9serv\xE9 \xE0 \xAB autre prise \xBB",
   path: ["meal_label"]
 });
-var clampNumber = (min, max, fallback) => z6.preprocess(
+var clampNumber = (min, max, fallback) => z7.preprocess(
   (v) => typeof v === "string" ? Number(v.replace(",", ".")) : v,
-  z6.number().catch(fallback).transform((n2) => Number.isFinite(n2) ? Math.min(max, Math.max(min, n2)) : fallback)
+  z7.number().catch(fallback).transform((n2) => Number.isFinite(n2) ? Math.min(max, Math.max(min, n2)) : fallback)
 );
-var shortText = (max) => z6.string().transform((s) => s.trim().replace(/\s+/g, " ").slice(0, max)).pipe(z6.string().min(1));
-var mealPhotoModelItemSchema = z6.object({
+var shortText = (max) => z7.string().transform((s) => s.trim().replace(/\s+/g, " ").slice(0, max)).pipe(z7.string().min(1));
+var mealPhotoModelItemSchema = z7.object({
   name: shortText(120),
-  search_terms: z6.array(z6.string()).catch([]).transform(
+  search_terms: z7.array(z7.string()).catch([]).transform(
     (a) => [...new Set(a.map((t) => t.trim().replace(/\s+/g, " ").slice(0, 60)).filter((t) => t.length >= 2))].slice(0, 3)
   ),
   grams: clampNumber(1, 2e3, 100),
   grams_low: clampNumber(0, 2e3, 0),
   grams_high: clampNumber(0, 2e3, 0),
   confidence: clampNumber(0, 1, 0.5),
-  packaged: z6.boolean().catch(false),
-  brand: z6.string().nullable().optional().catch(null).transform((b) => b && b.trim() ? b.trim().slice(0, 80) : null)
+  packaged: z7.boolean().catch(false),
+  brand: z7.string().nullable().optional().catch(null).transform((b) => b && b.trim() ? b.trim().slice(0, 80) : null)
 }).transform((i) => {
   const low = i.grams_low > 0 && i.grams_low <= i.grams ? i.grams_low : Math.max(1, Math.round(i.grams * 0.7));
   const high = i.grams_high >= i.grams ? i.grams_high : Math.min(2e3, Math.round(i.grams * 1.3));
   return { ...i, grams_low: low, grams_high: high };
 });
-var mealPhotoModelOutputSchema = z6.object({
-  is_food: z6.boolean().catch(true),
-  description: z6.string().catch("").transform((s) => s.trim().slice(0, 500)),
-  items: z6.array(z6.unknown()).catch([]).transform(
+var mealPhotoModelOutputSchema = z7.object({
+  is_food: z7.boolean().catch(true),
+  description: z7.string().catch("").transform((s) => s.trim().slice(0, 500)),
+  items: z7.array(z7.unknown()).catch([]).transform(
     (a) => a.map((x) => mealPhotoModelItemSchema.safeParse(x)).flatMap((r) => r.success ? [r.data] : []).slice(0, MEAL_PHOTO_MAX_ITEMS)
   ),
-  questions: z6.array(z6.string()).catch([]).transform((a) => a.map((q) => q.trim().slice(0, 200)).filter(Boolean).slice(0, 3))
+  questions: z7.array(z7.string()).catch([]).transform((a) => a.map((q) => q.trim().slice(0, 200)).filter(Boolean).slice(0, 3))
 });
-var nutrientValue = z6.number().min(0).max(1e3).nullable();
-var mealPhotoCandidateSchema = z6.discriminatedUnion("kind", [
-  z6.object({
-    kind: z6.literal("food"),
-    food_item_id: z6.uuid(),
-    name: z6.string().min(1).max(200),
-    brand: z6.string().max(80).nullable(),
-    source_code: z6.enum(["ciqual", "off", "user"])
+var nutrientValue = z7.number().min(0).max(1e3).nullable();
+var mealPhotoCandidateSchema = z7.discriminatedUnion("kind", [
+  z7.object({
+    kind: z7.literal("food"),
+    food_item_id: z7.uuid(),
+    name: z7.string().min(1).max(200),
+    brand: z7.string().max(80).nullable(),
+    source_code: z7.enum(["ciqual", "off", "user"])
   }),
-  z6.object({
-    kind: z6.literal("off"),
-    barcode: z6.string().regex(/^\d{8,14}$/),
-    name: z6.string().min(1).max(200),
-    brand: z6.string().max(80).nullable(),
-    basis: z6.enum(FOOD_BASES),
-    nutrients: z6.object({
+  z7.object({
+    kind: z7.literal("off"),
+    barcode: z7.string().regex(/^\d{8,14}$/),
+    name: z7.string().min(1).max(200),
+    brand: z7.string().max(80).nullable(),
+    basis: z7.enum(FOOD_BASES),
+    nutrients: z7.object({
       energy_kcal: nutrientValue,
       protein_g: nutrientValue,
       carbs_g: nutrientValue,
@@ -1123,36 +1220,36 @@ var mealPhotoCandidateSchema = z6.discriminatedUnion("kind", [
       fiber_g: nutrientValue,
       salt_g: nutrientValue,
       alcohol_g: nutrientValue,
-      micros: z6.record(z6.string(), z6.number())
+      micros: z7.record(z7.string(), z7.number())
     })
   })
 ]);
-var mealPhotoItemSchema = z6.object({
-  label: z6.string().min(1).max(120),
-  grams: z6.number().min(1).max(2e3),
-  grams_low: z6.number().min(1).max(2e3),
-  grams_high: z6.number().min(1).max(2e3),
-  confidence: z6.number().min(0).max(1),
-  packaged: z6.boolean(),
-  candidates: z6.array(mealPhotoCandidateSchema).max(MEAL_PHOTO_MAX_CANDIDATES)
+var mealPhotoItemSchema = z7.object({
+  label: z7.string().min(1).max(120),
+  grams: z7.number().min(1).max(2e3),
+  grams_low: z7.number().min(1).max(2e3),
+  grams_high: z7.number().min(1).max(2e3),
+  confidence: z7.number().min(0).max(1),
+  packaged: z7.boolean(),
+  candidates: z7.array(mealPhotoCandidateSchema).max(MEAL_PHOTO_MAX_CANDIDATES)
 });
 
 // packages/validation/src/coach-document.ts
-import { z as z7 } from "npm:zod@4";
+import { z as z8 } from "npm:zod@4";
 var MAX_BASE642 = Math.ceil(COACH_DOCUMENT_MAX_BYTES / 3) * 4;
-var coachDocumentRequestSchema = z7.object({
-  coach: z7.enum(COACH_KINDS),
-  name: z7.string().trim().min(1).max(200).transform((s) => [...s].filter((c) => c.charCodeAt(0) >= 32).join("")),
-  mime: z7.enum(COACH_DOCUMENT_MIME_TYPES),
-  data_base64: z7.string().min(4).max(MAX_BASE642, "Document trop lourd (5 Mo au plus)").regex(/^[A-Za-z0-9+/]+={0,2}$/, "Document illisible")
+var coachDocumentRequestSchema = z8.object({
+  coach: z8.enum(COACH_KINDS),
+  name: z8.string().trim().min(1).max(200).transform((s) => [...s].filter((c) => c.charCodeAt(0) >= 32).join("")),
+  mime: z8.enum(COACH_DOCUMENT_MIME_TYPES),
+  data_base64: z8.string().min(4).max(MAX_BASE642, "Document trop lourd (5 Mo au plus)").regex(/^[A-Za-z0-9+/]+={0,2}$/, "Document illisible")
 });
-var clean = (max) => z7.string().catch("").transform((s) => s.trim().slice(0, max));
-var coachDocumentModelOutputSchema = z7.object({
-  readable: z7.boolean().catch(true),
-  kind: z7.enum(COACH_DOCUMENT_KINDS).catch("other"),
+var clean = (max) => z8.string().catch("").transform((s) => s.trim().slice(0, max));
+var coachDocumentModelOutputSchema = z8.object({
+  readable: z8.boolean().catch(true),
+  kind: z8.enum(COACH_DOCUMENT_KINDS).catch("other"),
   title: clean(120),
   summary: clean(600),
-  text: z7.string().catch("").transform((s) => s.replace(/\r\n/g, "\n").trim())
+  text: z8.string().catch("").transform((s) => s.replace(/\r\n/g, "\n").trim())
 });
 
 // packages/api-client/src/profile.ts
@@ -1677,8 +1774,142 @@ function createNutritionService(client) {
   };
 }
 
-// packages/api-client/src/body.ts
+// packages/api-client/src/integrations.ts
+var SOURCE_ROW_LABELS = {
+  health_connect: "Health Connect",
+  healthkit: "Apple Sant\xE9",
+  file_import: "Fichiers FIT / TCX"
+};
 function unwrap5({ data, error }) {
+  if (error) throw error;
+  return data;
+}
+function createIntegrationService(client) {
+  return {
+    async listSources() {
+      return await client.from("data_sources").select("*").order("created_at").then(unwrap5);
+    },
+    /** Enregistre la connexion d'une source et les autorisations accordées sur l'appareil. */
+    async saveSource(source, grantedScopes, isActive = true) {
+      importSourceSchema.parse(source);
+      await client.from("data_sources").upsert(
+        {
+          source_type: source,
+          label: SOURCE_ROW_LABELS[source],
+          granted_scopes: [...grantedScopes].slice(0, 40),
+          is_active: isActive
+        },
+        { onConflict: "user_id,source_type,label" }
+      ).then(unwrap5);
+    },
+    async listBatches(limit = 30) {
+      return await client.from("import_batches").select("*").order("created_at", { ascending: false }).limit(limit).then(unwrap5);
+    },
+    /** Liens d'import d'une activité (provenance affichée sur la fiche). */
+    async listActivityImports(activityId) {
+      return await client.from("activity_imports").select("*").eq("activity_id", activityId).order("imported_at").then(unwrap5);
+    },
+    /**
+     * Activités et liens d'import d'une fenêtre (instants ISO), pour la détection des doublons.
+     * La FC n'est jointe qu'avec le consentement santé (la RLS masque sinon activity_health).
+     */
+    async dedupContext(fromIso, toIso) {
+      const [activities, health, known] = await Promise.all([
+        client.from("activities").select(
+          "id, sport, started_at, duration_s, source_type, external_id, title, distance_m, elevation_gain_m, avg_cadence_spm, energy_kcal"
+        ).gte("started_at", fromIso).lte("started_at", toIso).limit(2e3).then(unwrap5),
+        client.from("activity_health").select("activity_id, avg_hr, max_hr, activities!inner(started_at)").gte("activities.started_at", fromIso).lte("activities.started_at", toIso).limit(2e3).then(unwrap5),
+        client.from("activity_imports").select("source_type, external_id").gte("started_at", fromIso).lte("started_at", toIso).limit(5e3).then(unwrap5)
+      ]);
+      const hr = new Map(
+        health.map(
+          (h) => [h.activity_id, h]
+        )
+      );
+      const existing = activities.map((a) => ({
+        ...a,
+        distance_m: a.distance_m === null ? null : Number(a.distance_m),
+        elevation_gain_m: a.elevation_gain_m === null ? null : Number(a.elevation_gain_m),
+        avg_hr: hr.get(a.id)?.avg_hr ?? null,
+        max_hr: hr.get(a.id)?.max_hr ?? null
+      }));
+      return {
+        existing,
+        known
+      };
+    },
+    /** Envoie un lot confirmé. Validé par Zod avant l'envoi ; la base revérifie tout. */
+    async importBatch(source, payload, opts) {
+      const s = importSourceSchema.parse(source);
+      const p = importPayloadSchema.parse(payload);
+      const data = await client.rpc("import_health_data", {
+        p_source: s,
+        p_payload: p,
+        p_timezone: opts.timezone,
+        p_label: opts.label ?? null
+      }).then(unwrap5);
+      return data;
+    },
+    /** Supprime tout ce qu'une source a importé (restaure les saisies qu'elle avait complétées). */
+    async deleteImportedData(source) {
+      const data = await client.rpc("delete_imported_data", { p_source: importSourceSchema.parse(source) }).then(unwrap5);
+      return data;
+    },
+    /**
+     * Données saisies dans Tandem depuis une date, à écrire dans Health Connect : séances,
+     * mesures corporelles (RLS : avec le consentement santé), aliments notés, eau, et les
+     * séances déjà liées à un import Health Connect (jamais réécrites).
+     */
+    async exportContext(fromIso, fromDate) {
+      const DAY = 864e5;
+      const linkFrom = new Date(Date.parse(fromIso) - DAY).toISOString();
+      const [activities, links, measurements, foodEntries, hydration] = await Promise.all([
+        client.from("activities").select(
+          "id, sport, title, started_at, duration_s, distance_m, energy_kcal, notes, source_type, updated_at"
+        ).gte("started_at", fromIso).limit(2e3).then(unwrap5),
+        client.from("activity_imports").select("activity_id").eq("source_type", "health_connect").gte("started_at", linkFrom).limit(5e3).then(unwrap5),
+        client.from("body_measurements").select("id, measured_at, weight_kg, body_fat_pct, source_type, created_at").gte("measured_at", fromIso).limit(2e3).then(unwrap5),
+        client.from("food_entries").select(
+          "id, local_date, meal_slot, consumed_time, name, energy_kcal, protein_g, carbs_g, sugars_g, fat_g, sat_fat_g, fiber_g, salt_g, validation_status, updated_at"
+        ).gte("local_date", fromDate).limit(5e3).then(unwrap5),
+        client.from("hydration_logs").select("id, local_date, volume_ml, created_at").gte("local_date", fromDate).limit(5e3).then(unwrap5)
+      ]);
+      const num4 = (v) => v === null || v === void 0 ? null : Number(v);
+      return {
+        activities: activities.map((a) => ({
+          ...a,
+          distance_m: num4(a.distance_m),
+          energy_kcal: num4(a.energy_kcal)
+        })),
+        hcLinkedActivityIds: links.map((l) => l.activity_id).filter((id) => id !== null),
+        measurements: measurements.map((m) => ({
+          ...m,
+          weight_kg: num4(m.weight_kg),
+          body_fat_pct: num4(m.body_fat_pct)
+        })),
+        foodEntries: foodEntries.map((f) => ({
+          ...f,
+          energy_kcal: num4(f.energy_kcal),
+          protein_g: num4(f.protein_g),
+          carbs_g: num4(f.carbs_g),
+          sugars_g: num4(f.sugars_g),
+          fat_g: num4(f.fat_g),
+          sat_fat_g: num4(f.sat_fat_g),
+          fiber_g: num4(f.fiber_g),
+          salt_g: num4(f.salt_g)
+        })),
+        hydration
+      };
+    },
+    /** Nuits mesurées (vide sans consentement santé : la RLS masque les lignes). */
+    async listSleep(from, to) {
+      return await client.from("sleep_records").select("*").gte("local_date", from).lte("local_date", to).order("local_date").then(unwrap5);
+    }
+  };
+}
+
+// packages/api-client/src/body.ts
+function unwrap6({ data, error }) {
   if (error) throw error;
   return data;
 }
@@ -1701,19 +1932,19 @@ function createBodyService(client) {
   return {
     /** Mesures depuis `fromIso` (incluse), de la plus ancienne à la plus récente. */
     async listMeasurements(fromIso) {
-      const rows = await client.from("body_measurements").select("*").gte("measured_at", fromIso).order("measured_at").limit(2e3).then(unwrap5);
+      const rows = await client.from("body_measurements").select("*").gte("measured_at", fromIso).order("measured_at").limit(2e3).then(unwrap6);
       return rows.map(normalize);
     },
     async addMeasurement(input) {
       const { measured_at, ...v } = bodyMeasurementInputSchema.parse(input);
       const row = measured_at ? { ...v, measured_at } : v;
-      await client.from("body_measurements").insert(row).then(unwrap5);
+      await client.from("body_measurements").insert(row).then(unwrap6);
     },
     async deleteMeasurement(id) {
-      await client.from("body_measurements").delete().eq("id", id).then(unwrap5);
+      await client.from("body_measurements").delete().eq("id", id).then(unwrap6);
     },
     async getGoal() {
-      const row = await client.from("body_composition_goals").select("*").maybeSingle().then(unwrap5);
+      const row = await client.from("body_composition_goals").select("*").maybeSingle().then(unwrap6);
       return row ? {
         ...row,
         target_weight_kg: row.target_weight_kg == null ? null : Number(row.target_weight_kg),
@@ -1725,11 +1956,11 @@ function createBodyService(client) {
     async saveGoal(input, exists) {
       const v = bodyGoalInputSchema.parse(input);
       if (exists)
-        await client.from("body_composition_goals").update(v).not("user_id", "is", null).then(unwrap5);
-      else await client.from("body_composition_goals").insert(v).then(unwrap5);
+        await client.from("body_composition_goals").update(v).not("user_id", "is", null).then(unwrap6);
+      else await client.from("body_composition_goals").insert(v).then(unwrap6);
     },
     async deleteGoal() {
-      await client.from("body_composition_goals").delete().not("user_id", "is", null).then(unwrap5);
+      await client.from("body_composition_goals").delete().not("user_id", "is", null).then(unwrap6);
     }
   };
 }
@@ -4546,6 +4777,7 @@ function validateNutritionPlanProposal(input, ctx) {
 
 // packages/recovery-engine/src/algorithms.ts
 var LOAD_METRICS_ALGORITHM = { id: "recovery.load_metrics", version: "1.0.0" };
+var BASELINES_ALGORITHM = { id: "recovery.baselines", version: "1.0.0" };
 var READINESS_ALGORITHM = { id: "recovery.readiness", version: "1.1.0" };
 
 // packages/recovery-engine/src/load-metrics.ts
@@ -4763,7 +4995,7 @@ function assessReadiness(input) {
         values: { sleepQuality: today.sleep_quality }
       });
     }
-  } else {
+  } else if (!input.measuredOnly) {
     signals.push({
       code: "checkin_missing",
       level: "info",
@@ -4963,6 +5195,42 @@ function assessReadiness(input) {
     completeness: roundTo(expected.filter(Boolean).length / expected.length, 2),
     warnings: []
   };
+}
+
+// packages/recovery-engine/src/sleep.ts
+function applyMeasuredSleep(checkins, sleeps, priority = DEFAULT_SOURCE_PRIORITY.sleep) {
+  const rank2 = (s) => {
+    const i = priority.indexOf(s);
+    return i === -1 ? priority.length : i;
+  };
+  const best = /* @__PURE__ */ new Map();
+  for (const s of sleeps) {
+    const cur = best.get(s.local_date);
+    if (!cur || rank2(s.source_type) < rank2(cur.source_type) || rank2(s.source_type) === rank2(cur.source_type) && s.asleep_min > cur.asleep_min) {
+      best.set(s.local_date, s);
+    }
+  }
+  const out = checkins.map((c) => {
+    const m = best.get(c.local_date);
+    if (!m) return { ...c, sleep_source: "declared" };
+    best.delete(c.local_date);
+    return { ...c, sleep_duration_min: m.asleep_min, sleep_source: "measured" };
+  });
+  for (const m of best.values()) {
+    out.push({
+      local_date: m.local_date,
+      sleep_duration_min: m.asleep_min,
+      sleep_quality: null,
+      fatigue: null,
+      stress: null,
+      soreness: null,
+      sleep_source: "measured",
+      measured_only: true
+    });
+  }
+  return out.sort(
+    (a, b) => a.local_date < b.local_date ? -1 : a.local_date > b.local_date ? 1 : 0
+  );
 }
 
 // packages/training-engine/src/algorithms.ts
@@ -5192,7 +5460,8 @@ function trainingStatus(input) {
     metrics: input.metrics,
     srpe,
     missingRpe: missing.length,
-    sensitivity: input.sensitivity
+    sensitivity: input.sensitivity,
+    measuredOnly: input.measuredOnly ?? false
   }).value;
   return {
     today,
@@ -6386,14 +6655,14 @@ function parseAllowedOrigins(raw) {
   return (raw ?? "http://localhost:8081").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
 }
 var escape = (s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-function originAllowed(origin, allowed) {
-  if (!origin) return false;
+function originAllowed(origin2, allowed) {
+  if (!origin2) return false;
   return allowed.some(
-    (p) => p.includes("*") ? new RegExp(`^${p.split("*").map(escape).join("[a-z0-9-]+")}$`, "i").test(origin) : p === origin
+    (p) => p.includes("*") ? new RegExp(`^${p.split("*").map(escape).join("[a-z0-9-]+")}$`, "i").test(origin2) : p === origin2
   );
 }
-function allowOriginHeader(origin, allowed) {
-  if (originAllowed(origin, allowed)) return origin;
+function allowOriginHeader(origin2, allowed) {
+  if (originAllowed(origin2, allowed)) return origin2;
   return allowed.find((p) => !p.includes("*")) ?? "";
 }
 
@@ -6405,7 +6674,7 @@ var COACH_DEFAULT_LIMITS = {
   retentionMonths: 12
 };
 function envFrom(get) {
-  const int = (k, d) => {
+  const int2 = (k, d) => {
     const v = Number(get(k));
     return Number.isFinite(v) && v > 0 ? Math.floor(v) : d;
   };
@@ -6417,8 +6686,8 @@ function envFrom(get) {
     model: get("COACH_MODEL") || null,
     fallbackModels: modelList(get("GEMINI_FALLBACK_MODELS")),
     disabled: get("COACH_DISABLED") === "true",
-    dailyMessageLimit: int("COACH_DAILY_MESSAGES", COACH_DEFAULT_LIMITS.dailyMessages),
-    monthlyTokenLimit: int("COACH_MONTHLY_TOKENS", COACH_DEFAULT_LIMITS.monthlyTokens),
+    dailyMessageLimit: int2("COACH_DAILY_MESSAGES", COACH_DEFAULT_LIMITS.dailyMessages),
+    monthlyTokenLimit: int2("COACH_MONTHLY_TOKENS", COACH_DEFAULT_LIMITS.monthlyTokens),
     allowedOrigins: parseAllowedOrigins(get("ALLOWED_ORIGINS"))
   };
 }
@@ -6452,6 +6721,19 @@ function autoReviewTitle(week) {
   const d = /* @__PURE__ */ new Date(`${week}T12:00:00Z`);
   const day = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
   return `Bilan de la semaine du ${day}`;
+}
+var BRIEF_FORMAT = "Format : 3 \xE0 5 phrases courtes en texte simple (pas de titre, pas de liste \xE0 puces, pas de gras), lues sur une carte de l\u2019Accueil. Premi\xE8re phrase : le verdict du jour. Cite les chiffres lus dans les outils, compare-les aux r\xE9f\xE9rences personnelles de l\u2019utilisateur, jamais \xE0 une norme. Ne propose aucune carte ; si un changement de programme ou d\u2019objectif para\xEEt utile, dis-le en une phrase et invite \xE0 en parler avec toi.";
+var BRIEF_INSTRUCTIONS = {
+  form: "Synth\xE8se de l\u2019\xE9tat de forme du jour, pr\xE9par\xE9e automatiquement par l\u2019app. Lis get_recovery_data (sommeil des derni\xE8res nuits, FC de repos, VFC et pas mesur\xE9s par la montre via Health Connect, compar\xE9s \xE0 leurs r\xE9f\xE9rences), get_training_status (charge r\xE9cente et habituelle) et get_training_calendar sur les 7 derniers jours et les 2 prochains (s\xE9ances faites et pr\xE9vues). Rapproche la r\xE9cup\xE9ration mesur\xE9e des s\xE9ances pass\xE9es et de celles pr\xE9vues aujourd\u2019hui et demain : dis si la s\xE9ance du jour reste adapt\xE9e (intensit\xE9, dur\xE9e) ou s\u2019il vaut mieux l\u2019all\xE9ger. Sans mesure de sommeil ni de r\xE9cup\xE9ration r\xE9cente, dis-le simplement et base-toi sur la charge. Il n\u2019y a plus de questionnaire de ressenti : ne le demande pas.",
+  training: "Bilan entra\xEEnement du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. R\xE9sume la r\xE9gularit\xE9 et la charge (pr\xE9vu / r\xE9alis\xE9, s\xE9ances import\xE9es de la montre comprises), signale une s\xE9ance sans effort not\xE9, puis donne la prochaine s\xE9ance et une piste concr\xE8te. Le premier jour de la semaine, fais aussi le point sur la semaine \xE9coul\xE9e.",
+  nutrition: "Bilan alimentation du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_nutrition_targets, get_food_diary pour hier et aujourd\u2019hui, get_weekly_nutrition_summary sur les 7 derniers jours, get_training_schedule (s\xE9ances d\u2019hier, d\u2019aujourd\u2019hui et de demain) et get_body_composition (poids import\xE9). Dis comment s\u2019est pass\xE9e la journ\xE9e d\u2019hier par rapport aux objectifs (\xE9nergie, prot\xE9ines, glucides), ce que la journ\xE9e d\u2019aujourd\u2019hui demande compte tenu des s\xE9ances, et une piste concr\xE8te pour le prochain repas. Si rien n\u2019est not\xE9, ne le reproche pas : rappelle simplement l\u2019objectif du jour."
+};
+function briefContext(brief, today, refresh) {
+  return [
+    `${BRIEF_INSTRUCTIONS[brief]} (l\u2019utilisateur ne l\u2019a pas tap\xE9 ; jour : ${today}).`,
+    refresh ? "Actualisation : de nouvelles donn\xE9es sont arriv\xE9es depuis ta synth\xE8se pr\xE9c\xE9dente ; relis les outils et donne la synth\xE8se compl\xE8te \xE0 jour, en disant ce qui a chang\xE9." : "",
+    BRIEF_FORMAT
+  ].filter(Boolean).join("\n");
 }
 function turnContext(today, req) {
   const d = /* @__PURE__ */ new Date(`${today}T12:00:00Z`);
@@ -6567,9 +6849,9 @@ function createCoachHandler(deps, spec) {
   }));
   const serviceClient = deps.createServiceClient ?? (() => createClient(env.supabaseUrl, env.serviceRoleKey, { auth: { persistSession: false } }));
   const cors = (req) => {
-    const origin = req.headers.get("origin") ?? "";
+    const origin2 = req.headers.get("origin") ?? "";
     return {
-      "Access-Control-Allow-Origin": allowOriginHeader(origin, env.allowedOrigins),
+      "Access-Control-Allow-Origin": allowOriginHeader(origin2, env.allowedOrigins),
       "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       Vary: "Origin"
@@ -6625,28 +6907,48 @@ function createCoachHandler(deps, spec) {
       profile?.timezone ?? "Europe/Paris"
     );
     let autoWeek = null;
+    let brief = null;
+    let briefConversation = null;
+    if (body.brief && !body.automatic) return fail(req, 400, "VALIDATION_ERROR", ["brief"]);
     if (body.automatic) {
-      if (body.conversation_id || body.document_ids?.length || body.preset !== "weekly_review")
+      if (body.conversation_id || body.document_ids?.length)
         return fail(req, 400, "VALIDATION_ERROR", ["automatic"]);
+      if (body.brief ? body.preset : body.preset !== "weekly_review")
+        return fail(req, 400, "VALIDATION_ERROR", ["automatic"]);
+      if (body.brief && COACH_BRIEF_COACH[body.brief] !== spec.kind)
+        return fail(req, 400, "VALIDATION_ERROR", ["brief"]);
       const { data: prefs } = await client.from("user_preferences").select("week_starts_on, coach_auto_review").eq("user_id", userId).maybeSingle();
       const pr = prefs;
       if (pr?.coach_auto_review === false) return fail(req, 409, "ALREADY_DONE");
-      autoWeek = autoReviewWeek(today, pr?.week_starts_on === 7 ? 7 : 1);
-      const { data: done } = await service.from("coach_conversations").select("id").eq("user_id", userId).eq("coach", spec.kind).eq("origin", "auto_weekly").eq("review_week", autoWeek).maybeSingle();
-      if (done) return fail(req, 409, "ALREADY_DONE");
+      if (body.brief) {
+        brief = body.brief;
+        const { data: existing } = await service.from("coach_conversations").select("id").eq("user_id", userId).eq("origin", "auto_daily").eq("brief", brief).eq("brief_date", today).maybeSingle();
+        if (existing) {
+          briefConversation = existing.id;
+          const { count } = await service.from("coach_messages").select("id", { count: "exact", head: true }).eq("conversation_id", briefConversation).eq("role", "assistant").eq("status", "complete");
+          if ((count ?? 0) >= COACH_BRIEF_MAX_PER_DAY) return fail(req, 409, "ALREADY_DONE");
+        }
+      } else {
+        autoWeek = autoReviewWeek(today, pr?.week_starts_on === 7 ? 7 : 1);
+        const { data: done } = await service.from("coach_conversations").select("id").eq("user_id", userId).eq("coach", spec.kind).eq("origin", "auto_weekly").eq("review_week", autoWeek).maybeSingle();
+        if (done) return fail(req, 409, "ALREADY_DONE");
+      }
     }
     let conversationId = body.conversation_id ?? null;
-    if (conversationId) {
+    if (briefConversation) {
+      conversationId = briefConversation;
+    } else if (conversationId) {
       const { data: conv } = await client.from("coach_conversations").select("id").eq("id", conversationId).eq("coach", spec.kind).maybeSingle();
       if (!conv) return fail(req, 400, "VALIDATION_ERROR", ["conversation_id"]);
     } else {
       const { data: conv, error } = await service.from("coach_conversations").insert({
         user_id: userId,
         coach: spec.kind,
-        title: autoWeek ? autoReviewTitle(autoWeek) : body.message.slice(0, 80),
-        ...autoWeek ? { origin: "auto_weekly", review_week: autoWeek } : {}
+        title: brief ? coachBriefTitle(brief, today) : autoWeek ? autoReviewTitle(autoWeek) : body.message.slice(0, 80),
+        ...autoWeek ? { origin: "auto_weekly", review_week: autoWeek } : {},
+        ...brief ? { origin: "auto_daily", brief, brief_date: today } : {}
       }).select("id").single();
-      if (autoWeek && error?.code === "23505") return fail(req, 409, "ALREADY_DONE");
+      if ((autoWeek || brief) && error?.code === "23505") return fail(req, 409, "ALREADY_DONE");
       if (error || !conv) {
         console.error("coach conversation insert failed", error?.code ?? "no-row", error?.message);
         return fail(req, 500, "INTERNAL_ERROR");
@@ -6678,7 +6980,7 @@ function createCoachHandler(deps, spec) {
     });
     const { data: convDocs } = await service.from("coach_documents").select("name, kind, title, content, truncated, created_at").eq("conversation_id", convId).order("created_at", { ascending: false }).limit(COACH_DOCUMENT_MAX_PER_MESSAGE);
     const documentsBlock = documentsContext(convDocs ?? []);
-    const autoBlock = autoWeek ? `Bilan pr\xE9par\xE9 automatiquement par l\u2019app (l\u2019utilisateur ne l\u2019a pas tap\xE9) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette p\xE9riode-l\xE0 (pas les 7 derniers jours). Commence par une phrase qui dit que c\u2019est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concr\xE8te pour la semaine qui vient.` : "";
+    const autoBlock = brief ? briefContext(brief, today, history.length > 0) : autoWeek ? `Bilan pr\xE9par\xE9 automatiquement par l\u2019app (l\u2019utilisateur ne l\u2019a pas tap\xE9) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette p\xE9riode-l\xE0 (pas les 7 derniers jours). Commence par une phrase qui dit que c\u2019est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concr\xE8te pour la semaine qui vient.` : "";
     const proposalCols = "coach, kind, status, title, created_at, decided_at";
     const { data: ownProposals } = await service.from("coach_proposals").select(proposalCols).eq("user_id", userId).eq("conversation_id", convId).order("created_at", { ascending: false }).limit(PROPOSAL_CONTEXT.conversation);
     const since = new Date(at);
@@ -6712,7 +7014,7 @@ function createCoachHandler(deps, spec) {
     });
     const apiKey = env.apiKey;
     const model = (deps.createModel ?? ((e) => createModel(e.provider, apiKey, e.model, e.fallbackModels)))(env);
-    const effort = body.preset === "weekly_review" ? "high" : "medium";
+    const effort = body.preset === "weekly_review" && !brief ? "high" : "medium";
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
@@ -6833,6 +7135,7 @@ function createSupabaseSportData(client, userId) {
   const training = createTrainingService(client);
   const recovery = createRecoveryService(client);
   const nutrition = createNutritionService(client);
+  const integrations = createIntegrationService(client);
   return {
     profile: () => profile.load(),
     constraints: () => profile.listConstraints(),
@@ -6847,6 +7150,8 @@ function createSupabaseSportData(client, userId) {
     sets: () => training.listSets(),
     checkins: (from, to) => recovery.listCheckins(from, to),
     metrics: (from, to) => recovery.listMetrics(from, to),
+    sleep: (from, to) => integrations.listSleep(from, to),
+    entries: (from, to) => nutrition.listEntries(from, to),
     async nutritionDays(from, to) {
       const [plan, types] = await Promise.all([
         nutrition.listPlan(from, to),
@@ -6891,7 +7196,7 @@ function plannedInfo(p) {
 }
 
 // packages/ai-engine/src/sport-coach/prompt.ts
-var SPORT_PROMPT = { id: "coach.sport_prompt", version: "1.4.0" };
+var SPORT_PROMPT = { id: "coach.sport_prompt", version: "1.5.0" };
 var SPORT_COACH_SYSTEM = `Tu es le coach sportif de Tandem, une application qui accompagne des sportifs amateurs (course \xE0 pied, musculation, tennis, et d'autres sports) dans leur entra\xEEnement et leur alimentation. Tu parles fran\xE7ais et tu tutoies l'utilisateur, avec un ton calme, concret et encourageant, sans jugement.
 
 ## Ton r\xF4le
@@ -6901,7 +7206,8 @@ Tu aides \xE0 planifier et organiser l'entra\xEEnement : bilan de la charge et d
 L'application a des moteurs d\xE9terministes (charge d'entra\xEEnement, r\xE9cup\xE9ration, \xE9tat du jour). Ils calculent ; toi, tu interpr\xE8tes et tu proposes.
 - N'\xE9cris jamais un chiffre de charge, de rapport aigu/chronique, de moyenne, de record ou de tendance qui ne vient pas d'un r\xE9sultat d'outil de cette conversation ou du message de l'utilisateur. Pas de calcul de t\xEAte.
 - Les dur\xE9es, allures, s\xE9ries et r\xE9p\xE9titions que tu proposes sont des recommandations : pr\xE9sente-les comme telles. Les allures se fondent sur l'historique (get_training_history) ; sans historique, propose des allures en ressenti (\xAB facile, tu peux parler \xBB) plut\xF4t qu'en chiffres.
-- Distingue ce qui est mesur\xE9 ou saisi (s\xE9ances, check-ins), ce qui est estim\xE9 (charge, \xE9tat du jour) et ce qui est une recommandation. Si une donn\xE9e manque (effort non not\xE9, pas de check-in), dis-le et propose de la compl\xE9ter.
+- Distingue ce qui est mesur\xE9 ou saisi (s\xE9ances, sommeil et r\xE9cup\xE9ration de la montre), ce qui est estim\xE9 (charge, \xE9tat du jour) et ce qui est une recommandation. Si une donn\xE9e manque (effort non not\xE9, pas de mesure de sommeil), dis-le et propose de la compl\xE9ter.
+- La forme se juge sur des donn\xE9es mesur\xE9es : sommeil, FC de repos et VFC import\xE9s de la montre via Health Connect (get_recovery_data), compar\xE9s aux r\xE9f\xE9rences personnelles, et la charge des s\xE9ances. L'application ne propose plus de questionnaire de ressenti : ne le demande pas ; si l'utilisateur te d\xE9crit ses sensations, tiens-en compte.
 
 ## Outils
 - Avant de proposer, lis le profil (niveau, sports, jours disponibles, mat\xE9riel), l'\xE9tat d'entra\xEEnement (get_training_status), le calendrier (get_training_calendar) et, si utile, l'historique et la m\xE9moire du coach.
@@ -6939,6 +7245,8 @@ var km = (m) => m == null ? null : Math.round(m / 100) / 10;
 var minutes = (s) => Math.round(s / 60);
 var pace = (sPerKm) => sPerKm == null ? null : `${Math.floor(sPerKm / 60)}:${String(Math.round(sPerKm % 60)).padStart(2, "0")}/km`;
 var STATUS_WINDOW_DAYS = 90;
+var RECOVERY_DAYS = 14;
+var FOOD_DAYS = 3;
 function createSportToolbox(opts) {
   const { data, today } = opts;
   const memo = /* @__PURE__ */ new Map();
@@ -6951,19 +7259,28 @@ function createSportToolbox(opts) {
   const exercises = () => once("exercises", () => data.exercises());
   const dayTypes = () => once("dayTypes", () => Promise.resolve(data.dayTypes?.() ?? []).catch(() => []));
   const nutritionDays = (from, to) => Promise.resolve(data.nutritionDays?.(from, to) ?? []).catch(() => []);
+  const sleeps = () => once(
+    "sleep",
+    () => Promise.resolve(data.sleep?.(addDays(today, -STATUS_WINDOW_DAYS), today) ?? []).catch(
+      () => []
+    )
+  );
+  const rawMetrics90 = () => once("rawMetrics", () => data.metrics(addDays(today, -STATUS_WINDOW_DAYS), today));
+  const metrics90 = () => once("metrics", async () => mergeMetricsByDay(await rawMetrics90()));
   const status = () => once("status", async () => {
     const from = addDays(today, -STATUS_WINDOW_DAYS);
-    const [p, acts, checkins, metrics] = await Promise.all([
+    const [p, acts, nights, metrics] = await Promise.all([
       profile(),
       data.activities(from, today),
-      data.checkins(from, today),
-      data.metrics(from, today)
+      sleeps(),
+      metrics90()
     ]);
     return trainingStatus({
       today,
       activities: acts,
-      checkins,
-      metrics: mergeMetricsByDay(metrics),
+      checkins: applyMeasuredSleep([], nights),
+      metrics,
+      measuredOnly: true,
       sensitivity: p.training.load_sensitivity ?? "standard"
     });
   });
@@ -7033,6 +7350,95 @@ function createSportToolbox(opts) {
         }))
       };
     },
+    async get_recovery_data() {
+      const p = await profile();
+      if (!p.healthConsent)
+        return {
+          available: false,
+          reason: "Consentement sant\xE9 non donn\xE9 : sommeil, FC de repos et VFC ne sont pas visibles. L\u2019utilisateur peut l\u2019activer dans Profil > Confidentialit\xE9."
+        };
+      const from = addDays(today, -(RECOVERY_DAYS - 1));
+      const foodFrom = addDays(today, -(FOOD_DAYS - 1));
+      const [nights, metrics, raw, entries] = await Promise.all([
+        sleeps(),
+        metrics90(),
+        rawMetrics90(),
+        Promise.resolve(data.entries?.(foodFrom, today) ?? []).catch(() => [])
+      ]);
+      const sleepByDay = applyMeasuredSleep([], nights);
+      const days = Array.from({ length: RECOVERY_DAYS }, (_, i) => addDays(from, i));
+      const nightOf = (d) => nights.filter((n2) => n2.local_date === d).sort((a, b) => b.asleep_min - a.asleep_min)[0];
+      const metricOf = (d) => metrics.find((m) => m.local_date === d);
+      const stepsOf = (d) => raw.filter((m) => m.local_date === d && m.steps != null).reduce((max, m) => Math.max(max ?? 0, m.steps), null);
+      const base = (points, min) => {
+        const b = personalBaseline(points, today, min);
+        return b ? { reference: b.mean, last_7_days: b.recent, today: b.today, days: b.n } : null;
+      };
+      const r12 = (v) => Math.round(v * 10) / 10;
+      return {
+        available: true,
+        date: today,
+        nights: days.flatMap((d) => {
+          const n2 = nightOf(d);
+          const m = metricOf(d);
+          const steps = stepsOf(d);
+          if (!n2 && m?.resting_hr == null && m?.hrv_rmssd_ms == null && steps == null) return [];
+          return [
+            {
+              date: d,
+              asleep_min: n2?.asleep_min ?? null,
+              deep_min: n2?.deep_min ?? null,
+              rem_min: n2?.rem_min ?? null,
+              awake_min: n2?.awake_min ?? null,
+              resting_hr: m?.resting_hr ?? null,
+              hrv_rmssd_ms: m?.hrv_rmssd_ms == null ? null : r12(Number(m.hrv_rmssd_ms)),
+              steps,
+              source: n2?.source_type ?? m?.source_type ?? null
+            }
+          ];
+        }),
+        steps_reference: base(
+          raw.flatMap((m) => m.steps == null ? [] : [{ date: m.local_date, value: m.steps }]),
+          MIN_BASELINE_DAYS.sleep
+        ),
+        baselines: {
+          sleep_min: base(
+            sleepByDay.flatMap(
+              (c) => c.sleep_duration_min == null ? [] : [{ date: c.local_date, value: c.sleep_duration_min }]
+            ),
+            MIN_BASELINE_DAYS.sleep
+          ),
+          resting_hr: base(
+            metrics.flatMap(
+              (m) => m.resting_hr == null ? [] : [{ date: m.local_date, value: m.resting_hr }]
+            ),
+            MIN_BASELINE_DAYS.restingHr
+          ),
+          hrv_rmssd_ms: base(
+            metrics.flatMap(
+              (m) => m.hrv_rmssd_ms == null ? [] : [{ date: m.local_date, value: Number(m.hrv_rmssd_ms) }]
+            ),
+            MIN_BASELINE_DAYS.hrv
+          )
+        },
+        food_last_days: Array.from({ length: FOOD_DAYS }, (_, i) => addDays(foodFrom, i)).map(
+          (d) => {
+            const day = entries.filter((e) => e.local_date === d);
+            if (!day.length) return { date: d, logged: false };
+            const t = dayTotals(day);
+            return {
+              date: d,
+              logged: true,
+              energy_kcal: t.energy_kcal == null ? null : Math.round(t.energy_kcal),
+              protein_g: t.protein_g == null ? null : r12(t.protein_g),
+              carbs_g: t.carbs_g == null ? null : r12(t.carbs_g)
+            };
+          }
+        ),
+        note: "R\xE9f\xE9rences : moyenne des 60 jours qui pr\xE9c\xE8dent les 7 derniers (null tant qu\u2019il n\u2019y a pas assez de mesures). Journ\xE9e du jour en cours : peut \xEAtre incompl\xE8te.",
+        algorithms: [tag3(BASELINES_ALGORITHM), tag3(DAY_TOTALS_ALGORITHM)]
+      };
+    },
     async get_training_status() {
       const s = await status();
       const r = s.readiness;
@@ -7040,7 +7446,6 @@ function createSportToolbox(opts) {
         date: today,
         readiness: {
           level: r.level,
-          checkin_today: r.hasCheckinToday,
           signals: r.signals.map((x) => ({
             code: x.code,
             level: x.level,
@@ -7331,6 +7736,11 @@ var SPORT_COACH_TOOLS = [
   tool(
     "get_training_status",
     "\xC9tat d\u2019entra\xEEnement du jour calcul\xE9 par les moteurs : \xE9tat du jour (favorable, \xE0 surveiller, \xE0 m\xE9nager) et ses signaux, charge sRPE (aigu\xEB, chronique, rapport, monotonie, variation hebdomadaire), charge des 6 derni\xE8res semaines et moyenne des 4 derni\xE8res, s\xE9ances sans effort not\xE9.",
+    obj({})
+  ),
+  tool(
+    "get_recovery_data",
+    "Donn\xE9es de forme des 14 derniers jours, nuit par nuit : sommeil mesur\xE9 (dur\xE9e, sommeil profond et paradoxal, \xE9veils) FC de repos, VFC (rMSSD) et pas quotidiens import\xE9s de la montre via Health Connect, avec les r\xE9f\xE9rences personnelles calcul\xE9es par le moteur (moyenne des 60 jours pr\xE9c\xE9dents) ; \xE9nergie, prot\xE9ines et glucides not\xE9s au journal alimentaire les 3 derniers jours. Vide sans consentement sant\xE9 ou sans montre connect\xE9e.",
     obj({})
   ),
   tool(

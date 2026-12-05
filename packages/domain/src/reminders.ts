@@ -1,7 +1,7 @@
 /**
  * Rappels (module notifications) : calcul pur des notifications à programmer sur le téléphone
  * pour les 7 prochains jours. L'app efface puis reprogramme tout à chaque ouverture et après
- * chaque changement de réglage : un rappel devenu inutile (check-in fait, repas notés, séance
+ * chaque changement de réglage : un rappel devenu inutile (état de forme lu, repas notés, séance
  * enregistrée) disparaît, et un utilisateur qui n'ouvre plus l'app cesse d'être relancé au bout
  * d'une semaine.
  *
@@ -15,6 +15,7 @@ export type ReminderKind =
   'morning' | 'coordination' | 'session_feedback' | 'food_log' | 'weekly_review';
 
 export interface ReminderSettings {
+  /** Rappel du matin « état de forme » (colonne historique notify_checkin). */
   notify_checkin: boolean;
   notify_training: boolean;
   notify_nutrition: boolean;
@@ -55,9 +56,8 @@ export interface ReminderInput {
   /** Date du jour (AAAA-MM-JJ) et heure (HH:MM) dans le fuseau de l'utilisateur. */
   today: string;
   nowTime: string;
-  /** Consentement santé : sans lui, le check-in n'est pas proposé. */
-  healthConsent: boolean;
-  checkinDone: boolean;
+  /** Synthèse « état de forme » du jour déjà préparée (l'app a été ouverte). */
+  formBriefReady: boolean;
   /** Au moins un aliment noté aujourd'hui. */
   foodLoggedToday: boolean;
   planned: readonly ReminderPlannedSession[];
@@ -108,8 +108,8 @@ export function planReminders(input: ReminderInput): Reminder[] {
       .filter((p) => p.scheduled_on === date && p.status === 'planned')
       .sort((a, b) => (a.start_time ?? '99').localeCompare(b.start_time ?? '99'));
 
-    // ---------- Matin : check-in et programme du jour, en une seule notification ----------
-    const wantsCheckin = s.notify_checkin && input.healthConsent && !(isToday && input.checkinDone);
+    // ---------- Matin : état de forme et programme du jour, en une seule notification ----------
+    const wantsForm = s.notify_checkin && !(isToday && input.formBriefReady);
     const first = sessions[0];
     if (s.notify_training && first) {
       const others = sessions.length - 1;
@@ -119,19 +119,19 @@ export function planReminders(input: ReminderInput): Reminder[] {
         date,
         time: morning,
         title: `Au programme : ${first.label}${others > 0 ? ` (+${others})` : ''}`,
-        body: wantsCheckin
-          ? `Séance prévue${time}. Commence par ton check-in : 30 secondes pour l’adapter à ta forme.`
+        body: wantsForm
+          ? `Séance prévue${time}. Ton coach fait le point sur ta forme pour l’adapter.`
           : `Séance prévue${time}. Bonne séance !`,
-        url: wantsCheckin ? '/recuperation/checkin' : '/sport',
+        url: wantsForm ? '/' : '/sport',
       });
-    } else if (wantsCheckin) {
+    } else if (wantsForm) {
       push({
         kind: 'morning',
         date,
         time: morning,
-        title: 'Ton check-in du matin',
-        body: 'Sommeil, fatigue, courbatures : 30 secondes pour ajuster ta journée.',
-        url: '/recuperation/checkin',
+        title: 'Ton état de forme du jour',
+        body: 'Ton coach fait le point sur ta nuit, ta récupération et ta journée.',
+        url: '/',
       });
     }
 
@@ -197,8 +197,8 @@ export function planReminders(input: ReminderInput): Reminder[] {
         date,
         time: WEEKLY_REVIEW_TIME,
         title: 'Ta semaine est bouclée',
-        body: 'Charge, récupération, séances : ton bilan de la semaine t’attend.',
-        url: '/recuperation/bilan',
+        body: 'Charge, séances, alimentation : tes coachs en font le bilan demain à l’Accueil.',
+        url: '/progression',
       });
     }
   }

@@ -2,10 +2,10 @@ import {
   createRecoveryService,
   type ActivityHealthRow,
   type ActivityRow,
-  type CheckinRow,
   type ExerciseSetRow,
   type RecoveryMetricRow,
   type RecoveryService,
+  type SleepRecordRow,
 } from '@tandem/api-client';
 import {
   addDays,
@@ -24,7 +24,7 @@ import {
   type Readiness,
 } from '@tandem/recovery-engine';
 import { estimateMaxHr, sessionLoads, sessionsMissingRpe } from '@tandem/training-engine';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { useSleepRecords } from '@/features/integrations/hooks';
@@ -40,7 +40,6 @@ import { supabase } from '@/lib/supabase';
 
 export const recoveryKeys = {
   all: ['recovery'] as const,
-  checkins: (from: string, to: string) => ['recovery', 'checkins', from, to] as const,
   metrics: (from: string, to: string) => ['recovery', 'metrics', from, to] as const,
 };
 
@@ -52,36 +51,12 @@ export function useRecoveryService(): RecoveryService | null {
   return useMemo(() => (supabase && userId ? createRecoveryService(supabase) : null), [userId]);
 }
 
-export function useCheckins(from: string, to: string) {
-  const s = useRecoveryService();
-  return useQuery({
-    queryKey: recoveryKeys.checkins(from, to),
-    queryFn: () => s!.listCheckins(from, to),
-    enabled: s !== null,
-  });
-}
-
 export function useRecoveryMetrics(from: string, to: string, enabled: boolean) {
   const s = useRecoveryService();
   return useQuery({
     queryKey: recoveryKeys.metrics(from, to),
     queryFn: () => s!.listMetrics(from, to),
     enabled: s !== null && enabled,
-  });
-}
-
-/** Mutation de récupération : invalide check-ins et mesures. */
-export function useRecoveryMutation<TInput>(
-  run: (s: RecoveryService, input: TInput) => Promise<unknown>,
-) {
-  const service = useRecoveryService();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: TInput) => {
-      if (!service) throw new Error('Session absente');
-      return run(service, input);
-    },
-    onSettled: () => qc.invalidateQueries({ queryKey: recoveryKeys.all }),
   });
 }
 
@@ -148,7 +123,8 @@ export interface RecoveryAnalysis {
   today: string;
   activities: ActivityRow[];
   loads: LoadEntry[];
-  checkins: CheckinRow[];
+  /** Nuits mesurées (Health Connect), la plus longue par jour. */
+  sleeps: SleepRecordRow[];
   metrics: RecoveryMetricLike[];
   rawMetrics: RecoveryMetricRow[];
   srpe: LoadMetrics | null;
@@ -160,7 +136,11 @@ export interface RecoveryAnalysis {
   healthConsent: boolean;
 }
 
-/** Données et calculs de la rubrique Récupération (et de la carte de l'Accueil). */
+/**
+ * Charge et forme (carte État de forme de l'Accueil, écran Charge et forme) : uniquement des
+ * données mesurées ou calculées (séances, sommeil et récupération de la montre). Le
+ * questionnaire de ressenti n'est plus proposé : les anciens check-ins ne comptent plus.
+ */
 export function useRecoveryAnalysis() {
   const ctx = useSportContext();
   const profile = useProfile();
@@ -168,7 +148,6 @@ export function useRecoveryAnalysis() {
   const activities = useActivities({});
   const sets = useAllSets();
   const health = useActivityHealth(ctx.healthConsent);
-  const checkins = useCheckins(from, ctx.today);
   const metrics = useRecoveryMetrics(from, ctx.today, ctx.healthConsent);
   // Nuits mesurées par un appareil (intégrations santé) : elles priment sur la durée déclarée.
   const sleeps = useSleepRecords(from, ctx.today, ctx.healthConsent);
@@ -177,12 +156,11 @@ export function useRecoveryAnalysis() {
     !ctx.ready ||
     activities.isPending ||
     sets.isPending ||
-    checkins.isPending ||
     (ctx.healthConsent && (health.isPending || metrics.isPending || sleeps.isPending));
-  const isError = activities.isError || sets.isError || checkins.isError || metrics.isError;
+  const isError = activities.isError || sets.isError || metrics.isError;
 
   const data = useMemo<RecoveryAnalysis | undefined>(() => {
-    if (pending || isError || !activities.data || !sets.data || !checkins.data) return undefined;
+    if (pending || isError || !activities.data || !sets.data) return undefined;
     const p = profile.data;
     const rawMetrics = ctx.healthConsent ? (metrics.data ?? []) : [];
     const merged = mergeMetricsByDay(rawMetrics);
@@ -203,22 +181,24 @@ export function useRecoveryAnalysis() {
       historyStart && loads.some((l) => l.method === 'trimp')
         ? loadMetrics(loads, 'trimp', historyStart, ctx.today)
         : null;
+    const nights = ctx.healthConsent ? (sleeps.data ?? []) : [];
     const sensitivity = (p?.training.load_sensitivity ?? 'standard') as LoadSensitivity;
     const last7 = past.filter((a) => a.local_date >= addDays(ctx.today, -6));
     const missingRpe = sessionsMissingRpe(last7);
     const readiness = assessReadiness({
       date: ctx.today,
-      checkins: applyMeasuredSleep(checkins.data, ctx.healthConsent ? (sleeps.data ?? []) : []),
+      checkins: applyMeasuredSleep([], nights),
       metrics: merged,
       srpe,
       missingRpe: missingRpe.length,
       sensitivity,
+      measuredOnly: true,
     });
     return {
       today: ctx.today,
       activities: activities.data,
       loads,
-      checkins: checkins.data,
+      sleeps: nights,
       metrics: merged,
       rawMetrics,
       srpe,
@@ -235,7 +215,6 @@ export function useRecoveryAnalysis() {
     activities.data,
     sets.data,
     health.data,
-    checkins.data,
     metrics.data,
     sleeps.data,
     profile.data,
@@ -251,7 +230,6 @@ export function useRecoveryAnalysis() {
     refetch: () => {
       void activities.refetch();
       void sets.refetch();
-      void checkins.refetch();
       if (ctx.healthConsent) {
         void health.refetch();
         void metrics.refetch();

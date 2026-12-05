@@ -1,9 +1,11 @@
 import type { ReadinessLevel } from '@tandem/domain';
 import type { Readiness, Signal } from '@tandem/recovery-engine';
-import { Card, Chip, ProvenanceBadge, Text } from '@tandem/ui';
-import { View } from 'react-native';
+import { ProvenanceBadge, Text } from '@tandem/ui';
+import { Link } from 'expo-router';
+import { Pressable, View } from 'react-native';
 
-import { levelDotClass, readinessHints, readinessLabels } from './labels';
+import { useRecoveryAnalysis } from './hooks';
+import { levelDotClass, readinessHints, readinessLabels, sleepText } from './labels';
 
 export function LevelDot({ level }: { level: ReadinessLevel | Signal['level'] }) {
   return <View className={`mt-[6px] h-[10px] w-[10px] rounded-pill ${levelDotClass[level]}`} />;
@@ -54,7 +56,8 @@ export function ReadinessSummary({
         </View>
       ) : (
         <Text variant="secondary">
-          Pas encore assez d’éléments aujourd’hui pour te donner un état : fais ton check-in.
+          Pas encore assez de mesures aujourd’hui pour te donner un état : ta nuit et ta
+          récupération arrivent de ta montre via Health Connect.
         </Text>
       )}
       {shown.length ? (
@@ -68,20 +71,60 @@ export function ReadinessSummary({
   );
 }
 
-/** Carte d'état du jour, réutilisée par l'Accueil. */
-export function ReadinessCard({
-  readiness,
-  footer,
-}: {
-  readiness: Readiness;
-  footer?: React.ReactNode;
-}) {
+/**
+ * Chiffres mesurés de la carte « État de forme » (Accueil) : nuit, FC de repos et VFC de ce
+ * matin comparées à la référence personnelle, état calculé par le moteur, lien vers le détail.
+ */
+export function FormMeasures() {
+  const analysis = useRecoveryAnalysis();
+  const a = analysis.data;
+  if (!a) return null;
+  const { level, baselines } = a.readiness.value;
+  const night = a.sleeps
+    .filter((n) => n.local_date === a.today)
+    .reduce<number | null>((m, n) => Math.max(m ?? 0, n.asleep_min), null);
+  const metric = a.metrics.find((m) => m.local_date === a.today);
+  const ref = (v: string | null) => (v ? ` (habituel ${v})` : '');
+  const items = [
+    night != null
+      ? `Nuit ${sleepText(night)}${ref(baselines.sleep ? sleepText(baselines.sleep.mean) : null)}`
+      : null,
+    metric?.resting_hr != null
+      ? `FC repos ${metric.resting_hr} bpm${ref(baselines.restingHr ? `${Math.round(baselines.restingHr.mean)}` : null)}`
+      : null,
+    metric?.hrv_rmssd_ms != null
+      ? `VFC ${Math.round(Number(metric.hrv_rmssd_ms))} ms${ref(baselines.hrv ? `${Math.round(Math.exp(baselines.hrv.mean))}` : null)}`
+      : null,
+  ].filter((x): x is string => x !== null);
   return (
-    <Card variant="recovery" className="flex-1 gap-s8">
-      <Chip label="Récupération" variant="recovery" />
-      <ReadinessSummary readiness={readiness} compact />
-      <ProvenanceBadge kind="computed" source="moteur récupération v1.0" />
-      {footer}
-    </Card>
+    <View className="gap-s8">
+      {level ? (
+        <View className="flex-row items-center gap-s8">
+          <LevelDot level={level} />
+          <Text variant="heading">{readinessLabels[level]}</Text>
+        </View>
+      ) : null}
+      {items.length ? (
+        <View className="flex-row flex-wrap gap-s8">
+          {items.map((t) => (
+            <Text key={t} variant="caption">
+              {t}
+            </Text>
+          ))}
+        </View>
+      ) : a.healthConsent ? (
+        <Text variant="caption">
+          Aucune mesure de ta montre ce matin : la synthèse s’appuie sur ta charge et tes séances.
+        </Text>
+      ) : null}
+      {items.length ? <ProvenanceBadge kind="measured" source="Health Connect" /> : null}
+      <Link href="/progression/forme" asChild>
+        <Pressable accessibilityRole="link" className="active:opacity-80">
+          <Text variant="caption" className="font-semibold text-recovery">
+            Voir le détail : sommeil, récupération et charge
+          </Text>
+        </Pressable>
+      </Link>
+    </View>
   );
 }

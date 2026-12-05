@@ -20,8 +20,7 @@ const base: ReminderInput = {
   settings,
   today: '2026-12-02',
   nowTime: '07:00',
-  healthConsent: true,
-  checkinDone: false,
+  formBriefReady: false,
   foodLoggedToday: false,
   planned: [],
   activities: [],
@@ -31,7 +30,7 @@ const plan = (over: Partial<ReminderInput> = {}) => planReminders({ ...base, ...
 const ids = (over: Partial<ReminderInput> = {}) => plan(over).map((r) => r.id);
 
 describe('planReminders', () => {
-  it('sans séance : check-in le matin, journal le soir, bilan le dimanche, sur 7 jours', () => {
+  it('sans séance : état de forme le matin, journal le soir, bilan le dimanche, sur 7 jours', () => {
     const r = plan();
     expect(r.filter((x) => x.kind === 'morning')).toHaveLength(7);
     expect(r.filter((x) => x.kind === 'food_log')).toHaveLength(7);
@@ -39,8 +38,8 @@ describe('planReminders', () => {
     expect(r[0]).toMatchObject({
       id: 'morning:2026-12-02',
       time: '08:00',
-      title: 'Ton check-in du matin',
-      url: '/recuperation/checkin',
+      title: 'Ton état de forme du jour',
+      url: '/',
     });
     expect(r.every((x, i) => i === 0 || r[i - 1]!.date + r[i - 1]!.time <= x.date + x.time)).toBe(
       true,
@@ -54,8 +53,8 @@ describe('planReminders', () => {
 
   it('ne programme rien de passé, et rien de ce qui est déjà fait aujourd’hui', () => {
     expect(ids({ nowTime: '09:00' })).not.toContain('morning:2026-12-02');
-    expect(ids({ checkinDone: true })).not.toContain('morning:2026-12-02');
-    expect(ids({ checkinDone: true })).toContain('morning:2026-12-03');
+    expect(ids({ formBriefReady: true })).not.toContain('morning:2026-12-02');
+    expect(ids({ formBriefReady: true })).toContain('morning:2026-12-03');
     expect(ids({ foodLoggedToday: true })).not.toContain('food_log:2026-12-02');
     expect(ids({ foodLoggedToday: true })).toContain('food_log:2026-12-03');
     expect(ids({ nowTime: '21:00' })[0]).toBe('morning:2026-12-03');
@@ -91,11 +90,11 @@ describe('planReminders', () => {
     expect(morning).toEqual([
       expect.objectContaining({
         title: 'Au programme : Fractionné 6 × 800 m (+1)',
-        body: 'Séance prévue à 18 h 30. Commence par ton check-in : 30 secondes pour l’adapter à ta forme.',
-        url: '/recuperation/checkin',
+        body: 'Séance prévue à 18 h 30. Ton coach fait le point sur ta forme pour l’adapter.',
+        url: '/',
       }),
     ]);
-    expect(r.find((x) => x.id === 'morning:2026-12-03')?.title).toBe('Ton check-in du matin');
+    expect(r.find((x) => x.id === 'morning:2026-12-03')?.title).toBe('Ton état de forme du jour');
     expect(r.find((x) => x.id === 'session_feedback:2026-12-02')).toMatchObject({
       title: 'Séance faite ?',
       url: '/sport/prevue/s1',
@@ -144,9 +143,9 @@ describe('planReminders', () => {
     expect(rated.map((x) => x.id)).not.toContain('session_feedback:2026-12-02');
   });
 
-  it('sans consentement santé : pas de check-in, la séance reste annoncée', () => {
+  it('rappel état de forme désactivé : la séance reste annoncée', () => {
     const r = plan({
-      healthConsent: false,
+      settings: { ...settings, notify_checkin: false },
       planned: [
         {
           id: 's1',

@@ -2,7 +2,7 @@ import { breakpoints } from '@tandem/ui';
 import { Tabs } from 'expo-router';
 import { View, useWindowDimensions } from 'react-native';
 
-import { useAutoWeeklyReview } from '@/features/coach/autoReview';
+import { useAutoDailyBriefs } from '@/features/coach/dailyBriefs';
 import { useHealthConnectAutoSync } from '@/features/integrations/autoSync';
 import { CoachButton, QuickAddSheet } from '@/features/navigation/Overlays';
 import { TabBar } from '@/features/navigation/TabBar';
@@ -10,13 +10,13 @@ import { useReminders } from '@/features/notifications/hooks';
 import { LegalGate } from '@/features/privacy/LegalGate';
 
 /**
- * Navigation (spec et maquettes Phase 1) : 5 onglets en bas sur mobile, avec le bouton
- * flottant Coach et l'avatar Profil ; barre latérale à 7 entrées dès 720 px.
+ * Navigation (spec et maquettes Phase 1) : 4 onglets en bas sur mobile, avec le bouton
+ * flottant Coach et l'avatar Profil ; barre latérale à 6 entrées dès 720 px.
  */
 export default function AppLayout() {
   const wide = useWindowDimensions().width >= breakpoints.sidebar;
   useReminders();
-  useAutoWeeklyReview();
+  useAutoDailyBriefs();
   useHealthConnectAutoSync();
 
   return (
@@ -29,7 +29,6 @@ export default function AppLayout() {
           <Tabs.Screen name="index" options={{ title: 'Accueil' }} />
           <Tabs.Screen name="sport" options={{ title: 'Sport' }} />
           <Tabs.Screen name="nutrition" options={{ title: 'Nutrition' }} />
-          <Tabs.Screen name="recuperation" options={{ title: 'Récupération' }} />
           <Tabs.Screen name="progression" options={{ title: 'Progression' }} />
           <Tabs.Screen name="coach" options={{ title: 'Coach IA' }} />
           <Tabs.Screen name="profil" options={{ title: 'Profil' }} />

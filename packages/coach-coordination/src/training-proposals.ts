@@ -130,6 +130,8 @@ export function trainingStatus(input: {
   checkins: readonly CheckinLike[];
   metrics: readonly RecoveryMetricLike[];
   sensitivity: LoadSensitivity;
+  /** Voir ReadinessInput.measuredOnly. */
+  measuredOnly?: boolean;
 }): TrainingStatus {
   const { today } = input;
   const past = input.activities.filter((a) => a.local_date <= today);
@@ -158,6 +160,7 @@ export function trainingStatus(input: {
     srpe,
     missingRpe: missing.length,
     sensitivity: input.sensitivity,
+    measuredOnly: input.measuredOnly ?? false,
   }).value;
   return {
     today,

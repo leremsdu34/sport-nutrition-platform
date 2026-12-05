@@ -296,6 +296,7 @@ export const COACH_TOOL_LABELS: Record<string, string> = {
   propose_target_change: 'une proposition d’objectif',
   propose_memory_update: 'une proposition de mémoire',
   get_training_status: 'ta charge et ta récupération',
+  get_recovery_data: 'ton sommeil, ta récupération et ton alimentation',
   get_training_history: 'ton historique d’entraînement',
   get_exercise_library: 'la bibliothèque d’exercices',
   get_training_calendar: 'ton calendrier sportif',
@@ -310,4 +311,56 @@ export const COACH_TOOL_LABELS: Record<string, string> = {
  */
 export function autoReviewWeek(today: string, weekStartsOn: 1 | 7): string {
   return addDays(startOfWeek(today, weekStartsOn), -7);
+}
+
+// ---------- Synthèses du jour (Accueil) ----------
+
+/**
+ * Synthèses préparées chaque jour par les coachs à l'ouverture de l'app (migration
+ * coach_daily_briefs) : état de forme et bilan entraînement (coach sportif), bilan
+ * alimentation (coach alimentaire). Liste vérifiée par le CHECK de coach_conversations.brief.
+ */
+export const COACH_BRIEFS = ['form', 'training', 'nutrition'] as const;
+export type CoachBrief = (typeof COACH_BRIEFS)[number];
+
+export const COACH_BRIEF_COACH: Record<CoachBrief, CoachKind> = {
+  form: 'sport',
+  training: 'sport',
+  nutrition: 'nutrition',
+};
+
+/** Actualisations au plus par synthèse et par jour (première version comprise). */
+export const COACH_BRIEF_MAX_PER_DAY = 4;
+/** Délai minimal entre deux actualisations automatiques d'une même synthèse. */
+export const COACH_BRIEF_REFRESH_MIN_MS = 2 * 60 * 60_000;
+
+const BRIEF_TITLES: Record<CoachBrief, string> = {
+  form: 'État de forme',
+  training: 'Bilan entraînement',
+  nutrition: 'Bilan alimentation',
+};
+
+/** Titre de la conversation d'une synthèse : « État de forme du 5 décembre ». */
+export function coachBriefTitle(brief: CoachBrief, date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  const day = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return `${BRIEF_TITLES[brief]} du ${day}`;
+}
+
+/**
+ * Actualisation automatique d'une synthèse : des données sont arrivées depuis sa dernière
+ * version, celle-ci date d'au moins COACH_BRIEF_REFRESH_MIN_MS et la limite du jour n'est
+ * pas atteinte.
+ */
+export function briefRefreshDue(input: {
+  /** Date (ISO) de la dernière version de la synthèse. */
+  generatedAt: string;
+  /** Dernière donnée utile arrivée (ISO), null si aucune. */
+  lastDataAt: string | null;
+  versions: number;
+  now: number;
+}): boolean {
+  if (input.versions >= COACH_BRIEF_MAX_PER_DAY) return false;
+  if (!input.lastDataAt || input.lastDataAt <= input.generatedAt) return false;
+  return input.now - Date.parse(input.generatedAt) >= COACH_BRIEF_REFRESH_MIN_MS;
 }
