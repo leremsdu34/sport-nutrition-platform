@@ -24,10 +24,11 @@ const bundleId = `app.tandem.coach${suffix[variant]}`;
 const EAS_PROJECT_ID = '2d9c127d-98c3-4e29-b0cc-15dd9eedbc32';
 
 /**
- * Lecture Health Connect (Android) : une autorisation par type de donnée, lecture seule.
- * Miroir de HC_READ_RECORD_TYPES (@tandem/integrations). Tandem n'écrit rien.
+ * Health Connect (Android) : une autorisation par type de donnée. Lecture : miroir de
+ * HC_READ_RECORD_TYPES ; écriture des saisies Tandem : miroir de HC_WRITE_RECORD_TYPES
+ * (@tandem/integrations).
  */
-const HEALTH_CONNECT_READ_PERMISSIONS = [
+const HEALTH_CONNECT_PERMISSIONS = [
   'READ_EXERCISE',
   'READ_HEART_RATE',
   'READ_DISTANCE',
@@ -39,6 +40,14 @@ const HEALTH_CONNECT_READ_PERMISSIONS = [
   'READ_SLEEP',
   'READ_WEIGHT',
   'READ_BODY_FAT',
+  'READ_STEPS',
+  'WRITE_EXERCISE',
+  'WRITE_TOTAL_CALORIES_BURNED',
+  'WRITE_DISTANCE',
+  'WRITE_NUTRITION',
+  'WRITE_HYDRATION',
+  'WRITE_WEIGHT',
+  'WRITE_BODY_FAT',
 ].map((p) => `android.permission.health.${p}`);
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
@@ -46,9 +55,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: `Tandem${nameSuffix[variant]}`,
   slug: 'tandem',
   // 0.2.0 : modules natifs ajoutés (Health Connect, sélecteur de fichiers) ; 0.3.0 : rappels
-  // (expo-notifications). La version d'exécution suit la version de l'app : une mise à jour OTA
+  // (expo-notifications) ; 0.4.0 : Health Connect, pas et écriture des saisies (nouvelles
+  // autorisations Android). La version d'exécution suit la version de l'app : une mise à jour OTA
   // ne cible jamais un build sans ces modules.
-  version: '0.3.0',
+  version: '0.4.0',
   orientation: 'default',
   icon: './assets/images/icon.png',
   scheme: variant === 'production' ? 'tandem' : `tandem-${variant}`,
@@ -68,7 +78,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
-    permissions: HEALTH_CONNECT_READ_PERMISSIONS,
+    permissions: HEALTH_CONNECT_PERMISSIONS,
   },
   web: {
     output: 'single',

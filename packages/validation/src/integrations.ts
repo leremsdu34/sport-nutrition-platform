@@ -51,6 +51,7 @@ export const importDailySchema = z.object({
   local_date: z.iso.date(),
   resting_hr: int(25, 150).nullable(),
   hrv_rmssd_ms: z.number().positive().max(500).nullable(),
+  steps: int(0, 200000).nullable().default(null),
   external_id: externalId,
   origin,
 });

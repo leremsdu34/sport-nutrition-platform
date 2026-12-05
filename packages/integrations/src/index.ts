@@ -18,6 +18,7 @@ export * from './fit/workout';
 export * from './tcx';
 export * from './files';
 export * from './health-connect';
+export * from './health-connect-export';
 export * from './healthkit';
 export * from './normalize';
 export * from './dedupe';

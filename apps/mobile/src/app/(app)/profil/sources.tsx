@@ -8,8 +8,11 @@ import {
   type UnitSystem,
 } from '@tandem/domain';
 import {
+  HC_READ_RECORD_TYPES,
   HC_RECORD_LABELS,
-  HC_REQUIRED_RECORD_TYPES,
+  HC_WRITE_LABELS,
+  HC_WRITE_RECORD_TYPES,
+  hcCanSync,
   mergeBatches,
   normalizeHealthConnect,
   parseActivityFile,
@@ -27,7 +30,12 @@ import {
   ImportResultCard,
   WorkingCard,
 } from '@/features/integrations/components';
-import { FIRST_SYNC_DAYS, syncSinceIso } from '@/features/integrations/autoSync';
+import {
+  FIRST_SYNC_DAYS,
+  syncSinceIso,
+  useHcAutoSyncStore,
+  type HcAutoSyncState,
+} from '@/features/integrations/autoSync';
 import { pickActivityFiles } from '@/features/integrations/files';
 import { healthConnect } from '@/features/integrations/health-connect';
 import type { HealthConnectStatus } from '@/features/integrations/health-connect-types';
@@ -222,9 +230,11 @@ function HealthConnectCard({
     queryKey: [...integrationKeys.all, 'health-connect'],
     queryFn: async () => {
       const s = await healthConnect!.status();
+      const ok = s === 'available';
       return {
         status: s,
-        granted: s === 'available' ? await healthConnect!.grantedPermissions() : [],
+        granted: ok ? await healthConnect!.grantedPermissions() : [],
+        write: ok ? await healthConnect!.grantedWritePermissions() : [],
       };
     },
     enabled: healthConnect !== null,
@@ -235,6 +245,12 @@ function HealthConnectCard({
       ? 'not_installed'
       : (hc.data?.status ?? null);
   const granted: HcRecordType[] = hc.data?.granted ?? [];
+  const writable = hc.data?.write ?? [];
+  const auto = useHcAutoSyncStore();
+  // Autorisations ajoutées depuis la connexion (masse grasse, pas, écriture des saisies).
+  const missing =
+    HC_READ_RECORD_TYPES.some((t) => !granted.includes(t)) ||
+    HC_WRITE_RECORD_TYPES.some((t) => !writable.includes(t));
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const setConsent = useProfileMutation((s, on: boolean) =>
@@ -247,7 +263,7 @@ function HealthConnectCard({
 
   const refresh = () => void hc.refetch();
 
-  const connected = consentOn && granted.some((g) => HC_REQUIRED_RECORD_TYPES.includes(g));
+  const connected = consentOn && hcCanSync(granted);
 
   const connect = async () => {
     if (!healthConnect) return;
@@ -257,8 +273,8 @@ function HealthConnectCard({
       const g = await healthConnect.requestPermissions();
       refresh();
       await saveSource.mutateAsync({ scopes: g, active: true });
-      if (!g.some((x) => HC_REQUIRED_RECORD_TYPES.includes(x))) {
-        setError('Autorise au moins les séances d’exercice pour synchroniser tes activités.');
+      if (!hcCanSync(g)) {
+        setError('Autorise au moins un type de donnée pour synchroniser Health Connect.');
       }
     } catch {
       setError('La connexion à Health Connect a échoué. Réessaie.');
@@ -279,20 +295,22 @@ function HealthConnectCard({
     }
   };
 
-  // Autorisation masse grasse ajoutée après la connexion : on la demande, puis on relit le
-  // poids et la masse grasse des 30 derniers jours (la synchro suivante repart de la dernière).
-  const allowBodyFat = async () => {
+  // Autorisations ajoutées après la connexion (masse grasse, pas, écriture) : on les demande ;
+  // si la masse grasse vient d'être accordée, on relit le poids et la masse grasse des
+  // 30 derniers jours (la synchro suivante repart de la dernière).
+  const allowNew = async () => {
     if (!healthConnect) return;
     setError(null);
     try {
+      const hadBodyFat = granted.includes('BodyFat');
       const g = await healthConnect.requestPermissions();
       refresh();
       await saveSource.mutateAsync({ scopes: g, active: true });
-      if (!g.includes('BodyFat')) {
-        setError('Masse grasse non autorisée. Tu peux l’activer dans « Gérer les autorisations ».');
-        return;
-      }
-      await onSync(g, syncSince(), daysAgoIso(FIRST_SYNC_DAYS));
+      await onSync(
+        g,
+        syncSince(),
+        !hadBodyFat && g.includes('BodyFat') ? daysAgoIso(FIRST_SYNC_DAYS) : undefined,
+      );
     } catch {
       setError('La demande d’autorisation a échoué. Réessaie.');
     }
@@ -303,7 +321,7 @@ function HealthConnectCard({
   return (
     <Section
       title={IMPORT_SOURCE_LABELS.health_connect}
-      hint="Android. Lecture seule : séances, fréquence cardiaque, FC de repos, VFC, sommeil, poids, masse grasse."
+      hint="Android. Lecture : séances, fréquence cardiaque, FC de repos, VFC, sommeil, poids, masse grasse, pas. Écriture : ce que tu notes dans Tandem (repas, eau, pesées, séances)."
     >
       {status === 'unsupported' ? (
         <Text variant="secondary">
@@ -344,8 +362,9 @@ function HealthConnectCard({
         <>
           <Text variant="secondary">
             Garmin Connect, Samsung Health, Polar, Coros… écrivent dans Health Connect. En te
-            connectant, tu autorises Tandem à lire ces données ; tu choisis le détail dans la
-            fenêtre Android, et tu peux tout retirer à tout moment.
+            connectant, tu autorises Tandem à lire ces données et à y écrire ce que tu notes dans
+            Tandem (repas, eau, pesées, séances) ; tu choisis le détail dans la fenêtre Android, et
+            tu peux tout retirer à tout moment.
           </Text>
           <Button
             label="Connecter Health Connect"
@@ -362,27 +381,32 @@ function HealthConnectCard({
               <Chip label={`Dernière synchro ${shortDate(row.last_synced_at.slice(0, 10))}`} />
             ) : null}
           </View>
-          <Text variant="caption">
-            Synchronisation automatique à l’ouverture de l’app (au plus toutes les 30 minutes).
+          <Text variant="caption" accessibilityLiveRegion="polite">
+            {autoSyncText(auto)}
           </Text>
           <Text variant="caption">
-            Autorisé : {granted.map((g) => HC_RECORD_LABELS[g]).join(', ')}.
+            Lecture autorisée : {granted.map((g) => HC_RECORD_LABELS[g]).join(', ')}.
+          </Text>
+          <Text variant="caption">
+            Écriture autorisée :{' '}
+            {writable.length ? writable.map((w) => HC_WRITE_LABELS[w]).join(', ') : 'aucune'}.
           </Text>
           <Button
             label="Synchroniser maintenant"
             onPress={() => void onSync(granted, syncSince())}
             disabled={busy}
           />
-          {!granted.includes('BodyFat') ? (
+          {missing ? (
             <View className="gap-s8">
               <Text variant="secondary">
-                Nouveau : Tandem peut lire la masse grasse mesurée par ta balance (Garmin Index,
-                Withings…), pour suivre ta composition dans Progression.
+                Nouveau : Tandem peut lire tes pas et la masse grasse de ta balance, et écrire dans
+                Health Connect ce que tu notes dans Tandem (repas, eau, pesées, séances saisies à la
+                main). Ce qui vient déjà de Health Connect n’y est jamais réécrit.
               </Text>
               <Button
-                label="Autoriser la masse grasse"
+                label="Mettre à jour les autorisations"
                 variant="outline"
-                onPress={() => void allowBodyFat()}
+                onPress={() => void allowNew()}
                 loading={saveSource.isPending}
                 disabled={busy}
               />
@@ -399,9 +423,9 @@ function HealthConnectCard({
           {confirming ? (
             <View className="gap-s8" accessibilityLiveRegion="polite">
               <Text variant="body">
-                Tandem arrête de lire Health Connect. Tu peux garder les données déjà importées ou
-                les supprimer (les séances saisies à la main que Health Connect avait complétées
-                retrouvent leurs valeurs).
+                Tandem arrête de lire Health Connect et d’y écrire. Tu peux garder les données déjà
+                importées ou les supprimer (les séances saisies à la main que Health Connect avait
+                complétées retrouvent leurs valeurs).
               </Text>
               <Button
                 label="Déconnecter et garder les données"
@@ -477,4 +501,20 @@ function DeleteSourceData({ source, disabled }: { source: ImportSource; disabled
       ) : null}
     </View>
   );
+}
+
+/** État de la synchronisation automatique, en une phrase. */
+function autoSyncText(auto: HcAutoSyncState): string {
+  if (auto.status === 'running') return 'Synchronisation automatique en cours…';
+  if (auto.status === 'error') {
+    return `Dernière synchronisation automatique échouée (${auto.error ?? 'erreur inconnue'}). Nouvel essai au prochain retour dans l’app.`;
+  }
+  if (auto.at) {
+    const time = new Date(auto.at).toLocaleTimeString('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return `Synchronisé automatiquement à ${time} : ${auto.summary ?? 'rien de nouveau'}.`;
+  }
+  return 'Synchronisation automatique dans les deux sens à chaque ouverture de l’app.';
 }

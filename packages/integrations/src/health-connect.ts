@@ -6,6 +6,7 @@ import {
   type NormalizedWeight,
   type SportType,
 } from '@tandem/domain';
+import { isOwnHcRecord } from './health-connect-export';
 import { median } from './normalize';
 
 /**
@@ -16,6 +17,8 @@ import { median } from './normalize';
 
 export interface HcMetadata {
   id?: string;
+  /** Identifiant client : préfixé « tandem: » pour les enregistrements écrits par Tandem. */
+  clientRecordId?: string;
   dataOrigin?: string;
   lastModifiedTime?: string;
   device?: { manufacturer?: string; model?: string };
@@ -75,6 +78,14 @@ export interface HcRecords {
   weight: HcWeight[];
   /** Absent des lectures faites avant l'autorisation masse grasse. */
   bodyFat?: HcBodyFat[];
+  /** Pas par jour local (agrégat Health Connect, dédoublonné entre appareils). */
+  steps?: HcDailySteps[];
+}
+
+/** Total des pas d'un jour : `date` = début du jour local (AAAA-MM-JJ…). */
+export interface HcDailySteps {
+  date: string;
+  count: number;
 }
 
 /**
@@ -112,7 +123,7 @@ export const HC_SESSION_RECORD_TYPES = [
   'ElevationGained',
 ] as const;
 
-/** Types de lecture demandés à Health Connect (lecture seule : Tandem n'écrit rien). */
+/** Types de lecture demandés à Health Connect (écriture : voir health-connect-export.ts). */
 export const HC_READ_RECORD_TYPES = [
   'ExerciseSession',
   'HeartRate',
@@ -125,6 +136,7 @@ export const HC_READ_RECORD_TYPES = [
   'SleepSession',
   'Weight',
   'BodyFat',
+  'Steps',
 ] as const;
 export type HcRecordType = (typeof HC_READ_RECORD_TYPES)[number];
 
@@ -141,6 +153,7 @@ export const HC_RECORD_LABELS: Record<HcRecordType, string> = {
   SleepSession: 'Sommeil',
   Weight: 'Poids',
   BodyFat: 'Masse grasse',
+  Steps: 'Pas',
 };
 
 /** Types lus sur une période plus longue quand l'autorisation vient d'être accordée. */
@@ -151,6 +164,16 @@ const BODY_FAT_PAIRING_MS = 10 * 60 * 1000;
 
 /** Les autorisations sans lesquelles la synchronisation n'a pas de sens. */
 export const HC_REQUIRED_RECORD_TYPES: readonly HcRecordType[] = ['ExerciseSession'];
+
+/** Health Connect est utilisable : au moins une autorisation de lecture accordée. */
+export function hcCanSync(granted: readonly string[]): boolean {
+  return granted.some((g) => (HC_READ_RECORD_TYPES as readonly string[]).includes(g));
+}
+
+/** Retire les enregistrements écrits par Tandem lui-même (pas d'aller-retour). */
+function external<T extends { metadata?: HcMetadata }>(list: readonly T[] | undefined): T[] {
+  return (list ?? []).filter((r) => !isOwnHcRecord(r.metadata));
+}
 
 /** Type d'exercice Health Connect (ExerciseType) → sport Tandem. */
 export function hcExerciseToSport(type: number): SportType {
@@ -240,8 +263,22 @@ export function originLabel(m: HcMetadata | undefined): string | null {
   return origin ? origin.slice(0, 120) : null;
 }
 
-export function normalizeHealthConnect(records: HcRecords, timeZone: string): NormalizedBatch {
+export function normalizeHealthConnect(all: HcRecords, timeZone: string): NormalizedBatch {
   const batch = emptyBatch();
+  const records: HcRecords = {
+    sessions: external(all.sessions),
+    heartRate: external(all.heartRate),
+    distance: external(all.distance),
+    totalCalories: external(all.totalCalories),
+    activeCalories: external(all.activeCalories),
+    elevation: external(all.elevation),
+    restingHeartRate: external(all.restingHeartRate),
+    hrv: external(all.hrv),
+    sleep: external(all.sleep),
+    weight: external(all.weight),
+    bodyFat: external(all.bodyFat),
+    steps: all.steps ?? [],
+  };
 
   for (const s of records.sessions) {
     const externalId = `hc:${s.metadata?.id ?? `${s.startTime}`}`;
@@ -323,13 +360,13 @@ export function normalizeHealthConnect(records: HcRecords, timeZone: string): No
   // FC de repos et VFC : une valeur par jour (médiane des mesures du jour).
   const days = new Map<
     string,
-    { rhr: number[]; hrv: number[]; ids: string[]; origin: string | null }
+    { rhr: number[]; hrv: number[]; steps: number | null; ids: string[]; origin: string | null }
   >();
-  const day = (iso: string) => {
-    const d = utcToZoned(iso, timeZone).date;
-    if (!days.has(d)) days.set(d, { rhr: [], hrv: [], ids: [], origin: null });
+  const dayOf = (d: string) => {
+    if (!days.has(d)) days.set(d, { rhr: [], hrv: [], steps: null, ids: [], origin: null });
     return days.get(d)!;
   };
+  const day = (iso: string) => dayOf(utcToZoned(iso, timeZone).date);
   for (const r of records.restingHeartRate) {
     if (r.beatsPerMinute < 25 || r.beatsPerMinute > 150) continue;
     const d = day(r.time);
@@ -344,6 +381,12 @@ export function normalizeHealthConnect(records: HcRecords, timeZone: string): No
     d.ids.push(r.metadata?.id ?? r.time);
     d.origin ??= originLabel(r.metadata);
   }
+  // Pas : l'agrégat est déjà calculé par jour local de l'appareil.
+  for (const s of records.steps ?? []) {
+    const date = s.date.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !(s.count > 0 && s.count <= 200000)) continue;
+    dayOf(date).steps = Math.round(s.count);
+  }
   for (const [localDate, d] of [...days.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const rhr = median(d.rhr);
     const hrv = median(d.hrv);
@@ -353,7 +396,8 @@ export function normalizeHealthConnect(records: HcRecords, timeZone: string): No
       origin: d.origin,
       restingHr: rhr === null ? null : Math.round(rhr),
       hrvRmssdMs: hrv === null ? null : Math.round(hrv * 10) / 10,
-      externalId: `hc:${d.ids[0] ?? localDate}`.slice(0, 128),
+      steps: d.steps,
+      externalId: `hc:${d.ids[0] ?? `steps:${localDate}`}`.slice(0, 128),
     });
   }
 

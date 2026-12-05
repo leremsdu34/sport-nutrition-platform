@@ -169,7 +169,16 @@ export async function sendBatch(
   for (const part of chunkPayload(toImportPayload([...plan], batch))) {
     const r = await service.importBatch(source, part, opts);
     total.batch_id ||= r.batch_id;
-    for (const k of ['created', 'merged', 'ignored', 'known', 'sleep', 'daily', 'weights', 'skipped_health'] as const) {
+    for (const k of [
+      'created',
+      'merged',
+      'ignored',
+      'known',
+      'sleep',
+      'daily',
+      'weights',
+      'skipped_health',
+    ] as const) {
       total[k] += r[k];
     }
   }
@@ -190,7 +199,8 @@ export function useImportFlow(timezone: string, metricPriorities: unknown) {
     async (source: ImportSource, batch: NormalizedBatch, label: string | null) => {
       if (!service) return;
       try {
-        if (batch.activities.length) setState({ step: 'working', message: 'Recherche des doublons…' });
+        if (batch.activities.length)
+          setState({ step: 'working', message: 'Recherche des doublons…' });
         const plan = await planBatch(service, batch, metricPriorities);
         if (!batchSize(batch) && !batch.rejected.length) {
           setState({ step: 'error', message: 'Rien à importer pour cette période.' });

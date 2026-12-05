@@ -104,6 +104,8 @@ export interface NormalizedDailyMetric {
   restingHr: number | null;
   /** rMSSD uniquement : la SDNN d'Apple Santé n'est pas comparable et n'est pas importée. */
   hrvRmssdMs: number | null;
+  /** Pas du jour (total Health Connect, sans double comptage entre appareils). */
+  steps?: number | null;
   externalId: string;
 }
 

@@ -48,7 +48,9 @@
 
 ## Intégrations santé (Health Connect, Apple Santé, fichiers)
 
-- Lecture seule des hubs santé ; rien n'est écrit dans Health Connect ni Apple Santé.
+- Lecture des hubs santé ; Tandem n'écrit dans Health Connect que les saisies faites dans Tandem
+  (repas, eau, pesées, séances), avec l'autorisation d'écriture Android de chaque type, et rien
+  dans Apple Santé.
 - Double accord pour les sources synchronisées : consentement d'intégration de la source et
   consentement santé, contrôlés par la base (`import_health_data`), pas seulement par l'écran.
 - Une seule voie d'écriture des données importées : la RPC `security definer`, qui filtre toutes
