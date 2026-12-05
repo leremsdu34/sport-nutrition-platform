@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { CoachShortcut } from '@/features/coach/CoachShortcut';
 import {
   ActivityItem,
   PlannedItem,
@@ -180,6 +181,8 @@ export default function SportWeekScreen() {
           </QueryState>
         )}
       </QueryState>
+
+      <CoachShortcut coach="sport" />
 
       <View className="gap-s8">
         <ListRow

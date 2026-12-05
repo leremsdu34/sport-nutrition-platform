@@ -37,10 +37,16 @@ export default function CoachScreen() {
     coach?: string;
     question?: string;
     conversation?: string;
+    screen?: string;
   }>();
   const coach: CoachKind = params.coach === 'sport' ? 'sport' : 'nutrition';
   // Question préparée par une autre rubrique (ex. alerte de coordination) : pré-remplie, jamais envoyée seule.
   const question = typeof params.question === 'string' ? params.question.slice(0, 500) : '';
+  // Rubrique d'où l'on vient (Nutrition, Sport) : le coach en tient compte.
+  const screen =
+    typeof params.screen === 'string' && /^[a-z0-9/_-]{1,60}$/.test(params.screen)
+      ? params.screen
+      : 'coach';
   // Conversation à ouvrir (bilan automatique de la semaine depuis l'Accueil).
   const conversation =
     typeof params.conversation === 'string' && /^[0-9a-f-]{36}$/i.test(params.conversation)
@@ -66,6 +72,7 @@ export default function CoachScreen() {
           coach={coach}
           initialDraft={question}
           initialConversation={conversation}
+          screen={screen}
         />
       ) : (
         <Card className="gap-s12">
@@ -93,10 +100,12 @@ function Chat({
   coach,
   initialDraft = '',
   initialConversation = null,
+  screen = 'coach',
 }: {
   coach: CoachKind;
   initialDraft?: string;
   initialConversation?: string | null;
+  screen?: string;
 }) {
   const chat = useCoachChat(coach, initialConversation);
   const conversations = useConversations(coach);
@@ -114,7 +123,7 @@ function Chat({
     if (!text || chat.busy || attachments.reading) return;
     setDraft('');
     attachments.clear();
-    void chat.send(text, null, 'coach', docs);
+    void chat.send(text, null, screen, docs);
   };
   const docNames = new Map((documents.data ?? []).map((d) => [d.id, d.name]));
   const byMessage = (id: string) => (proposals.data ?? []).filter((p) => p.message_id === id);
@@ -137,6 +146,7 @@ function Chat({
                 ? 'Fais-moi le point sur ma séance du jour.'
                 : 'Fais-moi le bilan de ma journée.',
               'daily_review',
+              screen,
             )
           }
         />
@@ -145,7 +155,9 @@ function Chat({
           variant="secondary"
           size={36}
           disabled={chat.busy}
-          onPress={() => void chat.send('Fais-moi le bilan de ma semaine.', 'weekly_review')}
+          onPress={() =>
+            void chat.send('Fais-moi le bilan de ma semaine.', 'weekly_review', screen)
+          }
         />
         {chat.conversationId ? (
           <Button
@@ -180,8 +192,8 @@ function Chat({
             title="Que veux-tu savoir ?"
             body={
               coach === 'sport'
-                ? 'Pose une question sur tes séances, ta charge ou ton programme.'
-                : 'Pose une question sur tes repas, tes objectifs ou tes séances.'
+                ? 'Pose une question sur tes séances, ta charge ou ton programme, ou demande les repas qui vont avec.'
+                : 'Pose une question sur tes repas et tes objectifs, ou demande-lui de programmer tes séances.'
             }
           />
           <View className="gap-s8">
