@@ -163,7 +163,7 @@ const BRIEF_FORMAT =
  * repas suivant, fondés sur son plan, jamais de conseil général.
  */
 export const MEAL_BRIEF_INSTRUCTIONS = [
-  'Analyse en direct des repas du jour, préparée automatiquement par l’app juste après une saisie, affichée en haut de l’écran Nutrition. get_meal_analysis est déjà lu : appuie-toi d’abord sur lui (objectifs du repas, plan alimentaire, prochain repas et sa cible, aliments habituels).',
+  'Analyse en direct des repas du jour, préparée automatiquement par l’app juste après une saisie, affichée sous les repas de l’écran Nutrition. get_meal_analysis est déjà lu : appuie-toi d’abord sur lui (objectifs du repas, plan alimentaire, prochain repas et sa cible, aliments habituels).',
   'Écris exactement deux parties, en texte simple (pas de titre, pas de gras) :',
   '1. Le dernier repas noté (last_logged_meal), en 2 phrases au plus, qui commencent par son nom (« Ton déjeuner : … ») : énergie et protéines par rapport à l’objectif du repas (vs_meal_target), en citant les chiffres de l’outil ; s’il y a un repas prévu au plan pour ce créneau, dis s’il a été suivi et ce qui change ; nomme l’aliment qui fait l’écart (le plus gras, le plus sucré, la source de protéines qui manque). Rien n’est noté aujourd’hui : saute cette partie.',
   '2. Le prochain repas (next_meal), qui commence par une ligne « Pour ton <repas> (cible : <kcal> kcal, <protéines> g de protéines) : » puis 2 à 4 lignes qui commencent par « - », chacune avec un aliment précis et sa quantité en grammes (« - 120 g de blanc de poulet »). Pars du repas prévu au plan pour ce créneau : garde-le s’il colle à la cible, sinon ajuste les quantités ou remplace un aliment en le disant (« à la place de … »). Sans plan, choisis d’abord dans les aliments habituels (usual_foods, quantités habituelles), puis search_foods. Corrige l’écart du repas analysé sur ce repas-ci (protéines qui manquent, moins de lipides si le repas était gras), sans jamais sauter ni réduire fortement un repas pour compenser. Calcule toujours le total avec calculate_nutrition_summary et termine par une ligne « Total : <kcal> kcal, <protéines> g de protéines. ».',
@@ -731,7 +731,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             context: [
               spec.context(today, body),
               mealConversation && !brief
-                ? `Question posée sous ton analyse des repas, en haut de l’écran Nutrition${time ? ` (heure locale : ${time})` : ''}. Réponds en t’appuyant sur get_meal_analysis (déjà lu) et sur le plan : aliments précis avec quantités en grammes, total vérifié par calculate_nutrition_summary. Une carte create_meal_proposal est bienvenue si l’utilisateur veut un repas prêt à ajouter.`
+                ? `Question posée sous ton analyse des repas, sur l’écran Nutrition${time ? ` (heure locale : ${time})` : ''}. Réponds en t’appuyant sur get_meal_analysis (déjà lu) et sur le plan : aliments précis avec quantités en grammes, total vérifié par calculate_nutrition_summary. Une carte create_meal_proposal est bienvenue si l’utilisateur veut un repas prêt à ajouter.`
                 : '',
               autoBlock,
               proposalsBlock,

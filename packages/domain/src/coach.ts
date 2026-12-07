@@ -326,7 +326,7 @@ export type CoachBrief = (typeof COACH_BRIEFS)[number];
 
 /**
  * Synthèses de l'Accueil. `meal` (analyse en direct des repas du jour, coach alimentaire) vit
- * en haut de l'écran Nutrition : elle est actualisée après chaque saisie, pas à l'ouverture.
+ * sur l'écran Nutrition, sous les repas : elle est actualisée après chaque saisie, pas à l'ouverture.
  */
 export const HOME_BRIEFS = ['form', 'training', 'nutrition'] as const satisfies readonly CoachBrief[];
 

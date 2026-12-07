@@ -19,7 +19,7 @@ import { useEntries } from '@/features/nutrition/hooks';
 import { useSportContext } from '@/features/sport/hooks';
 
 /**
- * Coach IA en haut de l'écran Nutrition (demande de Remi du 07/12/2026) : analyse en direct
+ * Coach IA de l'écran Nutrition, sous les repas (demande de Remi du 07/12/2026) : analyse en direct
  * des repas du jour, fondée sur le plan alimentaire, avec des aliments précis et leurs
  * quantités pour le repas suivant. Relancée automatiquement après chaque saisie (après une
  * courte pause, le temps de noter tout le repas) ; on peut aussi poser une question au coach

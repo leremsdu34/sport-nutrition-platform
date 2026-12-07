@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Tandem — migration : coach repas en direct (écran Nutrition)
 --   * coach_conversations.brief 'meal' : analyse en direct des repas du jour par le coach
---     alimentaire, en haut de l'écran Nutrition. Une conversation par jour ; l'app la relance
+--     alimentaire, sur l'écran Nutrition (sous les repas). Une conversation par jour ; l'app la relance
 --     après chaque saisie (au plus 12 fois par jour, contrôlé par le serveur) et l'utilisateur
 --     peut y poser ses questions au coach.
 --   * coach_messages.automatic : tour demandé par l'app (synthèse, bilan, analyse de repas)

@@ -99,10 +99,10 @@ export default function NutritionScreen() {
       {date !== ctx.today ? (
         <Button label="Revenir à aujourd’hui" variant="secondary" size={36} onPress={() => setDate(null)} />
       ) : null}
-      <MealCoachCard date={date} />
       <QueryState query={query} label="ton journal">
         {(d) => <Day date={date} {...d} />}
       </QueryState>
+      <MealCoachCard date={date} />
       <Links date={date} />
     </SportScreen>
   );
