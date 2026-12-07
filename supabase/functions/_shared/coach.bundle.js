@@ -6119,8 +6119,8 @@ var MEAL_SLOT_END = {
 };
 var MEAL_NAMES = {
   breakfast: "petit-d\xE9jeuner",
-  lunch: "d\xE9jeuner (midi)",
-  snack: "go\xFBter (collation de l\u2019apr\xE8s-midi)",
+  lunch: "d\xE9jeuner",
+  snack: "go\xFBter",
   dinner: "d\xEEner",
   pre_workout: "collation avant l\u2019effort",
   post_workout: "collation apr\xE8s l\u2019effort"

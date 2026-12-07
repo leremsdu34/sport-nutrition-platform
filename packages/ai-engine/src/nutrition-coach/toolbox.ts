@@ -171,8 +171,8 @@ const MEAL_SLOT_END: Record<string, string> = {
 /** Nom du repas à employer dans la réponse (« déjeuner » = repas de midi, jamais le matin). */
 const MEAL_NAMES: Record<string, string> = {
   breakfast: 'petit-déjeuner',
-  lunch: 'déjeuner (midi)',
-  snack: 'goûter (collation de l’après-midi)',
+  lunch: 'déjeuner',
+  snack: 'goûter',
   dinner: 'dîner',
   pre_workout: 'collation avant l’effort',
   post_workout: 'collation après l’effort',
