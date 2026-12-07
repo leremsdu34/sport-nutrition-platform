@@ -1,14 +1,14 @@
 import type { FoodItemRow } from '@tandem/api-client';
 import type { OffSuggestion } from '@tandem/integrations';
-import { Button, Card, ChoiceChip, EmptyState, Text } from '@tandem/ui';
+import { Button, Card, EmptyState, Icon, semantic, Text, type IconName } from '@tandem/ui';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
 import { useAiConsent } from '@/features/coach/hooks';
 import { photoErrorMessage, useEstimateFood } from '@/features/meal-photo/hooks';
-import { FoodRow, FoodSourceBadge, macroLine } from '@/features/nutrition/components';
+import { FoodRow, FoodSourceBadge, macroLine, MealScoreFace } from '@/features/nutrition/components';
 import {
   useFavoriteIds,
   useFoods,
@@ -20,50 +20,147 @@ import {
   useRecentIds,
   useTemplates,
 } from '@/features/nutrition/hooks';
+import { ThinBar } from '@/features/nutrition/journal';
 import { mealSlotLabels } from '@/features/nutrition/labels';
 import { lineName, storedLineNutrients, storedLinesToEntries } from '@/features/nutrition/model';
 import { addParams, type AddParams } from '@/features/nutrition/params';
+import { useMealProgress } from '@/features/nutrition/use-meal-progress';
+import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { ErrorText, SportScreen } from '@/features/sport/components';
 import { useSportContext } from '@/features/sport/hooks';
 import { MEAL_SLOTS, type MealSlot } from '@tandem/domain';
 import { sumNutrients } from '@tandem/nutrition-engine';
 
-type Tab = 'recents' | 'meals' | 'favorites' | 'mine' | 'recipes';
-const tabLabels: Record<Tab, string> = {
-  recents: 'Récents',
-  meals: 'Repas favoris',
-  favorites: 'Favoris',
-  mine: 'Mes aliments',
-  recipes: 'Recettes',
+type Tab = 'barcode' | 'search' | 'photo' | 'ai' | 'meals' | 'favorites' | 'recipes' | 'mine';
+const tabs: Record<Tab, { label: string; icon: IconName }> = {
+  barcode: { label: 'Code-barres', icon: 'barcode' },
+  search: { label: 'Recherche', icon: 'search' },
+  photo: { label: 'Photo', icon: 'camera' },
+  ai: { label: 'Ajout IA', icon: 'sparkles' },
+  meals: { label: 'Mes repas', icon: 'meal' },
+  favorites: { label: 'Favoris', icon: 'star' },
+  recipes: { label: 'Recettes', icon: 'book' },
+  mine: { label: 'Mes aliments', icon: 'apple' },
 };
 
-/** Ajouter un aliment (cahier § 7.1) : recherche, récents, favoris, recettes, scan, création. */
+/**
+ * Fenêtre d'ajout (cahier § 7.1), ouverte par le « + » d'un repas : en-tête du repas (kcal notées
+ * / objectif), puis une rangée de modes — code-barres, recherche, photo, ajout IA — suivie de
+ * « mes aliments » : repas favoris, favoris, recettes, aliments personnels.
+ */
 export default function AddFoodScreen() {
   const params = useLocalSearchParams<AddParams>();
   const router = useRouter();
-  const [q, setQ] = useState('');
-  const [tab, setTab] = useState<Tab>('recents');
-  const search = useFoodSearch(q);
+  const ctx = useSportContext();
+  const [tab, setTab] = useState<Tab>('search');
   const slot = (MEAL_SLOTS as readonly string[]).includes(params.slot ?? '') ? (params.slot as MealSlot) : null;
   const shared = addParams(params);
   const journal = params.mode !== 'pick' && params.mode !== 'plan';
-  const tabs: Tab[] = [
-    'recents',
+  const progress = useMealProgress(params.date ?? ctx.today, journal ? slot : null, params.label ?? null);
+  const shown: Tab[] = [
+    'barcode',
+    'search',
+    ...(journal ? (['photo'] as const) : []),
+    'ai',
     ...(journal ? (['meals'] as const) : []),
     'favorites',
-    'mine',
     ...(params.noRecipes ? [] : (['recipes'] as const)),
+    'mine',
   ];
 
   const openFood = (f: FoodItemRow) =>
     router.push({ pathname: '/nutrition/quantite', params: { ...shared, foodId: f.id } });
-  const title =
-    params.mode === 'pick'
-      ? 'Choisir un aliment'
-      : `Ajouter${slot ? ` · ${slot === 'custom' ? (params.label ?? 'autre prise') : mealSlotLabels[slot]}` : ''}`;
+  const onTab = (t: Tab) => {
+    // Code-barres et photo ouvrent leur écran ; les autres modes s'affichent ici.
+    if (t === 'barcode') router.push({ pathname: '/nutrition/scanner', params: shared } as Href);
+    else if (t === 'photo') router.push({ pathname: '/nutrition/photo', params: shared } as Href);
+    else setTab(t);
+  };
+  const mealName = slot ? (slot === 'custom' ? (params.label ?? 'Autre prise') : mealSlotLabels[slot]) : null;
+  const title = params.mode === 'pick' ? 'Choisir un aliment' : (mealName ?? 'Ajouter');
 
   return (
-    <SportScreen title={title}>
+    <SportScreen
+      title={title}
+      titleRight={progress?.score ? <MealScoreFace score={progress.score} size={48} /> : null}
+    >
+      {progress ? (
+        <View
+          accessible
+          accessibilityLabel={`${Math.round(progress.consumed)} kilocalories notées${
+            progress.target ? ` sur ${Math.round(progress.target)}` : ''
+          }`}
+          className="gap-s4"
+        >
+          <Text variant="label">
+            {Math.round(progress.consumed).toLocaleString('fr-FR')}
+            {progress.target ? ` / ${Math.round(progress.target).toLocaleString('fr-FR')}` : ''} kcal
+          </Text>
+          {progress.target ? <ThinBar ratio={progress.consumed / progress.target} /> : null}
+        </View>
+      ) : null}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerClassName="gap-s8 pr-s16"
+        accessibilityRole="tablist"
+      >
+        {shown.map((t) => (
+          <ModeTile key={t} tab={t} selected={tab === t} onPress={() => onTab(t)} />
+        ))}
+      </ScrollView>
+      {tab === 'search' ? (
+        <SearchPane shared={shared} onPick={openFood} />
+      ) : tab === 'ai' ? (
+        <AiPane
+          shared={shared}
+          journal={journal}
+          onCreated={(foodId) => router.push({ pathname: '/nutrition/quantite', params: { ...shared, foodId } })}
+        />
+      ) : tab === 'recipes' ? (
+        <RecipeList shared={shared} />
+      ) : tab === 'meals' ? (
+        <MealFavorites date={params.date ?? null} slot={slot} label={params.label ?? null} />
+      ) : tab === 'favorites' || tab === 'mine' ? (
+        <FoodList tab={tab} onPick={openFood} />
+      ) : null}
+    </SportScreen>
+  );
+}
+
+/** Tuile de mode : pictogramme dans une pastille, libellé dessous (maquette de saisie). */
+function ModeTile({ tab, selected, onPress }: { tab: Tab; selected: boolean; onPress: () => void }) {
+  const scheme = useThemeScheme();
+  const t = tabs[tab];
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityLabel={t.label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      className="w-[84px] items-center gap-s4 active:opacity-80"
+    >
+      <View
+        className={`h-[48px] w-[84px] items-center justify-center rounded-pill ${
+          selected ? 'bg-nutrition/15' : 'border border-line bg-surface'
+        }`}
+      >
+        <Icon name={t.icon} size={22} color={selected ? semantic.nutrition[scheme] : semantic.ink[scheme]} />
+      </View>
+      <Text variant={selected ? 'label' : 'caption'} numberOfLines={1} className={selected ? 'text-ink' : ''}>
+        {t.label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** Recherche : base, aliments personnels, puis Open Food Facts ; récents tant que rien n'est tapé. */
+function SearchPane({ shared, onPick }: { shared: Record<string, string>; onPick: (f: FoodItemRow) => void }) {
+  const router = useRouter();
+  const [q, setQ] = useState('');
+  const search = useFoodSearch(q);
+  return (
+    <>
       <TextField
         label="Rechercher un aliment"
         value={q}
@@ -72,38 +169,6 @@ export default function AddFoodScreen() {
         autoCorrect={false}
         returnKeyType="search"
       />
-      <View className="flex-row flex-wrap gap-s8">
-        {params.mode === 'pick' || params.mode === 'plan' ? null : (
-          <Button
-            label="Photo du repas"
-            variant="nutrition"
-            size={36}
-            onPress={() => router.push({ pathname: '/nutrition/photo', params: shared } as Href)}
-          />
-        )}
-        {params.mode === 'pick' || params.mode === 'plan' ? null : (
-          <Button
-            label="Capture d’écran"
-            variant="nutrition"
-            size={36}
-            onPress={() =>
-              router.push({ pathname: '/nutrition/photo', params: { ...shared, screenshot: '1' } } as Href)
-            }
-          />
-        )}
-        <Button
-          label="Scanner un code-barres"
-          variant="nutrition"
-          size={36}
-          onPress={() => router.push({ pathname: '/nutrition/scanner', params: shared } as Href)}
-        />
-        <Button
-          label="Créer un aliment"
-          variant="outline"
-          size={36}
-          onPress={() => router.push({ pathname: '/nutrition/aliment', params: shared } as Href)}
-        />
-      </View>
       {q.trim().length >= 2 ? (
         <>
           {search.isPending ? (
@@ -115,7 +180,7 @@ export default function AddFoodScreen() {
           ) : search.data?.length ? (
             <View className="gap-s8" accessibilityLabel={`${search.data.length} résultats`}>
               {search.data.map((f) => (
-                <FoodItem key={f.id} food={f} onPress={() => openFood(f)} />
+                <FoodItem key={f.id} food={f} onPress={() => onPick(f)} />
               ))}
             </View>
           ) : (
@@ -134,21 +199,58 @@ export default function AddFoodScreen() {
         </>
       ) : (
         <>
-          <View className="flex-row flex-wrap gap-s8">
-            {tabs.map((t) => (
-              <ChoiceChip key={t} label={tabLabels[t]} selected={tab === t} onPress={() => setTab(t)} />
-            ))}
-          </View>
-          {tab === 'recipes' ? (
-            <RecipeList shared={shared} />
-          ) : tab === 'meals' ? (
-            <MealFavorites date={params.date ?? null} slot={slot} label={params.label ?? null} />
-          ) : (
-            <FoodList tab={tab} onPick={openFood} />
-          )}
+          <Text variant="label">Récents</Text>
+          <FoodList tab="recents" onPick={onPick} />
         </>
       )}
-    </SportScreen>
+      <Button
+        label="Créer un aliment"
+        variant="outline"
+        size={36}
+        onPress={() => router.push({ pathname: '/nutrition/aliment', params: shared } as Href)}
+      />
+    </>
+  );
+}
+
+/** Ajout IA : l'IA estime un aliment décrit, ou lit la capture d'écran d'une autre appli. */
+function AiPane({
+  shared,
+  journal,
+  onCreated,
+}: {
+  shared: Record<string, string>;
+  journal: boolean;
+  onCreated: (foodId: string) => void;
+}) {
+  const router = useRouter();
+  const [q, setQ] = useState('');
+  return (
+    <>
+      <TextField
+        label="Décris l’aliment"
+        value={q}
+        onChangeText={setQ}
+        placeholder="whey vanille Bulk, pain aux raisins…"
+        autoCorrect={false}
+      />
+      {q.trim().length >= 2 ? (
+        <AiEstimate query={q} onCreated={onCreated} />
+      ) : (
+        <Text variant="secondary">
+          Le coach IA estime les valeurs pour 100 g d’un aliment introuvable ; tu pourras les corriger avec
+          l’étiquette.
+        </Text>
+      )}
+      {journal ? (
+        <Button
+          label="Capture d’écran d’une autre appli"
+          variant="outline"
+          size={36}
+          onPress={() => router.push({ pathname: '/nutrition/photo', params: { ...shared, screenshot: '1' } } as Href)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -289,12 +391,12 @@ function MealFavorites({ date, slot, label }: { date: string | null; slot: MealS
       })}
       {log.isPending ? <ActivityIndicator accessibilityLabel="Enregistrement du repas" /> : null}
       <ErrorText message={log.isError ? 'L’enregistrement a échoué. Réessaie.' : null} />
-      <Text variant="caption">Modifie ou supprime tes repas favoris dans Nutrition › Journées et repas types.</Text>
+      <Text variant="caption">Ajoute, modifie ou supprime tes repas favoris dans Nutrition › Paramètres › Repas favoris.</Text>
     </View>
   );
 }
 
-function FoodList({ tab, onPick }: { tab: Exclude<Tab, 'recipes' | 'meals'>; onPick: (f: FoodItemRow) => void }) {
+function FoodList({ tab, onPick }: { tab: 'recents' | 'favorites' | 'mine'; onPick: (f: FoodItemRow) => void }) {
   const recents = useRecentIds();
   const favorites = useFavoriteIds();
   const own = useOwnFoods();

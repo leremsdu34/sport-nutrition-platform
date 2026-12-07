@@ -35,16 +35,26 @@ import {
 export function SportScreen({
   title,
   intro,
+  titleRight,
   children,
 }: {
   title: string;
   intro?: string;
+  /** Élément collé à droite du titre (ex. émoticône du repas). */
+  titleRight?: ReactNode;
   children: ReactNode;
 }) {
   const hasTopBar = useHasTopBar();
   return (
     <Screen>
-      {hasTopBar ? null : (
+      {hasTopBar ? null : titleRight ? (
+        <View className="flex-row items-center gap-s8">
+          <Text variant="title" accessibilityRole="header" className="shrink">
+            {title}
+          </Text>
+          {titleRight}
+        </View>
+      ) : (
         <Text variant="title" accessibilityRole="header">
           {title}
         </Text>
