@@ -168,6 +168,18 @@ const MEAL_SLOT_END: Record<string, string> = {
   snack: '18:00',
   dinner: '23:59',
 };
+/** Nom du repas à employer dans la réponse (« déjeuner » = repas de midi, jamais le matin). */
+const MEAL_NAMES: Record<string, string> = {
+  breakfast: 'petit-déjeuner',
+  lunch: 'déjeuner (midi)',
+  snack: 'goûter (collation de l’après-midi)',
+  dinner: 'dîner',
+  pre_workout: 'collation avant l’effort',
+  post_workout: 'collation après l’effort',
+};
+const mealName = (slot: string, label: string | null) =>
+  slot === 'custom' ? (label ?? 'autre prise') : (MEAL_NAMES[slot] ?? slot);
+
 /** Aliments habituels : saisies des N derniers jours, les plus fréquents. */
 const USUAL_FOODS_DAYS = 21;
 const USUAL_FOODS_MAX = 15;
@@ -495,6 +507,7 @@ export function createToolbox(opts: ToolboxOptions) {
         return {
           meal_slot: m.slot,
           meal_label: m.label,
+          meal_name: mealName(m.slot, m.label),
           status: items.length ? 'logged' : planned.length ? 'planned_not_logged' : 'empty',
           share_pct: (MEAL_SPLIT_SLOTS as readonly string[]).includes(m.slot)
             ? split[m.slot as (typeof MEAL_SPLIT_SLOTS)[number]]
@@ -585,12 +598,18 @@ export function createToolbox(opts: ToolboxOptions) {
           progress: progressJson(progressAgainstTargets(dayConsumed, targets)),
         },
         last_logged_meal: last
-          ? { meal_slot: last.meal_slot, meal_label: last.meal_label, logged_at: last.created_at }
+          ? {
+              meal_slot: last.meal_slot,
+              meal_label: last.meal_label,
+              meal_name: mealName(last.meal_slot, last.meal_label),
+              logged_at: last.created_at,
+            }
           : null,
         meals: mealsJson,
         next_meal: nextSlot
           ? {
               meal_slot: nextSlot,
+              meal_name: mealName(nextSlot, null),
               targets: remainingMealTargets(targets, dayConsumed, split, upcoming, nextSlot),
               targets_note:
                 'Reste de l’objectif du jour partagé entre les repas encore à venir, au prorata de leur part.',
@@ -599,6 +618,7 @@ export function createToolbox(opts: ToolboxOptions) {
           : null,
         upcoming_meals: upcoming.map((s) => ({
           meal_slot: s,
+          meal_name: mealName(s, null),
           targets: remainingMealTargets(targets, dayConsumed, split, upcoming, s),
         })),
         usual_foods: topIds.flatMap((id) => {
