@@ -283,6 +283,7 @@ export const COACH_TOOL_LABELS: Record<string, string> = {
   get_user_profile: 'ton profil et tes préférences',
   get_training_schedule: 'ton calendrier sportif',
   get_nutrition_targets: 'tes objectifs du jour',
+  get_meal_analysis: 'tes repas du jour et ton plan',
   get_food_diary: 'ton journal alimentaire',
   get_weekly_nutrition_summary: 'ton bilan nutritionnel',
   get_body_composition: 'ton poids et ta composition',
@@ -320,17 +321,35 @@ export function autoReviewWeek(today: string, weekStartsOn: 1 | 7): string {
  * coach_daily_briefs) : état de forme et bilan entraînement (coach sportif), bilan
  * alimentation (coach alimentaire). Liste vérifiée par le CHECK de coach_conversations.brief.
  */
-export const COACH_BRIEFS = ['form', 'training', 'nutrition'] as const;
+export const COACH_BRIEFS = ['form', 'training', 'nutrition', 'meal'] as const;
 export type CoachBrief = (typeof COACH_BRIEFS)[number];
+
+/**
+ * Synthèses de l'Accueil. `meal` (analyse en direct des repas du jour, coach alimentaire) vit
+ * sur l'écran Nutrition, sous les repas : elle est actualisée après chaque saisie, pas à l'ouverture.
+ */
+export const HOME_BRIEFS = ['form', 'training', 'nutrition'] as const satisfies readonly CoachBrief[];
 
 export const COACH_BRIEF_COACH: Record<CoachBrief, CoachKind> = {
   form: 'sport',
   training: 'sport',
   nutrition: 'nutrition',
+  meal: 'nutrition',
 };
 
 /** Actualisations au plus par synthèse et par jour (première version comprise). */
 export const COACH_BRIEF_MAX_PER_DAY = 4;
+/** Analyses automatiques des repas au plus par jour (une par saisie, après une pause). */
+export const MEAL_BRIEF_MAX_PER_DAY = 12;
+/** Versions automatiques au plus par jour, selon la synthèse. */
+export function briefMaxPerDay(brief: CoachBrief): number {
+  return brief === 'meal' ? MEAL_BRIEF_MAX_PER_DAY : COACH_BRIEF_MAX_PER_DAY;
+}
+/**
+ * Pause après la dernière saisie avant l'analyse automatique du repas : le temps de noter
+ * tous les aliments d'un repas, pour une seule analyse.
+ */
+export const MEAL_BRIEF_QUIET_MS = 45_000;
 /** Délai minimal entre deux actualisations automatiques d'une même synthèse. */
 export const COACH_BRIEF_REFRESH_MIN_MS = 2 * 60 * 60_000;
 
@@ -338,6 +357,7 @@ const BRIEF_TITLES: Record<CoachBrief, string> = {
   form: 'État de forme',
   training: 'Bilan entraînement',
   nutrition: 'Bilan alimentation',
+  meal: 'Coach repas',
 };
 
 /** Titre de la conversation d'une synthèse : « État de forme du 5 décembre ». */
@@ -363,4 +383,23 @@ export function briefRefreshDue(input: {
   if (input.versions >= COACH_BRIEF_MAX_PER_DAY) return false;
   if (!input.lastDataAt || input.lastDataAt <= input.generatedAt) return false;
   return input.now - Date.parse(input.generatedAt) >= COACH_BRIEF_REFRESH_MIN_MS;
+}
+
+/**
+ * Coach repas : relancer l'analyse ? Aucune version aujourd'hui, ou une saisie (création ou
+ * modification) plus récente que la dernière analyse, après la pause MEAL_BRIEF_QUIET_MS,
+ * sous la limite du jour.
+ */
+export function mealBriefDue(input: {
+  versions: number;
+  /** Date (ISO) de la dernière analyse réussie. */
+  analyzedAt: string | null;
+  /** Dernière saisie du jour créée ou modifiée (ISO). */
+  lastEntryAt: string | null;
+  now: number;
+}): boolean {
+  if (input.versions === 0) return true;
+  if (input.versions >= MEAL_BRIEF_MAX_PER_DAY) return false;
+  if (!input.lastEntryAt || !input.analyzedAt || input.lastEntryAt <= input.analyzedAt) return false;
+  return input.now - Date.parse(input.lastEntryAt) >= MEAL_BRIEF_QUIET_MS;
 }

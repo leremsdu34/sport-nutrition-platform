@@ -7,8 +7,8 @@ import {
   COACH_DOCUMENT_KIND_LABELS,
   COACH_DOCUMENT_MAX_PER_MESSAGE,
   type CoachDocumentKind,
+  briefMaxPerDay,
   COACH_BRIEF_COACH,
-  COACH_BRIEF_MAX_PER_DAY,
   coachBriefTitle,
   type CoachBrief,
   type CoachErrorCode,
@@ -117,6 +117,21 @@ const MESSAGES: Record<CoachErrorCode | 'PROVIDER_LIMIT', string> = {
   ALREADY_DONE: 'Le bilan de cette semaine est déjà prêt.',
 };
 
+/** Heure locale (HH:MM) de l'utilisateur. */
+function localTime(now: Date, timeZone: string): string | null {
+  try {
+    const t = new Intl.DateTimeFormat('fr-FR', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(now);
+    return /^\d{2}:\d{2}$/.test(t) ? t : null;
+  } catch {
+    return null;
+  }
+}
+
 function localDate(now: Date, timeZone: string): string {
   try {
     return new Intl.DateTimeFormat('en-CA', {
@@ -142,10 +157,26 @@ export function autoReviewTitle(week: string): string {
 const BRIEF_FORMAT =
   'Format : 3 à 5 phrases courtes en texte simple (pas de titre, pas de liste à puces, pas de gras), lues sur une carte de l’Accueil. Première phrase : le verdict du jour. Cite les chiffres lus dans les outils, compare-les aux références personnelles de l’utilisateur, jamais à une norme. Ne propose aucune carte ; si un changement de programme ou d’objectif paraît utile, dis-le en une phrase et invite à en parler avec toi.';
 
+/**
+ * Coach repas (haut de l'écran Nutrition), relancé par l'app après chaque saisie. Demande de
+ * Remi (07/12/2026) : une vraie analyse du repas et des aliments précis avec quantités pour le
+ * repas suivant, fondés sur son plan, jamais de conseil général.
+ */
+export const MEAL_BRIEF_INSTRUCTIONS = [
+  'Analyse en direct des repas du jour, préparée automatiquement par l’app juste après une saisie, affichée sous les repas de l’écran Nutrition. get_meal_analysis est déjà lu : appuie-toi d’abord sur lui (objectifs du repas, plan alimentaire, prochain repas et sa cible, aliments habituels).',
+  'Écris exactement deux parties, en texte simple (pas de titre, pas de gras) :',
+  '1. Le dernier repas noté (last_logged_meal), en 2 phrases au plus, qui commencent par son nom (« Ton déjeuner : … ») : énergie et protéines par rapport à l’objectif du repas (vs_meal_target), en citant les chiffres de l’outil ; s’il y a un repas prévu au plan pour ce créneau, dis s’il a été suivi et ce qui change ; nomme l’aliment qui fait l’écart (le plus gras, le plus sucré, la source de protéines qui manque). Rien n’est noté aujourd’hui : saute cette partie.',
+  '2. Le prochain repas (next_meal), qui commence par une ligne « Pour ton <repas> (cible : <kcal> kcal, <protéines> g de protéines) : » puis 2 à 4 lignes qui commencent par « - », chacune avec un aliment précis et sa quantité en grammes (« - 120 g de blanc de poulet »). Pars du repas prévu au plan pour ce créneau : garde-le s’il colle à la cible, sinon ajuste les quantités ou remplace un aliment en le disant (« à la place de … »). Sans plan, choisis d’abord dans les aliments habituels (usual_foods, quantités habituelles), puis search_foods. Corrige l’écart du repas analysé sur ce repas-ci (protéines qui manquent, moins de lipides si le repas était gras), sans jamais sauter ni réduire fortement un repas pour compenser. Calcule toujours le total avec calculate_nutrition_summary et termine par une ligne « Total : <kcal> kcal, <protéines> g de protéines. ».',
+  'Séance aujourd’hui ou demain matin (sessions_today, sessions_tomorrow) : adapte le prochain repas (glucides avant, protéines après) et dis-le en une demi-phrase.',
+  'Tous les repas sont notés (next_meal vaut null) : remplace la partie 2 par une phrase de bilan de la journée (énergie et protéines par rapport à l’objectif) et un petit-déjeuner précis pour demain, avec quantités.',
+  'Interdits : tout conseil sans aliment ni quantité (« mange équilibré », « pense aux légumes », « hydrate-toi bien ») ; tout reproche ; toute carte de proposition ; toute question à la fin.',
+].join('\n');
+
 const BRIEF_INSTRUCTIONS: Record<CoachBrief, string> = {
   form: 'Synthèse de l’état de forme du jour, préparée automatiquement par l’app. Lis get_recovery_data (sommeil des dernières nuits, FC de repos, VFC et pas mesurés par la montre via Health Connect, comparés à leurs références), get_training_status (charge récente et habituelle) et get_training_calendar sur les 7 derniers jours et les 2 prochains (séances faites et prévues). Rapproche la récupération mesurée des séances passées et de celles prévues aujourd’hui et demain : dis si la séance du jour reste adaptée (intensité, durée) ou s’il vaut mieux l’alléger. Sans mesure de sommeil ni de récupération récente, dis-le simplement et base-toi sur la charge. Il n’y a plus de questionnaire de ressenti : ne le demande pas.',
   training:
     'Bilan entraînement du jour, préparé automatiquement par l’app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. Résume la régularité et la charge (prévu / réalisé, séances importées de la montre comprises), signale une séance sans effort noté, puis donne la prochaine séance et une piste concrète. Le premier jour de la semaine, fais aussi le point sur la semaine écoulée.',
+  meal: MEAL_BRIEF_INSTRUCTIONS,
   nutrition:
     'Bilan alimentation du jour, préparé automatiquement par l’app. Lis get_nutrition_targets, get_food_diary pour hier et aujourd’hui, get_weekly_nutrition_summary sur les 7 derniers jours, get_training_schedule (séances d’hier, d’aujourd’hui et de demain) et get_body_composition (poids importé). Dis comment s’est passée la journée d’hier par rapport aux objectifs (énergie, protéines, glucides), ce que la journée d’aujourd’hui demande compte tenu des séances, et une piste concrète pour le prochain repas. Si rien n’est noté, ne le reproche pas : rappelle simplement l’objectif du jour.',
 };
@@ -154,7 +185,21 @@ const BRIEF_INSTRUCTIONS: Record<CoachBrief, string> = {
  * Consigne d'une synthèse du jour (Accueil). Une actualisation reprend la conversation du
  * jour : le coach relit les données et dit ce qui a changé.
  */
-export function briefContext(brief: CoachBrief, today: string, refresh: boolean): string {
+export function briefContext(
+  brief: CoachBrief,
+  today: string,
+  refresh: boolean,
+  time: string | null = null,
+): string {
+  if (brief === 'meal')
+    return [
+      `${MEAL_BRIEF_INSTRUCTIONS}\n(L’utilisateur ne l’a pas tapé ; jour : ${today}${time ? `, heure locale : ${time}` : ''}.)`,
+      refresh
+        ? 'Actualisation : une saisie vient d’être faite depuis ton analyse précédente. Analyse le repas qui vient d’être noté, sans répéter l’analyse précédente.'
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
   return [
     `${BRIEF_INSTRUCTIONS[brief]} (l’utilisateur ne l’a pas tapé ; jour : ${today}).`,
     refresh
@@ -198,6 +243,7 @@ export interface CoachSpec {
     client: TandemClient;
     userId: string;
     today: string;
+    localTime: string | null;
     saveProposal(p: NewProposal): Promise<string>;
   }): CoachToolbox;
   context(today: string, req: Pick<CoachMessageRequest, 'screen' | 'preset'>): string;
@@ -222,11 +268,12 @@ export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
     system: NUTRITION_COACH_SYSTEM,
     tools: NUTRITION_WITH_TRAINING_TOOLS,
     // Le coach alimentaire programme aussi les séances (outils du coach sportif).
-    createToolbox: ({ client, userId, today, saveProposal }) =>
+    createToolbox: ({ client, userId, today, localTime, saveProposal }) =>
       combineToolboxes(
         createToolbox({
           data: (deps.createData ?? createSupabaseCoachData)(client, userId),
           today,
+          localTime,
           saveProposal,
         }),
         () =>
@@ -442,10 +489,9 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       .select('timezone')
       .eq('user_id', userId)
       .maybeSingle();
-    const today = localDate(
-      at,
-      (profile as { timezone?: string } | null)?.timezone ?? 'Europe/Paris',
-    );
+    const timeZone = (profile as { timezone?: string } | null)?.timezone ?? 'Europe/Paris';
+    const today = localDate(at, timeZone);
+    const time = localTime(at, timeZone);
 
     // Bilan automatique de la semaine ou synthèse du jour : demandés par l'app, une
     // conversation par coach et par semaine (par synthèse et par jour). Mêmes lectures (jeton
@@ -480,13 +526,16 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
           .maybeSingle();
         if (existing) {
           briefConversation = (existing as { id: string }).id;
+          // Seules les versions automatiques comptent : une question posée dans la même
+          // conversation (coach repas) ne consomme pas d'actualisation.
           const { count } = await service
             .from('coach_messages')
             .select('id', { count: 'exact', head: true })
             .eq('conversation_id', briefConversation)
             .eq('role', 'assistant')
-            .eq('status', 'complete');
-          if ((count ?? 0) >= COACH_BRIEF_MAX_PER_DAY) return fail(req, 409, 'ALREADY_DONE');
+            .eq('status', 'complete')
+            .eq('automatic', true);
+          if ((count ?? 0) >= briefMaxPerDay(brief)) return fail(req, 409, 'ALREADY_DONE');
         }
       } else {
         autoWeek = autoReviewWeek(today, pr?.week_starts_on === 7 ? 7 : 1);
@@ -505,16 +554,19 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
     // Conversation : existante (vérifiée avec la RLS) ou nouvelle.
     // Synthèse du jour déjà ouverte : la nouvelle version s'ajoute à la même conversation.
     let conversationId = body.conversation_id ?? null;
+    // Conversation du coach repas (analyse automatique ou question posée sous l'analyse).
+    let mealConversation = brief === 'meal';
     if (briefConversation) {
       conversationId = briefConversation;
     } else if (conversationId) {
       const { data: conv } = await client
         .from('coach_conversations')
-        .select('id')
+        .select('id, brief')
         .eq('id', conversationId)
         .eq('coach', spec.kind)
         .maybeSingle();
       if (!conv) return fail(req, 400, 'VALIDATION_ERROR', ['conversation_id']);
+      mealConversation = (conv as { brief?: string | null }).brief === 'meal';
     } else {
       const { data: conv, error } = await service
         .from('coach_conversations')
@@ -579,6 +631,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       content: body.message,
       status: 'complete',
       document_ids: documentIds,
+      automatic: body.automatic === true,
     });
 
     const { data: convDocs } = await service
@@ -590,7 +643,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
     const documentsBlock = documentsContext((convDocs ?? []) as ContextDocument[]);
 
     const autoBlock = brief
-      ? briefContext(brief, today, history.length > 0)
+      ? briefContext(brief, today, history.length > 0, time)
       : autoWeek
         ? `Bilan préparé automatiquement par l’app (l’utilisateur ne l’a pas tapé) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette période-là (pas les 7 derniers jours). Commence par une phrase qui dit que c’est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concrète pour la semaine qui vient.`
         : '';
@@ -623,6 +676,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       client,
       userId,
       today,
+      localTime: time,
       async saveProposal(p: NewProposal) {
         const { data: row, error } = await service
           .from('coach_proposals')
@@ -667,10 +721,22 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             tools: spec.tools,
             numberGuard: spec.numberGuard ?? 'nutrition',
             sessionTools: spec.sessionTools ?? [],
-            prefetch: spec.prefetch ?? [],
+            // Coach repas : l'analyse des repas du jour est jointe d'office.
+            prefetch: [
+              ...(spec.prefetch ?? []),
+              ...(mealConversation && spec.kind === 'nutrition' ? ['get_meal_analysis'] : []),
+            ],
             history,
             userMessage: body.message,
-            context: [spec.context(today, body), autoBlock, proposalsBlock, documentsBlock]
+            context: [
+              spec.context(today, body),
+              mealConversation && !brief
+                ? `Question posée sous ton analyse des repas, sur l’écran Nutrition${time ? ` (heure locale : ${time})` : ''}. Réponds en t’appuyant sur get_meal_analysis (déjà lu) et sur le plan : aliments précis avec quantités en grammes, total vérifié par calculate_nutrition_summary. Une carte create_meal_proposal est bienvenue si l’utilisateur veut un repas prêt à ajouter.`
+                : '',
+              autoBlock,
+              proposalsBlock,
+              documentsBlock,
+            ]
               .filter(Boolean)
               .join('\n\n'),
             effort,
@@ -694,6 +760,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
               number_check: result?.numberCheck ?? null,
               model: result?.model ?? null,
               prompt_version: spec.prompt.version,
+              automatic: body.automatic === true,
             })
             .select('id')
             .single();

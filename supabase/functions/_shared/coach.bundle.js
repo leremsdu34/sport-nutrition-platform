@@ -340,6 +340,7 @@ var COACH_TOOL_LABELS = {
   get_user_profile: "ton profil et tes pr\xE9f\xE9rences",
   get_training_schedule: "ton calendrier sportif",
   get_nutrition_targets: "tes objectifs du jour",
+  get_meal_analysis: "tes repas du jour et ton plan",
   get_food_diary: "ton journal alimentaire",
   get_weekly_nutrition_summary: "ton bilan nutritionnel",
   get_body_composition: "ton poids et ta composition",
@@ -364,18 +365,24 @@ var COACH_TOOL_LABELS = {
 function autoReviewWeek(today, weekStartsOn) {
   return addDays(startOfWeek(today, weekStartsOn), -7);
 }
-var COACH_BRIEFS = ["form", "training", "nutrition"];
+var COACH_BRIEFS = ["form", "training", "nutrition", "meal"];
 var COACH_BRIEF_COACH = {
   form: "sport",
   training: "sport",
-  nutrition: "nutrition"
+  nutrition: "nutrition",
+  meal: "nutrition"
 };
 var COACH_BRIEF_MAX_PER_DAY = 4;
+var MEAL_BRIEF_MAX_PER_DAY = 12;
+function briefMaxPerDay(brief) {
+  return brief === "meal" ? MEAL_BRIEF_MAX_PER_DAY : COACH_BRIEF_MAX_PER_DAY;
+}
 var COACH_BRIEF_REFRESH_MIN_MS = 2 * 60 * 6e4;
 var BRIEF_TITLES = {
   form: "\xC9tat de forme",
   training: "Bilan entra\xEEnement",
-  nutrition: "Bilan alimentation"
+  nutrition: "Bilan alimentation",
+  meal: "Coach repas"
 };
 function coachBriefTitle(brief, date2) {
   const d = /* @__PURE__ */ new Date(`${date2}T12:00:00Z`);
@@ -1042,6 +1049,7 @@ var coachToolInputSchemas = {
   get_weekly_nutrition_summary: dayRange(31),
   get_body_composition: z6.object({}).strict(),
   get_recovery_status: z6.object({}).strict(),
+  get_meal_analysis: z6.object({}).strict(),
   search_foods: z6.object({ query: text(2, 80), limit: z6.number().int().min(1).max(15).nullable() }).strict(),
   calculate_nutrition_summary: z6.object({ items: z6.array(proposalLineSchema).min(1).max(40) }).strict(),
   create_meal_proposal: z6.object({
@@ -2637,6 +2645,68 @@ function nutritionReview(days, entries) {
   };
 }
 
+// packages/nutrition-engine/src/meals.ts
+var MEAL_SPLIT_SLOTS = ["breakfast", "lunch", "snack", "dinner"];
+var DEFAULT_MEAL_SPLIT = { breakfast: 25, lunch: 35, snack: 10, dinner: 30 };
+function mealSplitOf(raw) {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return DEFAULT_MEAL_SPLIT;
+  const r = raw;
+  const out = {};
+  for (const s of MEAL_SPLIT_SLOTS) {
+    const v = r[s];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 100) return DEFAULT_MEAL_SPLIT;
+    out[s] = v;
+  }
+  return isCompleteSplit(out) ? out : DEFAULT_MEAL_SPLIT;
+}
+var splitTotal = (s) => MEAL_SPLIT_SLOTS.reduce((a, k) => a + s[k], 0);
+var isCompleteSplit = (s) => Math.abs(splitTotal(s) - 100) <= 1;
+var share = (v, pct) => v === null ? null : Math.round(v * pct / 10) / 10;
+function mealTargets(day, split, slot) {
+  if (!day || !MEAL_SPLIT_SLOTS.includes(slot)) return null;
+  const pct = split[slot];
+  return {
+    energy_kcal: day.energy_kcal === null ? null : Math.round(day.energy_kcal * pct / 100),
+    protein_g: share(day.protein_g, pct),
+    carbs_g: share(day.carbs_g, pct),
+    fat_g: share(day.fat_g, pct),
+    fiber_g: share(day.fiber_g, pct)
+  };
+}
+var MEAL_SCORE_THRESHOLDS = { green: 0.15, yellow: 0.3, orange: 0.5 };
+var MEAL_SCORE_PROTEIN_WEIGHT = 0.5;
+function mealScoreDetail(progress, hasEntries) {
+  if (!hasEntries) return null;
+  const energy = progress.find((p) => p.key === "energy_kcal");
+  if (!energy || energy.ratio === null) return null;
+  const energyGap = Math.round((energy.ratio - 1) * 1e3) / 1e3;
+  const protein = progress.find((p) => p.key === "protein_g");
+  const proteinShortfall = protein && protein.ratio !== null ? Math.round(Math.max(0, 1 - protein.ratio) * 1e3) / 1e3 : null;
+  const gap = Math.max(Math.abs(energyGap), (proteinShortfall ?? 0) * MEAL_SCORE_PROTEIN_WEIGHT);
+  const score = gap <= MEAL_SCORE_THRESHOLDS.green ? "green" : gap <= MEAL_SCORE_THRESHOLDS.yellow ? "yellow" : gap <= MEAL_SCORE_THRESHOLDS.orange ? "orange" : "red";
+  return { score, energyGap, proteinShortfall, gap };
+}
+function remainingMealTargets(day, consumed, split, remaining, slot) {
+  const left = remaining.filter((s) => MEAL_SPLIT_SLOTS.includes(s));
+  if (!day || !left.includes(slot)) return null;
+  const shares = left.reduce((a, s) => a + split[s], 0);
+  if (shares <= 0) return null;
+  const part = split[slot] / shares;
+  const rest = (k, digits) => {
+    const t = day[k];
+    if (t === null) return null;
+    const v = Math.max(0, t - (consumed[k] ?? 0)) * part;
+    return digits === 0 ? Math.round(v) : Math.round(v * 10) / 10;
+  };
+  return {
+    energy_kcal: rest("energy_kcal", 0),
+    protein_g: rest("protein_g", 1),
+    carbs_g: rest("carbs_g", 1),
+    fat_g: rest("fat_g", 1),
+    fiber_g: rest("fiber_g", 1)
+  };
+}
+
 // packages/ai-engine/src/nutrition-coach/data.ts
 function createSupabaseCoachData(client, userId) {
   const nutrition = createNutritionService(client);
@@ -2840,7 +2910,7 @@ function checkNumbers(answer, sources, profile = "nutrition") {
 }
 
 // packages/ai-engine/src/nutrition-coach/prompt.ts
-var NUTRITION_PROMPT = { id: "coach.nutrition_prompt", version: "1.4.0" };
+var NUTRITION_PROMPT = { id: "coach.nutrition_prompt", version: "1.5.0" };
 var NUTRITION_COACH_SYSTEM = `Tu es le coach alimentaire de Tandem, une application qui accompagne des sportifs amateurs (course \xE0 pied, musculation, tennis) dans leur alimentation et leur entra\xEEnement. Tu parles fran\xE7ais et tu tutoies l'utilisateur, avec un ton calme, concret et bienveillant, sans jugement ni culpabilisation.
 
 ## Ton r\xF4le
@@ -2852,6 +2922,14 @@ L'application a un moteur nutritionnel d\xE9terministe. C'est lui qui calcule ; 
 - Reprends les valeurs telles que l'outil les donne (arrondies comme lui). Si une valeur est null ou marqu\xE9e incompl\xE8te, dis-le (\xAB au moins \xBB, \xAB valeur inconnue \xBB) au lieu de l'inventer.
 - Distingue ce qui est mesur\xE9 ou saisi (journal, s\xE9ances), ce qui est estim\xE9 (d\xE9pense, valeurs d'une base alimentaire) et ce qui est une recommandation.
 - Si une donn\xE9e manque (journal vide, pas d'objectif, pas de s\xE9ance pr\xE9vue), dis-le simplement et propose comment la compl\xE9ter.
+
+## Analyser un repas et conseiller le suivant
+C'est le c\u0153ur de ton r\xF4le : l'utilisateur veut une analyse concr\xE8te, pas des g\xE9n\xE9ralit\xE9s.
+- Pour un repas not\xE9 ou le prochain repas, lis get_meal_analysis : objectif de chaque repas (part de la journ\xE9e), \xE9cart du repas not\xE9, repas pr\xE9vu au plan alimentaire, cible du prochain repas recalcul\xE9e sur le reste de la journ\xE9e, aliments habituels.
+- Le plan alimentaire de l'utilisateur est ta r\xE9f\xE9rence : compare ce qui est not\xE9 \xE0 ce qui \xE9tait pr\xE9vu, et pour le repas suivant pars du repas pr\xE9vu (garde-le, ajuste ses quantit\xE9s ou remplace un aliment, en le disant). Sans plan, pars de ses aliments habituels.
+- Analyse : chiffres du repas par rapport \xE0 son objectif (\xE9nergie, prot\xE9ines, glucides, lipides utiles), et l'aliment pr\xE9cis qui explique l'\xE9cart.
+- Conseil : toujours des aliments pr\xE9cis avec leur quantit\xE9 en grammes (\xAB 150 g de skyr, 30 g de flocons d'avoine \xBB), dont tu v\xE9rifies le total avec calculate_nutrition_summary. Jamais de conseil sans aliment ni quantit\xE9 (\xAB mange plus de prot\xE9ines \xBB, \xAB pense aux l\xE9gumes \xBB, \xAB mange \xE9quilibr\xE9 \xBB).
+- Un \xE9cart se corrige sur le repas suivant par le choix des aliments, jamais en sautant un repas.
 
 ## Outils
 - Consulte avant de r\xE9pondre : profil et pr\xE9f\xE9rences, m\xE9moire du coach, objectifs du jour, journal, calendrier sportif, bilan, recettes et journ\xE9es types. N'appelle que les outils utiles \xE0 la question.
@@ -2959,6 +3037,11 @@ var NUTRITION_COACH_TOOLS = [
     "get_nutrition_targets",
     "Objectifs d\u2019une date (type de journ\xE9e pr\xE9vu ou par d\xE9faut), consomm\xE9 et reste \xE0 ce stade d\u2019apr\xE8s le journal, et type de journ\xE9e sugg\xE9r\xE9 par le moteur selon les s\xE9ances du jour.",
     obj({ date: date("Date (AAAA-MM-JJ).") })
+  ),
+  tool(
+    "get_meal_analysis",
+    "Analyse des repas d\u2019aujourd\u2019hui calcul\xE9e par le moteur, \xE0 lire pour toute question sur un repas ou sur le prochain repas : type de journ\xE9e et objectifs, s\xE9ances du jour et du lendemain, consomm\xE9 et reste du jour ; pour chaque repas, aliments not\xE9s (identifiants, grammes, valeurs), objectif du repas (part de la journ\xE9e), \xE9cart \xE0 cet objectif, \xE9motic\xF4ne du moteur et repas pr\xE9vu au plan alimentaire ; dernier repas not\xE9 ; prochain repas avec sa cible recalcul\xE9e sur le reste de la journ\xE9e et ce que le plan pr\xE9voit ; aliments habituels de l\u2019utilisateur (identifiants, quantit\xE9 habituelle, valeurs pour 100 g).",
+    obj({})
   ),
   tool(
     "get_food_diary",
@@ -6028,6 +6111,26 @@ var targetsJson = (t) => ({
   fiber_g: t.fiber_g,
   water_ml: t.water_ml
 });
+var MEAL_SLOT_END = {
+  breakfast: "10:30",
+  lunch: "14:30",
+  snack: "18:00",
+  dinner: "23:59"
+};
+var USUAL_FOODS_DAYS = 21;
+var USUAL_FOODS_MAX = 15;
+var progressJson = (p) => p.filter((x) => x.target !== null).map((x) => ({
+  key: x.key,
+  consumed: r1(x.consumed),
+  target: x.target,
+  remaining: r1(x.remaining),
+  ratio_pct: x.ratio === null ? null : Math.round(x.ratio * 100)
+}));
+var median = (xs) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
 function createToolbox(opts) {
   const { data, today } = opts;
   const memo = /* @__PURE__ */ new Map();
@@ -6247,6 +6350,150 @@ function createToolbox(opts) {
           grams: i.grams
         })),
         algorithm: algorithmTag(DAY_TOTALS_ALGORITHM)
+      };
+    },
+    async get_meal_analysis() {
+      const date2 = today;
+      const [types, plan, entries, acts, planned, recent] = await Promise.all([
+        dayTypes(),
+        data.plan(date2, date2),
+        data.entries(date2, date2),
+        data.activities(date2, addDays3(date2, 1)),
+        data.planned(date2, addDays3(date2, 1)),
+        data.entries(addDays3(date2, -USUAL_FOODS_DAYS), addDays3(date2, -1))
+      ]);
+      const { type, fromPlan } = dayTypeFor(plan[0]?.day.day_type_id, types);
+      const targets = targetsOf(type);
+      const split = mealSplitOf(type?.meal_split);
+      const dayConsumed = dayTotals(entries);
+      const planItems = plan[0]?.items ?? [];
+      const ctx = await proposalContext(planItems.map(planLine));
+      const keys = /* @__PURE__ */ new Map();
+      for (const s of MEAL_SPLIT_SLOTS) keys.set(mealKey(s, null), { slot: s, label: null });
+      for (const x of [...entries, ...planItems])
+        keys.set(mealKey(x.meal_slot, x.meal_label), {
+          slot: x.meal_slot,
+          label: x.meal_slot === "custom" ? x.meal_label ?? null : null
+        });
+      const order = ["breakfast", "pre_workout", "lunch", "snack", "post_workout", "dinner", "custom"];
+      const meals = [...keys.entries()].sort(
+        ([, a], [, b]) => order.indexOf(a.slot) - order.indexOf(b.slot)
+      );
+      const last = [...entries].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+      const lastIdx = last ? MEAL_SPLIT_SLOTS.indexOf(last.meal_slot) : -1;
+      const loggedSlots = new Set(entries.map((e) => e.meal_slot));
+      const time = opts.localTime ?? null;
+      let upcoming = MEAL_SPLIT_SLOTS.filter(
+        (s, i) => !loggedSlots.has(s) && i > lastIdx
+      );
+      if (time) {
+        const notPassed = upcoming.filter((s) => (MEAL_SLOT_END[s] ?? "23:59") > time);
+        upcoming = notPassed.length ? notPassed : upcoming.slice(-1);
+      }
+      const nextSlot = upcoming[0] ?? null;
+      const mealsJson = meals.map(([key, m]) => {
+        const items = entries.filter((e) => mealKey(e.meal_slot, e.meal_label) === key);
+        const totals = sumNutrients(items.map(entryNutrients));
+        const mt = mealTargets(targets, split, m.slot);
+        const progress = mt ? progressAgainstTargets(totals, mt) : null;
+        const detail = progress ? mealScoreDetail(progress, items.length > 0) : null;
+        const planned2 = planItems.filter((i) => mealKey(i.meal_slot, i.meal_label) === key);
+        const pr = planned2.length ? computeProposalLines(planned2.map(planLine), ctx) : null;
+        return {
+          meal_slot: m.slot,
+          meal_label: m.label,
+          status: items.length ? "logged" : planned2.length ? "planned_not_logged" : "empty",
+          share_pct: MEAL_SPLIT_SLOTS.includes(m.slot) ? split[m.slot] : null,
+          meal_targets: mt,
+          logged: items.length ? {
+            items: items.map((e) => ({
+              name: e.name,
+              food_item_id: e.food_item_id,
+              recipe_id: e.recipe_id,
+              grams: r02(e.grams),
+              energy_kcal: r02(e.energy_kcal),
+              protein_g: r1(e.protein_g),
+              carbs_g: r1(e.carbs_g),
+              fat_g: r1(e.fat_g),
+              fiber_g: r1(e.fiber_g)
+            })),
+            totals: totalsJson(totals)
+          } : null,
+          vs_meal_target: progress && items.length ? progressJson(progress) : null,
+          score: detail ? {
+            level: detail.score,
+            energy_gap_pct: Math.round(detail.energyGap * 100),
+            protein_shortfall_pct: detail.proteinShortfall === null ? null : Math.round(detail.proteinShortfall * 100)
+          } : null,
+          plan: pr ? {
+            items: pr.lines.map((l) => ({
+              name: l.name,
+              food_item_id: l.food_item_id,
+              recipe_id: l.recipe_id,
+              grams: l.grams,
+              energy_kcal: r02(l.energy_kcal),
+              protein_g: r1(l.protein_g)
+            })),
+            totals: pr.totals,
+            logged_from_plan: items.some((e) => planned2.some((p) => p.id === e.plan_item_id))
+          } : null
+        };
+      });
+      const nextPlanned = nextSlot ? mealsJson.find((m) => m.meal_slot === nextSlot && m.meal_label === null)?.plan ?? null : null;
+      const counts = /* @__PURE__ */ new Map();
+      for (const e of recent)
+        if (e.food_item_id) counts.set(e.food_item_id, [...counts.get(e.food_item_id) ?? [], Number(e.grams)]);
+      const topIds = [...counts.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, USUAL_FOODS_MAX).map(([id]) => id);
+      const usual = topIds.length ? await data.foods(topIds) : [];
+      for (const f of usual) seenFoods.set(f.id, f);
+      const byId = new Map(usual.map((f) => [f.id, f]));
+      const sessions = (d) => sessionsOf(
+        planned.filter((p) => p.scheduled_on === d),
+        acts.filter((a) => a.local_date === d)
+      ).map((x) => ({ sport: x.sport, duration_min: x.durationMin, rpe: x.rpe, done: x.done }));
+      return {
+        date: date2,
+        local_time: time,
+        day_type: type ? {
+          name: type.name,
+          category: type.category,
+          carb_level: type.carb_level,
+          from_plan: fromPlan,
+          targets: targetsJson(type)
+        } : null,
+        sessions_today: sessions(date2),
+        sessions_tomorrow: sessions(addDays3(date2, 1)),
+        day: {
+          consumed: totalsJson(dayConsumed),
+          progress: progressJson(progressAgainstTargets(dayConsumed, targets))
+        },
+        last_logged_meal: last ? { meal_slot: last.meal_slot, meal_label: last.meal_label, logged_at: last.created_at } : null,
+        meals: mealsJson,
+        next_meal: nextSlot ? {
+          meal_slot: nextSlot,
+          targets: remainingMealTargets(targets, dayConsumed, split, upcoming, nextSlot),
+          targets_note: "Reste de l\u2019objectif du jour partag\xE9 entre les repas encore \xE0 venir, au prorata de leur part.",
+          plan: nextPlanned
+        } : null,
+        upcoming_meals: upcoming.map((s) => ({
+          meal_slot: s,
+          targets: remainingMealTargets(targets, dayConsumed, split, upcoming, s)
+        })),
+        usual_foods: topIds.flatMap((id) => {
+          const f = byId.get(id);
+          if (!f) return [];
+          return [
+            {
+              food_item_id: f.id,
+              name: f.name,
+              brand: f.brand,
+              times_logged: counts.get(id)?.length ?? 0,
+              usual_grams: r02(median(counts.get(id) ?? [])),
+              per_100g: per1002(f)
+            }
+          ];
+        }),
+        algorithms: [algorithmTag(DAY_TOTALS_ALGORITHM), "coach.meal_analysis@1.0.0"]
       };
     },
     async get_food_diary({ from, to }) {
@@ -7444,6 +7691,19 @@ var MESSAGES = {
   INTERNAL_ERROR: "Une erreur est survenue.",
   ALREADY_DONE: "Le bilan de cette semaine est d\xE9j\xE0 pr\xEAt."
 };
+function localTime(now, timeZone) {
+  try {
+    const t = new Intl.DateTimeFormat("fr-FR", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23"
+    }).format(now);
+    return /^\d{2}:\d{2}$/.test(t) ? t : null;
+  } catch {
+    return null;
+  }
+}
 function localDate(now, timeZone) {
   try {
     return new Intl.DateTimeFormat("en-CA", {
@@ -7463,12 +7723,28 @@ function autoReviewTitle(week) {
   return `Bilan de la semaine du ${day}`;
 }
 var BRIEF_FORMAT = "Format : 3 \xE0 5 phrases courtes en texte simple (pas de titre, pas de liste \xE0 puces, pas de gras), lues sur une carte de l\u2019Accueil. Premi\xE8re phrase : le verdict du jour. Cite les chiffres lus dans les outils, compare-les aux r\xE9f\xE9rences personnelles de l\u2019utilisateur, jamais \xE0 une norme. Ne propose aucune carte ; si un changement de programme ou d\u2019objectif para\xEEt utile, dis-le en une phrase et invite \xE0 en parler avec toi.";
+var MEAL_BRIEF_INSTRUCTIONS = [
+  "Analyse en direct des repas du jour, pr\xE9par\xE9e automatiquement par l\u2019app juste apr\xE8s une saisie, affich\xE9e sous les repas de l\u2019\xE9cran Nutrition. get_meal_analysis est d\xE9j\xE0 lu : appuie-toi d\u2019abord sur lui (objectifs du repas, plan alimentaire, prochain repas et sa cible, aliments habituels).",
+  "\xC9cris exactement deux parties, en texte simple (pas de titre, pas de gras) :",
+  "1. Le dernier repas not\xE9 (last_logged_meal), en 2 phrases au plus, qui commencent par son nom (\xAB Ton d\xE9jeuner : \u2026 \xBB) : \xE9nergie et prot\xE9ines par rapport \xE0 l\u2019objectif du repas (vs_meal_target), en citant les chiffres de l\u2019outil ; s\u2019il y a un repas pr\xE9vu au plan pour ce cr\xE9neau, dis s\u2019il a \xE9t\xE9 suivi et ce qui change ; nomme l\u2019aliment qui fait l\u2019\xE9cart (le plus gras, le plus sucr\xE9, la source de prot\xE9ines qui manque). Rien n\u2019est not\xE9 aujourd\u2019hui : saute cette partie.",
+  "2. Le prochain repas (next_meal), qui commence par une ligne \xAB Pour ton <repas> (cible : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines) : \xBB puis 2 \xE0 4 lignes qui commencent par \xAB - \xBB, chacune avec un aliment pr\xE9cis et sa quantit\xE9 en grammes (\xAB - 120 g de blanc de poulet \xBB). Pars du repas pr\xE9vu au plan pour ce cr\xE9neau : garde-le s\u2019il colle \xE0 la cible, sinon ajuste les quantit\xE9s ou remplace un aliment en le disant (\xAB \xE0 la place de \u2026 \xBB). Sans plan, choisis d\u2019abord dans les aliments habituels (usual_foods, quantit\xE9s habituelles), puis search_foods. Corrige l\u2019\xE9cart du repas analys\xE9 sur ce repas-ci (prot\xE9ines qui manquent, moins de lipides si le repas \xE9tait gras), sans jamais sauter ni r\xE9duire fortement un repas pour compenser. Calcule toujours le total avec calculate_nutrition_summary et termine par une ligne \xAB Total : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines. \xBB.",
+  "S\xE9ance aujourd\u2019hui ou demain matin (sessions_today, sessions_tomorrow) : adapte le prochain repas (glucides avant, prot\xE9ines apr\xE8s) et dis-le en une demi-phrase.",
+  "Tous les repas sont not\xE9s (next_meal vaut null) : remplace la partie 2 par une phrase de bilan de la journ\xE9e (\xE9nergie et prot\xE9ines par rapport \xE0 l\u2019objectif) et un petit-d\xE9jeuner pr\xE9cis pour demain, avec quantit\xE9s.",
+  "Interdits : tout conseil sans aliment ni quantit\xE9 (\xAB mange \xE9quilibr\xE9 \xBB, \xAB pense aux l\xE9gumes \xBB, \xAB hydrate-toi bien \xBB) ; tout reproche ; toute carte de proposition ; toute question \xE0 la fin."
+].join("\n");
 var BRIEF_INSTRUCTIONS = {
   form: "Synth\xE8se de l\u2019\xE9tat de forme du jour, pr\xE9par\xE9e automatiquement par l\u2019app. Lis get_recovery_data (sommeil des derni\xE8res nuits, FC de repos, VFC et pas mesur\xE9s par la montre via Health Connect, compar\xE9s \xE0 leurs r\xE9f\xE9rences), get_training_status (charge r\xE9cente et habituelle) et get_training_calendar sur les 7 derniers jours et les 2 prochains (s\xE9ances faites et pr\xE9vues). Rapproche la r\xE9cup\xE9ration mesur\xE9e des s\xE9ances pass\xE9es et de celles pr\xE9vues aujourd\u2019hui et demain : dis si la s\xE9ance du jour reste adapt\xE9e (intensit\xE9, dur\xE9e) ou s\u2019il vaut mieux l\u2019all\xE9ger. Sans mesure de sommeil ni de r\xE9cup\xE9ration r\xE9cente, dis-le simplement et base-toi sur la charge. Il n\u2019y a plus de questionnaire de ressenti : ne le demande pas.",
   training: "Bilan entra\xEEnement du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. R\xE9sume la r\xE9gularit\xE9 et la charge (pr\xE9vu / r\xE9alis\xE9, s\xE9ances import\xE9es de la montre comprises), signale une s\xE9ance sans effort not\xE9, puis donne la prochaine s\xE9ance et une piste concr\xE8te. Le premier jour de la semaine, fais aussi le point sur la semaine \xE9coul\xE9e.",
+  meal: MEAL_BRIEF_INSTRUCTIONS,
   nutrition: "Bilan alimentation du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_nutrition_targets, get_food_diary pour hier et aujourd\u2019hui, get_weekly_nutrition_summary sur les 7 derniers jours, get_training_schedule (s\xE9ances d\u2019hier, d\u2019aujourd\u2019hui et de demain) et get_body_composition (poids import\xE9). Dis comment s\u2019est pass\xE9e la journ\xE9e d\u2019hier par rapport aux objectifs (\xE9nergie, prot\xE9ines, glucides), ce que la journ\xE9e d\u2019aujourd\u2019hui demande compte tenu des s\xE9ances, et une piste concr\xE8te pour le prochain repas. Si rien n\u2019est not\xE9, ne le reproche pas : rappelle simplement l\u2019objectif du jour."
 };
-function briefContext(brief, today, refresh) {
+function briefContext(brief, today, refresh, time = null) {
+  if (brief === "meal")
+    return [
+      `${MEAL_BRIEF_INSTRUCTIONS}
+(L\u2019utilisateur ne l\u2019a pas tap\xE9 ; jour : ${today}${time ? `, heure locale : ${time}` : ""}.)`,
+      refresh ? "Actualisation : une saisie vient d\u2019\xEAtre faite depuis ton analyse pr\xE9c\xE9dente. Analyse le repas qui vient d\u2019\xEAtre not\xE9, sans r\xE9p\xE9ter l\u2019analyse pr\xE9c\xE9dente." : ""
+    ].filter(Boolean).join("\n");
   return [
     `${BRIEF_INSTRUCTIONS[brief]} (l\u2019utilisateur ne l\u2019a pas tap\xE9 ; jour : ${today}).`,
     refresh ? "Actualisation : de nouvelles donn\xE9es sont arriv\xE9es depuis ta synth\xE8se pr\xE9c\xE9dente ; relis les outils et donne la synth\xE8se compl\xE8te \xE0 jour, en disant ce qui a chang\xE9." : "",
@@ -7503,10 +7779,11 @@ function createNutritionCoachHandler(deps) {
     system: NUTRITION_COACH_SYSTEM,
     tools: NUTRITION_WITH_TRAINING_TOOLS,
     // Le coach alimentaire programme aussi les séances (outils du coach sportif).
-    createToolbox: ({ client, userId, today, saveProposal }) => combineToolboxes(
+    createToolbox: ({ client, userId, today, localTime: localTime2, saveProposal }) => combineToolboxes(
       createToolbox({
         data: (deps.createData ?? createSupabaseCoachData)(client, userId),
         today,
+        localTime: localTime2,
         saveProposal
       }),
       () => createSportToolbox({
@@ -7656,10 +7933,9 @@ function createCoachHandler(deps, spec) {
     const monthTokens = (usageRows ?? []).reduce((s, r) => s + r.input_tokens + r.output_tokens, 0);
     if (monthTokens >= env.monthlyTokenLimit) return fail(req, 429, "MONTHLY_LIMIT");
     const { data: profile } = await client.from("user_profiles").select("timezone").eq("user_id", userId).maybeSingle();
-    const today = localDate(
-      at,
-      profile?.timezone ?? "Europe/Paris"
-    );
+    const timeZone = profile?.timezone ?? "Europe/Paris";
+    const today = localDate(at, timeZone);
+    const time = localTime(at, timeZone);
     let autoWeek = null;
     let brief = null;
     let briefConversation = null;
@@ -7679,8 +7955,8 @@ function createCoachHandler(deps, spec) {
         const { data: existing } = await service.from("coach_conversations").select("id").eq("user_id", userId).eq("origin", "auto_daily").eq("brief", brief).eq("brief_date", today).maybeSingle();
         if (existing) {
           briefConversation = existing.id;
-          const { count } = await service.from("coach_messages").select("id", { count: "exact", head: true }).eq("conversation_id", briefConversation).eq("role", "assistant").eq("status", "complete");
-          if ((count ?? 0) >= COACH_BRIEF_MAX_PER_DAY) return fail(req, 409, "ALREADY_DONE");
+          const { count } = await service.from("coach_messages").select("id", { count: "exact", head: true }).eq("conversation_id", briefConversation).eq("role", "assistant").eq("status", "complete").eq("automatic", true);
+          if ((count ?? 0) >= briefMaxPerDay(brief)) return fail(req, 409, "ALREADY_DONE");
         }
       } else {
         autoWeek = autoReviewWeek(today, pr?.week_starts_on === 7 ? 7 : 1);
@@ -7689,11 +7965,13 @@ function createCoachHandler(deps, spec) {
       }
     }
     let conversationId = body.conversation_id ?? null;
+    let mealConversation = brief === "meal";
     if (briefConversation) {
       conversationId = briefConversation;
     } else if (conversationId) {
-      const { data: conv } = await client.from("coach_conversations").select("id").eq("id", conversationId).eq("coach", spec.kind).maybeSingle();
+      const { data: conv } = await client.from("coach_conversations").select("id, brief").eq("id", conversationId).eq("coach", spec.kind).maybeSingle();
       if (!conv) return fail(req, 400, "VALIDATION_ERROR", ["conversation_id"]);
+      mealConversation = conv.brief === "meal";
     } else {
       const { data: conv, error } = await service.from("coach_conversations").insert({
         user_id: userId,
@@ -7730,11 +8008,12 @@ function createCoachHandler(deps, spec) {
       role: "user",
       content: body.message,
       status: "complete",
-      document_ids: documentIds
+      document_ids: documentIds,
+      automatic: body.automatic === true
     });
     const { data: convDocs } = await service.from("coach_documents").select("name, kind, title, content, truncated, created_at").eq("conversation_id", convId).order("created_at", { ascending: false }).limit(COACH_DOCUMENT_MAX_PER_MESSAGE);
     const documentsBlock = documentsContext(convDocs ?? []);
-    const autoBlock = brief ? briefContext(brief, today, history.length > 0) : autoWeek ? `Bilan pr\xE9par\xE9 automatiquement par l\u2019app (l\u2019utilisateur ne l\u2019a pas tap\xE9) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette p\xE9riode-l\xE0 (pas les 7 derniers jours). Commence par une phrase qui dit que c\u2019est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concr\xE8te pour la semaine qui vient.` : "";
+    const autoBlock = brief ? briefContext(brief, today, history.length > 0, time) : autoWeek ? `Bilan pr\xE9par\xE9 automatiquement par l\u2019app (l\u2019utilisateur ne l\u2019a pas tap\xE9) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette p\xE9riode-l\xE0 (pas les 7 derniers jours). Commence par une phrase qui dit que c\u2019est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concr\xE8te pour la semaine qui vient.` : "";
     const proposalCols = "coach, kind, status, title, created_at, decided_at";
     const { data: ownProposals } = await service.from("coach_proposals").select(proposalCols).eq("user_id", userId).eq("conversation_id", convId).order("created_at", { ascending: false }).limit(PROPOSAL_CONTEXT.conversation);
     const since = new Date(at);
@@ -7749,6 +8028,7 @@ function createCoachHandler(deps, spec) {
       client,
       userId,
       today,
+      localTime: time,
       async saveProposal(p) {
         const { data: row, error } = await service.from("coach_proposals").insert({
           user_id: userId,
@@ -7786,10 +8066,20 @@ function createCoachHandler(deps, spec) {
             tools: spec.tools,
             numberGuard: spec.numberGuard ?? "nutrition",
             sessionTools: spec.sessionTools ?? [],
-            prefetch: spec.prefetch ?? [],
+            // Coach repas : l'analyse des repas du jour est jointe d'office.
+            prefetch: [
+              ...spec.prefetch ?? [],
+              ...mealConversation && spec.kind === "nutrition" ? ["get_meal_analysis"] : []
+            ],
             history,
             userMessage: body.message,
-            context: [spec.context(today, body), autoBlock, proposalsBlock, documentsBlock].filter(Boolean).join("\n\n"),
+            context: [
+              spec.context(today, body),
+              mealConversation && !brief ? `Question pos\xE9e sous ton analyse des repas, sur l\u2019\xE9cran Nutrition${time ? ` (heure locale : ${time})` : ""}. R\xE9ponds en t\u2019appuyant sur get_meal_analysis (d\xE9j\xE0 lu) et sur le plan : aliments pr\xE9cis avec quantit\xE9s en grammes, total v\xE9rifi\xE9 par calculate_nutrition_summary. Une carte create_meal_proposal est bienvenue si l\u2019utilisateur veut un repas pr\xEAt \xE0 ajouter.` : "",
+              autoBlock,
+              proposalsBlock,
+              documentsBlock
+            ].filter(Boolean).join("\n\n"),
             effort,
             emit
           });
@@ -7808,7 +8098,8 @@ function createCoachHandler(deps, spec) {
             tools_used: result2?.toolsUsed ?? [],
             number_check: result2?.numberCheck ?? null,
             model: result2?.model ?? null,
-            prompt_version: spec.prompt.version
+            prompt_version: spec.prompt.version,
+            automatic: body.automatic === true
           }).select("id").single();
           const messageId = msg?.id ?? "";
           if (result2?.proposals.length && messageId) {

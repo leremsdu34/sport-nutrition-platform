@@ -18,7 +18,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
-import { CoachShortcut } from '@/features/coach/CoachShortcut';
+import { MealCoachCard } from '@/features/coach/MealCoachCard';
 import {
   FoodRow,
   FoodSourceBadge,
@@ -121,7 +121,7 @@ export default function NutritionScreen() {
             date={date}
             {...d}
             // Coach IA juste après les repas (demande de Remi du 07/12/2026).
-            coach={<CoachShortcut coach="nutrition" />}
+            coach={<MealCoachCard date={date} />}
           />
         )}
       </QueryState>

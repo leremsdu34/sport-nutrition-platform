@@ -35,8 +35,16 @@ import {
   algorithmTag,
   DAY_TOTALS_ALGORITHM,
   dayTotals,
+  entryNutrients,
+  MEAL_SPLIT_SLOTS,
+  mealKey,
+  mealScoreDetail,
+  mealSplitOf,
+  mealTargets,
   nutritionReview,
   progressAgainstTargets,
+  remainingMealTargets,
+  sumNutrients,
   REVIEW_ALGORITHM,
   suggestDayType,
   totalsByMeal,
@@ -79,6 +87,8 @@ export interface ToolboxOptions {
   data: CoachData;
   /** Date locale de l'utilisateur (AAAA-MM-JJ). */
   today: string;
+  /** Heure locale de l'utilisateur (HH:MM), pour situer le prochain repas. */
+  localTime?: string | null;
   /** Enregistre une proposition (serveur) et renvoie son identifiant. */
   saveProposal(p: NewProposal): Promise<string>;
 }
@@ -150,6 +160,34 @@ const targetsJson = (t: DayTypeRow) => ({
   fiber_g: t.fiber_g,
   water_ml: t.water_ml,
 });
+
+/** Heure après laquelle un repas pas encore noté est considéré comme passé. */
+const MEAL_SLOT_END: Record<string, string> = {
+  breakfast: '10:30',
+  lunch: '14:30',
+  snack: '18:00',
+  dinner: '23:59',
+};
+/** Aliments habituels : saisies des N derniers jours, les plus fréquents. */
+const USUAL_FOODS_DAYS = 21;
+const USUAL_FOODS_MAX = 15;
+
+const progressJson = (p: ReturnType<typeof progressAgainstTargets>) =>
+  p
+    .filter((x) => x.target !== null)
+    .map((x) => ({
+      key: x.key,
+      consumed: r1(x.consumed),
+      target: x.target,
+      remaining: r1(x.remaining),
+      ratio_pct: x.ratio === null ? null : Math.round(x.ratio * 100),
+    }));
+
+const median = (xs: readonly number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? (v[m] as number) : ((v[m - 1] as number) + (v[m] as number)) / 2;
+};
 
 export function createToolbox(opts: ToolboxOptions) {
   const { data, today } = opts;
@@ -400,6 +438,184 @@ export function createToolbox(opts: ToolboxOptions) {
           grams: i.grams,
         })),
         algorithm: algorithmTag(DAY_TOTALS_ALGORITHM),
+      };
+    },
+    async get_meal_analysis() {
+      const date = today;
+      const [types, plan, entries, acts, planned, recent] = await Promise.all([
+        dayTypes(),
+        data.plan(date, date),
+        data.entries(date, date),
+        data.activities(date, addDays(date, 1)),
+        data.planned(date, addDays(date, 1)),
+        data.entries(addDays(date, -USUAL_FOODS_DAYS), addDays(date, -1)),
+      ]);
+      const { type, fromPlan } = dayTypeFor(plan[0]?.day.day_type_id, types);
+      const targets = targetsOf(type);
+      const split = mealSplitOf(type?.meal_split);
+      const dayConsumed = dayTotals(entries);
+      const planItems = plan[0]?.items ?? [];
+      const ctx = await proposalContext(planItems.map(planLine));
+
+      // Repas : ceux de la répartition, plus toute prise notée ou prévue.
+      const keys = new Map<string, { slot: MealSlot; label: string | null }>();
+      for (const s of MEAL_SPLIT_SLOTS) keys.set(mealKey(s, null), { slot: s, label: null });
+      for (const x of [...entries, ...planItems])
+        keys.set(mealKey(x.meal_slot, x.meal_label), {
+          slot: x.meal_slot,
+          label: x.meal_slot === 'custom' ? (x.meal_label ?? null) : null,
+        });
+      const order = ['breakfast', 'pre_workout', 'lunch', 'snack', 'post_workout', 'dinner', 'custom'];
+      const meals = [...keys.entries()].sort(
+        ([, a], [, b]) => order.indexOf(a.slot) - order.indexOf(b.slot),
+      );
+
+      // Dernier repas noté (saisie la plus récente) et repas encore à venir.
+      const last = [...entries].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+      const lastIdx = last ? MEAL_SPLIT_SLOTS.indexOf(last.meal_slot as never) : -1;
+      const loggedSlots = new Set(entries.map((e) => e.meal_slot));
+      const time = opts.localTime ?? null;
+      let upcoming: MealSlot[] = MEAL_SPLIT_SLOTS.filter(
+        (s, i) => !loggedSlots.has(s) && i > lastIdx,
+      );
+      if (time) {
+        const notPassed = upcoming.filter((s) => (MEAL_SLOT_END[s] ?? '23:59') > time);
+        upcoming = notPassed.length ? notPassed : upcoming.slice(-1);
+      }
+      const nextSlot = upcoming[0] ?? null;
+
+      const mealsJson = meals.map(([key, m]) => {
+        const items = entries.filter((e) => mealKey(e.meal_slot, e.meal_label) === key);
+        const totals = sumNutrients(items.map(entryNutrients));
+        const mt = mealTargets(targets, split, m.slot);
+        const progress = mt ? progressAgainstTargets(totals, mt) : null;
+        const detail = progress ? mealScoreDetail(progress, items.length > 0) : null;
+        const planned = planItems.filter((i) => mealKey(i.meal_slot, i.meal_label) === key);
+        const pr = planned.length ? computeProposalLines(planned.map(planLine), ctx) : null;
+        return {
+          meal_slot: m.slot,
+          meal_label: m.label,
+          status: items.length ? 'logged' : planned.length ? 'planned_not_logged' : 'empty',
+          share_pct: (MEAL_SPLIT_SLOTS as readonly string[]).includes(m.slot)
+            ? split[m.slot as (typeof MEAL_SPLIT_SLOTS)[number]]
+            : null,
+          meal_targets: mt,
+          logged: items.length
+            ? {
+                items: items.map((e) => ({
+                  name: e.name,
+                  food_item_id: e.food_item_id,
+                  recipe_id: e.recipe_id,
+                  grams: r0(e.grams),
+                  energy_kcal: r0(e.energy_kcal),
+                  protein_g: r1(e.protein_g),
+                  carbs_g: r1(e.carbs_g),
+                  fat_g: r1(e.fat_g),
+                  fiber_g: r1(e.fiber_g),
+                })),
+                totals: totalsJson(totals),
+              }
+            : null,
+          vs_meal_target: progress && items.length ? progressJson(progress) : null,
+          score: detail
+            ? {
+                level: detail.score,
+                energy_gap_pct: Math.round(detail.energyGap * 100),
+                protein_shortfall_pct:
+                  detail.proteinShortfall === null
+                    ? null
+                    : Math.round(detail.proteinShortfall * 100),
+              }
+            : null,
+          plan: pr
+            ? {
+                items: pr.lines.map((l) => ({
+                  name: l.name,
+                  food_item_id: l.food_item_id,
+                  recipe_id: l.recipe_id,
+                  grams: l.grams,
+                  energy_kcal: r0(l.energy_kcal),
+                  protein_g: r1(l.protein_g),
+                })),
+                totals: pr.totals,
+                logged_from_plan: items.some((e) => planned.some((p) => p.id === e.plan_item_id)),
+              }
+            : null,
+        };
+      });
+
+      const nextPlanned = nextSlot
+        ? (mealsJson.find((m) => m.meal_slot === nextSlot && m.meal_label === null)?.plan ?? null)
+        : null;
+
+      // Aliments habituels (21 jours) : identifiants réutilisables dans les propositions.
+      const counts = new Map<string, number[]>();
+      for (const e of recent)
+        if (e.food_item_id) counts.set(e.food_item_id, [...(counts.get(e.food_item_id) ?? []), Number(e.grams)]);
+      const topIds = [...counts.entries()]
+        .sort((a, b) => b[1].length - a[1].length)
+        .slice(0, USUAL_FOODS_MAX)
+        .map(([id]) => id);
+      const usual = topIds.length ? await data.foods(topIds) : [];
+      for (const f of usual) seenFoods.set(f.id, f);
+      const byId = new Map(usual.map((f) => [f.id, f]));
+
+      const sessions = (d: string) =>
+        sessionsOf(
+          planned.filter((p) => p.scheduled_on === d),
+          acts.filter((a) => a.local_date === d),
+        ).map((x) => ({ sport: x.sport, duration_min: x.durationMin, rpe: x.rpe, done: x.done }));
+
+      return {
+        date,
+        local_time: time,
+        day_type: type
+          ? {
+              name: type.name,
+              category: type.category,
+              carb_level: type.carb_level,
+              from_plan: fromPlan,
+              targets: targetsJson(type),
+            }
+          : null,
+        sessions_today: sessions(date),
+        sessions_tomorrow: sessions(addDays(date, 1)),
+        day: {
+          consumed: totalsJson(dayConsumed),
+          progress: progressJson(progressAgainstTargets(dayConsumed, targets)),
+        },
+        last_logged_meal: last
+          ? { meal_slot: last.meal_slot, meal_label: last.meal_label, logged_at: last.created_at }
+          : null,
+        meals: mealsJson,
+        next_meal: nextSlot
+          ? {
+              meal_slot: nextSlot,
+              targets: remainingMealTargets(targets, dayConsumed, split, upcoming, nextSlot),
+              targets_note:
+                'Reste de l’objectif du jour partagé entre les repas encore à venir, au prorata de leur part.',
+              plan: nextPlanned,
+            }
+          : null,
+        upcoming_meals: upcoming.map((s) => ({
+          meal_slot: s,
+          targets: remainingMealTargets(targets, dayConsumed, split, upcoming, s),
+        })),
+        usual_foods: topIds.flatMap((id) => {
+          const f = byId.get(id);
+          if (!f) return [];
+          return [
+            {
+              food_item_id: f.id,
+              name: f.name,
+              brand: f.brand,
+              times_logged: counts.get(id)?.length ?? 0,
+              usual_grams: r0(median(counts.get(id) ?? [])),
+              per_100g: per100(f),
+            },
+          ];
+        }),
+        algorithms: [algorithmTag(DAY_TOTALS_ALGORITHM), 'coach.meal_analysis@1.0.0'],
       };
     },
     async get_food_diary({ from, to }) {

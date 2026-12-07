@@ -438,3 +438,88 @@ describe('historique', () => {
     ]);
   });
 });
+
+describe('coach repas : get_meal_analysis', () => {
+  const T0 = '2026-11-30T08:00:00Z';
+  const plan = [
+    {
+      day: {
+        id: 'pd0',
+        user_id: 'u',
+        local_date: FIX.today,
+        day_type_id: null,
+        template_id: null,
+        notes: null,
+        created_at: T0,
+        updated_at: T0,
+      },
+      items: [
+        {
+          id: 'pi-l1',
+          plan_day_id: 'pd0',
+          meal_slot: 'lunch',
+          meal_label: null,
+          food_item_id: I.poulet,
+          recipe_id: null,
+          grams: 150,
+          position: 1,
+        },
+        {
+          id: 'pi-l2',
+          plan_day_id: 'pd0',
+          meal_slot: 'lunch',
+          meal_label: null,
+          food_item_id: I.riz,
+          recipe_id: null,
+          grams: 200,
+          position: 2,
+        },
+      ],
+    },
+  ] as unknown as PlanDay[];
+
+  function mealSetup(localTime: string | null) {
+    return createToolbox({
+      data: createFixtureData({ plan }),
+      today: FIX.today,
+      localTime,
+      saveProposal: async () => '90000000-0000-4000-8000-000000000001',
+    });
+  }
+
+  it('analyse le repas noté, la cible et le plan du prochain repas, les aliments habituels', async () => {
+    const out = await mealSetup('11:00').run('get_meal_analysis', {});
+    expect(out.isError).toBe(false);
+    const j = JSON.parse(out.content);
+    expect(j.last_logged_meal).toMatchObject({ meal_slot: 'breakfast' });
+    const breakfast = j.meals.find((m: { meal_slot: string }) => m.meal_slot === 'breakfast');
+    expect(breakfast.status).toBe('logged');
+    expect(breakfast.logged.items).toHaveLength(2);
+    expect(breakfast.meal_targets.energy_kcal).toBeGreaterThan(0);
+    expect(breakfast.vs_meal_target[0]).toMatchObject({ key: 'energy_kcal' });
+    expect(breakfast.score.level).toMatch(/green|yellow|orange|red/);
+    // Prochain repas : le déjeuner, avec le plan (poulet 150 g, riz 200 g) et une cible.
+    expect(j.next_meal.meal_slot).toBe('lunch');
+    expect(j.next_meal.plan.items.map((i: { grams: number }) => i.grams)).toEqual([150, 200]);
+    expect(j.next_meal.targets.energy_kcal).toBeGreaterThan(0);
+    expect(j.upcoming_meals.map((m: { meal_slot: string }) => m.meal_slot)).toEqual([
+      'lunch',
+      'snack',
+      'dinner',
+    ]);
+    // Aliments habituels des 21 derniers jours, réutilisables dans une proposition.
+    expect(j.usual_foods.length).toBeGreaterThan(5);
+    expect(j.usual_foods[0]).toMatchObject({ times_logged: 5 });
+  });
+
+  it('l’heure passe les repas déjà dépassés ; les aliments habituels sont proposables', async () => {
+    const toolbox = mealSetup('16:00');
+    const j = JSON.parse((await toolbox.run('get_meal_analysis', {})).content);
+    expect(j.next_meal.meal_slot).toBe('snack');
+    const id = j.usual_foods.find((f: { name: string }) => /amande/i.test(f.name)).food_item_id;
+    const calc = await toolbox.run('calculate_nutrition_summary', {
+      items: [{ food_item_id: id, recipe_id: null, grams: 30 }],
+    });
+    expect(calc.isError).toBe(false);
+  });
+});

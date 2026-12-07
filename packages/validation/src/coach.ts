@@ -131,6 +131,7 @@ export const coachToolInputSchemas = {
   get_weekly_nutrition_summary: dayRange(31),
   get_body_composition: z.object({}).strict(),
   get_recovery_status: z.object({}).strict(),
+  get_meal_analysis: z.object({}).strict(),
   search_foods: z
     .object({ query: text(2, 80), limit: z.number().int().min(1).max(15).nullable() })
     .strict(),

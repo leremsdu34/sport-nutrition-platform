@@ -1,5 +1,6 @@
 import type { MealSlot } from '@tandem/domain';
 import type { DayTargets, TargetProgress } from './aggregate';
+import type { NutrientValues } from '@tandem/domain';
 
 /**
  * Objectifs par repas (demande de Remi du 05/12/2026). Chaque type de journée peut répartir
@@ -88,4 +89,37 @@ export function mealScoreDetail(progress: readonly TargetProgress[], hasEntries:
 
 export function mealScore(progress: readonly TargetProgress[], hasEntries: boolean): MealScore | null {
   return mealScoreDetail(progress, hasEntries)?.score ?? null;
+}
+
+/**
+ * Cible d'un repas encore à venir : ce qui reste de l'objectif du jour, partagé entre les
+ * repas restants au prorata de leur part (coach repas, demande de Remi du 07/12/2026).
+ * Un repas plus copieux plus tôt réduit la cible des suivants sans jamais passer sous zéro ;
+ * c'est un repère, pas une compensation. null : pas d'objectif, ou repas hors répartition.
+ */
+export function remainingMealTargets(
+  day: DayTargets | null,
+  consumed: Pick<NutrientValues, 'energy_kcal' | 'protein_g' | 'carbs_g' | 'fat_g' | 'fiber_g'>,
+  split: MealSplit,
+  remaining: readonly MealSlot[],
+  slot: MealSlot,
+): DayTargets | null {
+  const left = remaining.filter((s): s is MealSplitSlot => (MEAL_SPLIT_SLOTS as readonly string[]).includes(s));
+  if (!day || !left.includes(slot as MealSplitSlot)) return null;
+  const shares = left.reduce((a, s) => a + split[s], 0);
+  if (shares <= 0) return null;
+  const part = split[slot as MealSplitSlot] / shares;
+  const rest = (k: 'energy_kcal' | 'protein_g' | 'carbs_g' | 'fat_g' | 'fiber_g', digits: 0 | 1) => {
+    const t = day[k];
+    if (t === null) return null;
+    const v = Math.max(0, t - (consumed[k] ?? 0)) * part;
+    return digits === 0 ? Math.round(v) : Math.round(v * 10) / 10;
+  };
+  return {
+    energy_kcal: rest('energy_kcal', 0),
+    protein_g: rest('protein_g', 1),
+    carbs_g: rest('carbs_g', 1),
+    fat_g: rest('fat_g', 1),
+    fiber_g: rest('fiber_g', 1),
+  };
 }

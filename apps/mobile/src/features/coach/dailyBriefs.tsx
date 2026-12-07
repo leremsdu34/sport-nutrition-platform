@@ -2,8 +2,8 @@ import { CoachRequestError, sendCoachMessage, type DailyBrief } from '@tandem/ap
 import {
   briefRefreshDue,
   COACH_BRIEF_COACH,
-  COACH_BRIEF_MAX_PER_DAY,
-  COACH_BRIEFS,
+  briefMaxPerDay,
+  HOME_BRIEFS,
   type CoachBrief,
 } from '@tandem/domain';
 import { Button, Card, CardHeader, Chip, ProvenanceBadge, Text } from '@tandem/ui';
@@ -34,12 +34,14 @@ const MESSAGES: Record<CoachBrief, string> = {
   form: 'Fais-moi la synthèse de mon état de forme du jour.',
   training: 'Fais-moi le bilan de mon entraînement.',
   nutrition: 'Fais-moi le bilan de mon alimentation.',
+  meal: 'Analyse mon dernier repas et dis-moi quoi manger au prochain.',
 };
 
 export const briefLabels: Record<CoachBrief, string> = {
   form: 'État de forme',
   training: 'Bilan entraînement',
   nutrition: 'Bilan alimentation',
+  meal: 'Ton coach IA',
 };
 
 /** Attente maximale de la synchronisation Health Connect avant l'état de forme. */
@@ -55,7 +57,8 @@ const briefKeys = {
 };
 
 type RunState = { running: CoachBrief | null; failed: Partial<Record<CoachBrief, string>> };
-const useBriefRun = create<RunState>(() => ({ running: null, failed: {} }));
+/** Synthèse en cours de préparation (une à la fois) et derniers échecs. */
+export const useBriefRun = create<RunState>(() => ({ running: null, failed: {} }));
 
 export function useDailyBriefs() {
   const s = useCoachService();
@@ -68,7 +71,7 @@ export function useDailyBriefs() {
 }
 
 /** Réglage « Synthèses préparées par les coachs » et consentement IA. */
-function useBriefsAllowed() {
+export function useBriefsAllowed() {
   const consent = useAiConsent();
   const profile = useProfile();
   return {
@@ -79,7 +82,7 @@ function useBriefsAllowed() {
 }
 
 /** Une synthèse : demande au coach (nouvelle version), puis relecture des synthèses du jour. */
-function useGenerateBrief() {
+export function useGenerateBrief() {
   const qc = useQueryClient();
   const session = useSessionStore((st) => st.session);
   const { today } = useSportContext();
@@ -97,7 +100,12 @@ function useGenerateBrief() {
           supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL as string,
           anonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY as string,
           accessToken: session.access_token,
-          request: { message: MESSAGES[brief], screen: 'accueil', automatic: true, brief },
+          request: {
+            message: MESSAGES[brief],
+            screen: brief === 'meal' ? 'nutrition' : 'accueil',
+            automatic: true,
+            brief,
+          },
           coach,
           onEvent: (e) => {
             if (e.type === 'error') failure = e.message;
@@ -118,6 +126,8 @@ function useGenerateBrief() {
           failed: { ...st.failed, [brief]: failure },
         }));
         await qc.invalidateQueries({ queryKey: briefKeys.day(today) });
+        // Coach repas : l'analyse s'affiche avec les questions de la même conversation.
+        void qc.invalidateQueries({ queryKey: ['coach', 'messages'] });
         void qc.invalidateQueries({ queryKey: coachKeys.conversations(coach) });
       }
     },
@@ -152,15 +162,15 @@ function useBriefData(enabled: boolean) {
   const s = useCoachService();
   const { today } = useSportContext();
   const results = useQueries({
-    queries: COACH_BRIEFS.map((brief) => ({
+    queries: HOME_BRIEFS.map((brief) => ({
       queryKey: briefKeys.data(brief, today),
       queryFn: () => s!.briefDataAt(brief, today),
       enabled: s !== null && enabled,
       refetchInterval: DATA_POLL_MS,
     })),
   });
-  return Object.fromEntries(COACH_BRIEFS.map((b, i) => [b, results[i]])) as Record<
-    CoachBrief,
+  return Object.fromEntries(HOME_BRIEFS.map((b, i) => [b, results[i]])) as Record<
+    (typeof HOME_BRIEFS)[number],
     (typeof results)[number]
   >;
 }
@@ -183,7 +193,7 @@ export function useAutoDailyBriefs() {
 
   const next = (() => {
     if (!active || !briefs.data || running) return null;
-    for (const brief of COACH_BRIEFS) {
+    for (const brief of HOME_BRIEFS) {
       if (failed[brief]) continue;
       if (brief === 'form' && !settled) continue;
       const b = briefs.data.find((x) => x.brief === brief);
@@ -292,7 +302,7 @@ export function BriefCard({
   }
 
   const canRefresh =
-    allowed.consent && !busy && running === null && (b?.versions ?? 0) < COACH_BRIEF_MAX_PER_DAY;
+    allowed.consent && !busy && running === null && (b?.versions ?? 0) < briefMaxPerDay(brief);
 
   return (
     <Card variant={variant} className="flex-1 gap-s12">

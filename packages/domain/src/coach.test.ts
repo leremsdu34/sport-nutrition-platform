@@ -5,6 +5,9 @@ import {
   autoReviewWeek,
   briefRefreshDue,
   COACH_BRIEF_MAX_PER_DAY,
+  MEAL_BRIEF_MAX_PER_DAY,
+  MEAL_BRIEF_QUIET_MS,
+  mealBriefDue,
   COACH_BRIEFS,
   COACH_KINDS,
   coachBriefTitle,
@@ -74,7 +77,7 @@ describe('bilan automatique de la semaine', () => {
 
 const briefsSql = readFileSync(
   fileURLToPath(
-    new URL('../../../supabase/migrations/20261214100000_coach_daily_briefs.sql', import.meta.url),
+    new URL('../../../supabase/migrations/20261217090000_coach_meal_brief.sql', import.meta.url),
   ),
   'utf8',
 );
@@ -87,6 +90,7 @@ describe('synthèses du jour', () => {
   it('titre', () => {
     expect(coachBriefTitle('form', '2026-12-05')).toBe('État de forme du 5 décembre');
     expect(coachBriefTitle('nutrition', '2026-12-05')).toBe('Bilan alimentation du 5 décembre');
+    expect(coachBriefTitle('meal', '2026-12-05')).toBe('Coach repas du 5 décembre');
   });
   it('actualisation : nouvelles données, délai et limite', () => {
     const generatedAt = '2026-12-05T07:00:00.000Z';
@@ -109,5 +113,21 @@ describe('synthèses du jour', () => {
         lastDataAt: '2026-12-05T09:00:00.000Z',
       }),
     ).toBe(false);
+  });
+});
+
+describe('coach repas : relance de l’analyse', () => {
+  const analyzedAt = '2026-12-05T12:00:00.000Z';
+  const entry = '2026-12-05T12:30:00.000Z';
+  const after = Date.parse(entry) + MEAL_BRIEF_QUIET_MS;
+  it('première analyse du jour, même sans saisie', () => {
+    expect(mealBriefDue({ versions: 0, analyzedAt: null, lastEntryAt: null, now: 0 })).toBe(true);
+  });
+  it('après une saisie plus récente et la pause', () => {
+    const base = { versions: 2, analyzedAt, lastEntryAt: entry };
+    expect(mealBriefDue({ ...base, now: after })).toBe(true);
+    expect(mealBriefDue({ ...base, now: after - 1000 })).toBe(false);
+    expect(mealBriefDue({ ...base, lastEntryAt: '2026-12-05T11:00:00.000Z', now: after })).toBe(false);
+    expect(mealBriefDue({ ...base, versions: MEAL_BRIEF_MAX_PER_DAY, now: after })).toBe(false);
   });
 });

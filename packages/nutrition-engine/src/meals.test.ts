@@ -8,6 +8,7 @@ import {
   mealSplitOf,
   mealTargets,
   progressAgainstTargets,
+  remainingMealTargets,
   type DayTargets,
 } from './index';
 
@@ -61,5 +62,22 @@ describe('objectifs par repas', () => {
     const d = mealScoreDetail(progressAgainstTargets(totals, t), true);
     expect(d).toMatchObject({ score: 'yellow', energyGap: -0.242 });
     expect(d?.proteinShortfall).toBeCloseTo(0.472, 2);
+  });
+});
+
+describe('cible des repas restants', () => {
+  const eaten = { energy_kcal: 1200, protein_g: 60, carbs_g: 150, fat_g: 40, fiber_g: 10 };
+  it('reste du jour au prorata des repas restants (goûter 10, dîner 30)', () => {
+    const r = remainingMealTargets(day, eaten, DEFAULT_MEAL_SPLIT, ['snack', 'dinner'], 'dinner');
+    expect(r).toEqual({ energy_kcal: 900, protein_g: 67.5, carbs_g: 97.5, fat_g: 26.3, fiber_g: 15 });
+    const s = remainingMealTargets(day, eaten, DEFAULT_MEAL_SPLIT, ['snack', 'dinner'], 'snack');
+    expect(s?.energy_kcal).toBe(300);
+  });
+  it('jamais sous zéro ; null hors répartition ou sans objectif', () => {
+    const over = { ...eaten, energy_kcal: 2600 };
+    expect(remainingMealTargets(day, over, DEFAULT_MEAL_SPLIT, ['dinner'], 'dinner')?.energy_kcal).toBe(0);
+    expect(remainingMealTargets(day, eaten, DEFAULT_MEAL_SPLIT, ['dinner'], 'lunch')).toBeNull();
+    expect(remainingMealTargets(null, eaten, DEFAULT_MEAL_SPLIT, ['dinner'], 'dinner')).toBeNull();
+    expect(remainingMealTargets(day, eaten, DEFAULT_MEAL_SPLIT, ['pre_workout'], 'pre_workout')).toBeNull();
   });
 });
