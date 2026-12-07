@@ -12,9 +12,9 @@ import {
   sumNutrients,
   DAY_TOTALS_ALGORITHM,
 } from '@tandem/nutrition-engine';
-import { Button, Card, CardHeader, ChoiceChip, ProvenanceBadge, Text } from '@tandem/ui';
+import { Button, Card, CardHeader, Chip, ChoiceChip, ProvenanceBadge, Text } from '@tandem/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
@@ -22,7 +22,6 @@ import { CoachShortcut } from '@/features/coach/CoachShortcut';
 import {
   FoodRow,
   FoodSourceBadge,
-  LevelChip,
   MealGauges,
   MealScoreExplanation,
   MealScoreFace,
@@ -41,7 +40,7 @@ import {
   usePlan,
 } from '@/features/nutrition/hooks';
 import { DaySummary, IconButton, ThinBar } from '@/features/nutrition/journal';
-import { DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
+import { carbLevelLabels, carbLevelShort, DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
 import {
   dayTypeFor,
   favoriteLinesFromEntries,
@@ -116,9 +115,15 @@ export default function NutritionScreen() {
           onPress={() => router.push({ pathname: '/nutrition/parametres', params: { date } })}
         />
       </View>
-      <CoachShortcut coach="nutrition" />
       <QueryState query={query} label="ton journal">
-        {(d) => <Day date={date} {...d} />}
+        {(d) => (
+          <Day
+            date={date}
+            {...d}
+            // Coach IA juste après les repas (demande de Remi du 07/12/2026).
+            coach={<CoachShortcut coach="nutrition" />}
+          />
+        )}
       </QueryState>
     </SportScreen>
   );
@@ -130,8 +135,10 @@ function Day({
   plan,
   dayTypes,
   library,
+  coach,
 }: {
   date: string;
+  coach: ReactNode;
   entries: FoodEntryRow[];
   plan: { day: { id: string; day_type_id: string | null }; items: PlanItemRow[] } | null;
   dayTypes: DayTypeRow[];
@@ -177,35 +184,36 @@ function Day({
     if (inputs.length) log.mutate(inputs);
   };
 
-  const typeCard = (
+  // Type de journée toujours visible en tête du résumé (LOW, MODERATE, HIGH ou autre) ; touché, on le change.
+  const typeHeader = (
     <View className="gap-s8">
-      <View className="flex-row items-center justify-between gap-s8">
-        <Text variant="heading">{type ? type.name : 'Aucun type de journée'}</Text>
-        <LevelChip level={type?.carb_level ?? null} />
-      </View>
-      <Text variant="caption">
-        {type
-          ? fromPlan
-            ? 'Type choisi pour ce jour.'
-            : 'Ton type par défaut s’applique.'
-          : 'Crée un type de journée pour te fixer des objectifs.'}
-      </Text>
-      {dayTypes.length ? (
-        <Button
-          label={choosing ? 'Fermer' : 'Changer le type de journée'}
-          variant="outline"
-          size={36}
-          onPress={() => setChoosing(!choosing)}
-        />
-      ) : (
-        <Button label="Créer un type de journée" variant="nutrition" onPress={() => router.push('/nutrition/journees')} />
-      )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Type de journée : ${type ? type.name : 'aucun'}${
+          type?.carb_level ? `, ${carbLevelLabels[type.carb_level]}` : ''
+        }`}
+        accessibilityHint={dayTypes.length ? 'Changer le type de journée' : 'Créer un type de journée'}
+        accessibilityState={{ expanded: choosing }}
+        onPress={() => (dayTypes.length ? setChoosing(!choosing) : router.push('/nutrition/journees'))}
+        className="min-h-touch flex-row items-center gap-s8 rounded-control bg-surface-2 px-s12 py-s8 active:opacity-80"
+      >
+        <View className="flex-1 gap-s4">
+          <Text variant="caption">
+            {type ? (fromPlan ? 'Type choisi pour ce jour' : 'Type par défaut') : 'Type de journée'}
+          </Text>
+          <Text variant="heading" numberOfLines={1}>
+            {type ? type.name : 'Crée un type de journée'}
+          </Text>
+        </View>
+        {type ? <Chip label={type.carb_level ? carbLevelShort[type.carb_level] : 'AUTRE'} variant="nutrition" /> : null}
+        <Text variant="caption">{dayTypes.length ? (choosing ? 'Fermer' : 'Changer') : 'Créer'}</Text>
+      </Pressable>
       {choosing ? (
         <View className="flex-row flex-wrap gap-s8">
           {dayTypes.map((t) => (
             <ChoiceChip
               key={t.id}
-              label={t.name}
+              label={`${t.name} · ${t.carb_level ? carbLevelShort[t.carb_level] : 'AUTRE'}`}
               selected={type?.id === t.id}
               onPress={() => {
                 setType.mutate(t.id);
@@ -226,8 +234,8 @@ function Day({
         consumedKcal={totals.energy_kcal ?? 0}
         expanded={details}
         onToggle={() => setDetails(!details)}
+        header={typeHeader}
       >
-        {typeCard}
         {comparison && comparison.hasPlan ? (
           <View className="gap-s4">
             <Text variant="label">Prévu et réel</Text>
@@ -250,9 +258,6 @@ function Day({
           {totals.count ? <ProvenanceBadge kind="declared" source={`${totals.count} saisie${totals.count > 1 ? 's' : ''}`} /> : null}
         </View>
       </DaySummary>
-      {!type && !details ? (
-        <Button label="Créer un type de journée" variant="nutrition" onPress={() => router.push('/nutrition/journees')} />
-      ) : null}
       <MissingValuesNote
         items={entries.map((e) => ({ key: e.id, name: e.name, missing: missingValues(e) }))}
         onOpen={(entryId) => router.push({ pathname: '/nutrition/quantite', params: { entryId, date } })}
@@ -347,6 +352,7 @@ function Day({
         size={36}
         onPress={() => router.push({ pathname: '/nutrition/ajouter', params: { date, slot: 'custom' } })}
       />
+      {coach}
       <ErrorText message={log.isError || setType.isError ? 'L’enregistrement a échoué. Réessaie.' : null} />
       <Hydration date={date} targetMl={type?.water_ml ?? null} />
     </>

@@ -3,8 +3,10 @@ import {
   entryNutrients,
   mealKey,
   mealSplitOf,
+  mealScoreDetail,
   mealTargets,
   sumNutrients,
+  progressAgainstTargets,
 } from '@tandem/nutrition-engine';
 
 import { useDayTypes, useEntries, usePlan } from './hooks';
@@ -21,10 +23,14 @@ export function useMealProgress(date: string, slot: MealSlot | null, label: stri
   if (!slot || !entries.data || !dayTypes.data) return null;
   const { type } = dayTypeFor(plan.data?.[0]?.day.day_type_id, dayTypes.data);
   const key = mealKey(slot, slot === 'custom' ? label : null);
-  const consumed = sumNutrients(
-    entries.data.filter((e) => mealKey(e.meal_slot, e.meal_label) === key).map(entryNutrients),
-  ).energy_kcal;
-  const target =
-    mealTargets(targetsOf(type), mealSplitOf(type?.meal_split), slot)?.energy_kcal ?? null;
-  return { consumed: consumed ?? 0, target };
+  const items = entries.data.filter((e) => mealKey(e.meal_slot, e.meal_label) === key);
+  const totals = sumNutrients(items.map(entryNutrients));
+  const mt = mealTargets(targetsOf(type), mealSplitOf(type?.meal_split), slot);
+  const progress = mt ? progressAgainstTargets(totals, mt) : null;
+  return {
+    consumed: totals.energy_kcal ?? 0,
+    target: mt?.energy_kcal ?? null,
+    /** Émoticône du repas (même règle que le journal), null sans objectif. */
+    score: progress ? (mealScoreDetail(progress, items.length > 0)?.score ?? null) : null,
+  };
 }

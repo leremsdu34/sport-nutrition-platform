@@ -142,8 +142,11 @@ export function DaySummary({
   consumedKcal,
   expanded,
   onToggle,
+  header,
   children,
 }: {
+  /** Bandeau du haut (type de journée), toujours visible. */
+  header?: ReactNode;
   progress: readonly TargetProgress[];
   consumedKcal: number;
   expanded: boolean;
@@ -158,6 +161,7 @@ export function DaySummary({
   const get = (k: string) => progress.find((p) => p.key === k);
   return (
     <Card className="gap-s12">
+      {header}
       <View className="flex-row items-center justify-between gap-s8">
         <Side value={n(consumedKcal)} label="Consommées" />
         <Ring ratio={target ? consumedKcal / target : 0}>

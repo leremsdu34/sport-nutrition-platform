@@ -8,7 +8,7 @@ import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { TextField } from '@/components/TextField';
 import { useAiConsent } from '@/features/coach/hooks';
 import { photoErrorMessage, useEstimateFood } from '@/features/meal-photo/hooks';
-import { FoodRow, FoodSourceBadge, macroLine } from '@/features/nutrition/components';
+import { FoodRow, FoodSourceBadge, macroLine, MealScoreFace } from '@/features/nutrition/components';
 import {
   useFavoriteIds,
   useFoods,
@@ -89,10 +89,13 @@ export default function AddFoodScreen() {
           }`}
           className="gap-s4"
         >
-          <Text variant="label">
-            {Math.round(progress.consumed).toLocaleString('fr-FR')}
-            {progress.target ? ` / ${Math.round(progress.target).toLocaleString('fr-FR')}` : ''} kcal
-          </Text>
+          <View className="flex-row items-center gap-s8">
+            <Text variant="label">
+              {Math.round(progress.consumed).toLocaleString('fr-FR')}
+              {progress.target ? ` / ${Math.round(progress.target).toLocaleString('fr-FR')}` : ''} kcal
+            </Text>
+            <MealScoreFace score={progress.score} size={20} />
+          </View>
           {progress.target ? <ThinBar ratio={progress.consumed / progress.target} /> : null}
         </View>
       ) : null}
