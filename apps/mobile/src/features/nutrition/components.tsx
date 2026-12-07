@@ -13,8 +13,8 @@ import {
   type TargetProgress,
 } from '@tandem/nutrition-engine';
 import { Chip, mealScore as scoreColors, ProvenanceBadge, semantic, Text } from '@tandem/ui';
-import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, Animated, Pressable, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
@@ -355,15 +355,26 @@ const scoreText: Record<MealScore, string> = {
   orange: 'assez loin de l’objectif du repas',
   red: 'loin de l’objectif du repas',
 };
-/** Bouche de l'émoticône : sourire, léger sourire, neutre, moue. */
-const mouths: Record<MealScore, string> = {
-  green: 'M7 13.5c1.2 2 3 3 5 3s3.8-1 5-3',
-  yellow: 'M7.5 14.5c1.2 1 2.8 1.5 4.5 1.5s3.3-.5 4.5-1.5',
-  orange: 'M8 15h8',
-  red: 'M7.5 16.5c1.2-1.5 2.8-2.2 4.5-2.2s3.3.7 4.5 2.2',
+/**
+ * Visage de l'émoticône (grille 24) : yeux et bouche par niveau. Vert : yeux rieurs et grand
+ * sourire ouvert ; jaune : sourire ; orange : bouche hésitante ; rouge : sourcils tristes et moue (jamais en colère).
+ */
+const faces: Record<MealScore, { eyes: 'happy' | 'round'; mouth: string; filled: boolean; brows?: string[] }> = {
+  green: { eyes: 'happy', mouth: 'M7.2 13.2h9.6a4.8 4.8 0 0 1-9.6 0z', filled: true },
+  yellow: { eyes: 'round', mouth: 'M7.6 14.1c1.2 1.7 2.7 2.5 4.4 2.5s3.2-.8 4.4-2.5', filled: false },
+  orange: { eyes: 'round', mouth: 'M8 15.4c1.3-.7 2.7-.7 4 0s2.7.7 4 0', filled: false },
+  red: {
+    eyes: 'round',
+    mouth: 'M7.8 17.2c1.1-1.7 2.6-2.5 4.2-2.5s3.1.8 4.2 2.5',
+    filled: false,
+    brows: ['M6.6 8.3l3.2-1.3', 'M17.4 8.3l-3.2-1.3'],
+  },
 };
 
-/** Émoticône d'un repas (vert, jaune, orange, rouge) selon l'écart à son objectif ; touchée, elle s'explique. */
+/**
+ * Émoticône d'un repas (vert, jaune, orange, rouge) selon l'écart à son objectif ; touchée, elle
+ * s'explique. Un petit rebond quand le niveau change (sauf « réduire les animations »).
+ */
 export function MealScoreFace({
   score,
   size = 24,
@@ -374,8 +385,26 @@ export function MealScoreFace({
   onPress?: () => void;
 }) {
   const scheme = useThemeScheme();
+  const [scale] = useState(() => new Animated.Value(1));
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (reduce || cancelled) return;
+      scale.setValue(0.7);
+      Animated.spring(scale, { toValue: 1, friction: 4, tension: 160, useNativeDriver: true }).start();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [score, scale]);
   if (!score) return null;
   const ink = semantic['on-accent'][scheme];
+  const f = faces[score];
   return (
     <Pressable
       accessibilityRole="button"
@@ -385,12 +414,32 @@ export function MealScoreFace({
       hitSlop={10}
       disabled={!onPress}
     >
-      <Svg width={size} height={size} viewBox="0 0 24 24">
-        <Circle cx={12} cy={12} r={11} fill={scoreColors[score][scheme]} />
-        <Circle cx={8.5} cy={9.5} r={1.3} fill={ink} />
-        <Circle cx={15.5} cy={9.5} r={1.3} fill={ink} />
-        <Path d={mouths[score]} stroke={ink} strokeWidth={1.8} strokeLinecap="round" fill="none" />
-      </Svg>
+      <Animated.View style={{ transform: [{ scale }] }}>
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Circle cx={12} cy={12} r={11.5} fill={scoreColors[score][scheme]} />
+          {/* Reflet : donne du volume à la pastille. */}
+          <Circle cx={6.2} cy={5.6} r={1.9} fill={semantic.surface.light} opacity={0.35} />
+          {f.eyes === 'happy' ? (
+            <>
+              <Path d="M6.6 10.4q1.8-2.2 3.6 0" stroke={ink} strokeWidth={1.9} strokeLinecap="round" fill="none" />
+              <Path d="M13.8 10.4q1.8-2.2 3.6 0" stroke={ink} strokeWidth={1.9} strokeLinecap="round" fill="none" />
+            </>
+          ) : (
+            <>
+              <Circle cx={8.6} cy={10} r={1.55} fill={ink} />
+              <Circle cx={15.4} cy={10} r={1.55} fill={ink} />
+            </>
+          )}
+          {f.brows?.map((d) => (
+            <Path key={d} d={d} stroke={ink} strokeWidth={1.7} strokeLinecap="round" fill="none" />
+          ))}
+          {f.filled ? (
+            <Path d={f.mouth} fill={ink} />
+          ) : (
+            <Path d={f.mouth} stroke={ink} strokeWidth={1.9} strokeLinecap="round" fill="none" />
+          )}
+        </Svg>
+      </Animated.View>
     </Pressable>
   );
 }

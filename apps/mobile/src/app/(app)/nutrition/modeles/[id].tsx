@@ -40,23 +40,38 @@ const nextKey = () => `n${++seq}`;
 
 /** Éditeur de journée type ou de repas type. `journee` / `repas` : nouveau modèle. */
 export default function TemplateEditorScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `favori=1` : nouveau repas type ouvert depuis les repas favoris, déjà marqué favori.
+  const { id, favori } = useLocalSearchParams<{ id: string; favori?: string }>();
   const templates = useTemplates();
   const isNew = id === 'journee' || id === 'repas';
   return (
-    <SportScreen title={isNew ? (id === 'journee' ? 'Nouvelle journée type' : 'Nouveau repas type') : 'Modèle'}>
+    <SportScreen title={isNew ? (id === 'journee' ? 'Nouvelle journée type' : favori ? 'Nouveau repas favori' : 'Nouveau repas type') : 'Modèle'}>
       <QueryState query={templates} label="le modèle">
         {(list) => {
           const t = isNew ? null : list.find((x) => x.template.id === id);
           if (!isNew && !t) return <Text variant="secondary">Modèle introuvable.</Text>;
-          return <Editor detail={t ?? null} kind={t ? t.template.kind : id === 'journee' ? 'day' : 'meal'} />;
+          return (
+            <Editor
+              detail={t ?? null}
+              kind={t ? t.template.kind : id === 'journee' ? 'day' : 'meal'}
+              defaultFavorite={favori === '1'}
+            />
+          );
         }}
       </QueryState>
     </SportScreen>
   );
 }
 
-function Editor({ detail, kind }: { detail: TemplateDetail | null; kind: TemplateKind }) {
+function Editor({
+  detail,
+  kind,
+  defaultFavorite = false,
+}: {
+  detail: TemplateDetail | null;
+  kind: TemplateKind;
+  defaultFavorite?: boolean;
+}) {
   const router = useRouter();
   const t = detail?.template;
   const dayTypes = useDayTypes();
@@ -64,7 +79,7 @@ function Editor({ detail, kind }: { detail: TemplateDetail | null; kind: Templat
   const [category, setCategory] = useState<DayCategory | null>(t?.category ?? null);
   const [dayTypeId, setDayTypeId] = useState<string | null>(t?.day_type_id ?? null);
   const [slot, setSlot] = useState<MealSlot | null>(t?.meal_slot ?? (kind === 'meal' ? 'breakfast' : null));
-  const [favorite, setFavorite] = useState(t?.is_favorite ?? false);
+  const [favorite, setFavorite] = useState(t?.is_favorite ?? defaultFavorite);
   const [lines, setLines] = useState<Line[]>(
     () =>
       detail?.items.map((i) => ({

@@ -12,19 +12,16 @@ import {
   sumNutrients,
   DAY_TOTALS_ALGORITHM,
 } from '@tandem/nutrition-engine';
-import { Button, Card, CardHeader, ChoiceChip, ListRow, ProvenanceBadge, Text } from '@tandem/ui';
+import { Button, Card, CardHeader, Chip, ChoiceChip, ProvenanceBadge, Text } from '@tandem/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Pressable, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
 import { CoachShortcut } from '@/features/coach/CoachShortcut';
 import {
-  EnergySummary,
   FoodRow,
   FoodSourceBadge,
-  LevelChip,
-  MacroBar,
   MealGauges,
   MealScoreExplanation,
   MealScoreFace,
@@ -42,7 +39,8 @@ import {
   useNutritionMutation,
   usePlan,
 } from '@/features/nutrition/hooks';
-import { DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
+import { DaySummary, IconButton, ThinBar } from '@/features/nutrition/journal';
+import { carbLevelLabels, carbLevelShort, DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
 import {
   dayTypeFor,
   favoriteLinesFromEntries,
@@ -57,7 +55,11 @@ import { ErrorText, QueryState, SportScreen } from '@/features/sport/components'
 import { useSportContext } from '@/features/sport/hooks';
 import { longDate } from '@/features/sport/labels';
 
-/** Nutrition (spec Phase 1) : « Que me reste-t-il à manger ? ». */
+/**
+ * Nutrition (spec Phase 1) : « Que me reste-t-il à manger ? ». Écran allégé (07/12/2026) :
+ * anneau des kcal restantes et mini-jauges, repas compacts avec « + » ; les rubriques
+ * (semaine, recettes, types de journée, modèles, favoris, bilan, aliments) sont derrière la roue crantée.
+ */
 export default function NutritionScreen() {
   const ctx = useSportContext();
   // Ouvert depuis la semaine : /nutrition/jour?date=AAAA-MM-JJ.
@@ -87,23 +89,42 @@ export default function NutritionScreen() {
     },
   };
   const label = longDate(date);
+  const router = useRouter();
   return (
-    <SportScreen title="Nutrition" intro="Que me reste-t-il à manger ?">
+    <SportScreen title="Nutrition">
       <View className="flex-row items-center gap-s8">
         <Button label="‹" variant="outline" size={36} accessibilityLabel="Jour précédent" onPress={() => setDate(addDays(date, -1))} />
-        <Text variant="heading" className="flex-1 text-center" accessibilityLiveRegion="polite">
-          {date === ctx.today ? 'Aujourd’hui' : label.charAt(0).toUpperCase() + label.slice(1)}
-        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={date === ctx.today ? 'Aujourd’hui' : `${label}, revenir à aujourd’hui`}
+          accessibilityLiveRegion="polite"
+          onPress={() => setDate(null)}
+          disabled={date === ctx.today}
+          className="min-h-[36px] flex-1 items-center justify-center rounded-pill bg-surface-2 px-s12 active:opacity-80"
+        >
+          <Text variant="heading" numberOfLines={1}>
+            {date === ctx.today ? 'Aujourd’hui' : label.charAt(0).toUpperCase() + label.slice(1)}
+          </Text>
+        </Pressable>
         <Button label="›" variant="outline" size={36} accessibilityLabel="Jour suivant" onPress={() => setDate(addDays(date, 1))} />
+        <IconButton
+          icon="settings"
+          tone="soft"
+          size={40}
+          label="Paramètres nutrition"
+          onPress={() => router.push({ pathname: '/nutrition/parametres', params: { date } })}
+        />
       </View>
-      {date !== ctx.today ? (
-        <Button label="Revenir à aujourd’hui" variant="secondary" size={36} onPress={() => setDate(null)} />
-      ) : null}
       <QueryState query={query} label="ton journal">
-        {(d) => <Day date={date} {...d} />}
+        {(d) => (
+          <Day
+            date={date}
+            {...d}
+            // Coach IA juste après les repas (demande de Remi du 07/12/2026).
+            coach={<CoachShortcut coach="nutrition" />}
+          />
+        )}
       </QueryState>
-      <CoachShortcut coach="nutrition" />
-      <Links date={date} />
     </SportScreen>
   );
 }
@@ -114,8 +135,10 @@ function Day({
   plan,
   dayTypes,
   library,
+  coach,
 }: {
   date: string;
+  coach: ReactNode;
   entries: FoodEntryRow[];
   plan: { day: { id: string; day_type_id: string | null }; items: PlanItemRow[] } | null;
   dayTypes: DayTypeRow[];
@@ -127,8 +150,8 @@ function Day({
   const split = mealSplitOf(type?.meal_split);
   const totals = dayTotals(entries);
   const progress = progressAgainstTargets(totals, targets);
-  const energy = progress.find((p) => p.key === 'energy_kcal');
   const [choosing, setChoosing] = useState(false);
+  const [details, setDetails] = useState(false);
   const [explained, setExplained] = useState<string | null>(null);
   const setType = useNutritionMutation((s, id: string | null) => s.setPlanDayType(date, id));
   const log = useNutritionMutation((s, inputs: Parameters<typeof s.addEntries>[0]) => s.addEntries(inputs));
@@ -161,82 +184,84 @@ function Day({
     if (inputs.length) log.mutate(inputs);
   };
 
+  // Type de journée toujours visible en tête du résumé (LOW, MODERATE, HIGH ou autre) ; touché, on le change.
+  const typeHeader = (
+    <View className="gap-s8">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Type de journée : ${type ? type.name : 'aucun'}${
+          type?.carb_level ? `, ${carbLevelLabels[type.carb_level]}` : ''
+        }`}
+        accessibilityHint={dayTypes.length ? 'Changer le type de journée' : 'Créer un type de journée'}
+        accessibilityState={{ expanded: choosing }}
+        onPress={() => (dayTypes.length ? setChoosing(!choosing) : router.push('/nutrition/journees'))}
+        className="min-h-touch flex-row items-center gap-s8 rounded-control bg-surface-2 px-s12 py-s8 active:opacity-80"
+      >
+        <View className="flex-1 gap-s4">
+          <Text variant="caption">
+            {type ? (fromPlan ? 'Type choisi pour ce jour' : 'Type par défaut') : 'Type de journée'}
+          </Text>
+          <Text variant="heading" numberOfLines={1}>
+            {type ? type.name : 'Crée un type de journée'}
+          </Text>
+        </View>
+        {type ? <Chip label={type.carb_level ? carbLevelShort[type.carb_level] : 'AUTRE'} variant="nutrition" /> : null}
+        <Text variant="caption">{dayTypes.length ? (choosing ? 'Fermer' : 'Changer') : 'Créer'}</Text>
+      </Pressable>
+      {choosing ? (
+        <View className="flex-row flex-wrap gap-s8">
+          {dayTypes.map((t) => (
+            <ChoiceChip
+              key={t.id}
+              label={`${t.name} · ${t.carb_level ? carbLevelShort[t.carb_level] : 'AUTRE'}`}
+              selected={type?.id === t.id}
+              onPress={() => {
+                setType.mutate(t.id);
+                setChoosing(false);
+              }}
+            />
+          ))}
+          {fromPlan ? <ChoiceChip label="Type par défaut" selected={false} onPress={() => setType.mutate(null)} /> : null}
+        </View>
+      ) : null}
+    </View>
+  );
+
   return (
     <>
-      <Card className="gap-s12">
-        <CardHeader
-          title={type ? type.name : 'Aucun type de journée'}
-          right={<LevelChip level={type?.carb_level ?? null} />}
-        />
-        <Text variant="caption">
-          {type
-            ? fromPlan
-              ? 'Type choisi pour ce jour.'
-              : 'Ton type par défaut s’applique.'
-            : 'Crée un type de journée pour te fixer des objectifs.'}
-        </Text>
-        <EnergySummary p={energy} />
-        <MacroTotals totals={totals} />
-        {progress
-          .filter((p) => p.key !== 'energy_kcal')
-          .map((p) => (
-            <MacroBar key={p.key} p={p} />
-          ))}
-        <MissingValuesNote
-          items={entries.map((e) => ({ key: e.id, name: e.name, missing: missingValues(e) }))}
-          onOpen={(entryId) => router.push({ pathname: '/nutrition/quantite', params: { entryId, date } })}
-        />
+      <DaySummary
+        progress={progress}
+        consumedKcal={totals.energy_kcal ?? 0}
+        expanded={details}
+        onToggle={() => setDetails(!details)}
+        header={typeHeader}
+      >
+        {comparison && comparison.hasPlan ? (
+          <View className="gap-s4">
+            <Text variant="label">Prévu et réel</Text>
+            <Text variant="body">
+              Prévu {Math.round(comparison.planned?.energy_kcal ?? 0)} kcal · noté{' '}
+              {Math.round(comparison.actual?.energy_kcal ?? 0)} kcal
+            </Text>
+            <Text variant="caption">
+              {comparison.meals.filter((m) => m.status === 'as_planned').length} repas comme prévu,{' '}
+              {comparison.meals.filter((m) => m.status === 'different').length} différent
+              {comparison.meals.filter((m) => m.status === 'different').length > 1 ? 's' : ''},{' '}
+              {comparison.meals.filter((m) => m.status === 'planned_not_logged').length} pas encore noté
+              {comparison.meals.filter((m) => m.status === 'planned_not_logged').length > 1 ? 's' : ''}. Un écart
+              n’a pas à être rattrapé les jours suivants.
+            </Text>
+          </View>
+        ) : null}
         <View className="flex-row flex-wrap gap-s8">
           <ProvenanceBadge kind="computed" source={`${DAY_TOTALS_ALGORITHM.id} v${DAY_TOTALS_ALGORITHM.version}`} />
           {totals.count ? <ProvenanceBadge kind="declared" source={`${totals.count} saisie${totals.count > 1 ? 's' : ''}`} /> : null}
         </View>
-        {dayTypes.length ? (
-          <Button
-            label={choosing ? 'Fermer' : 'Changer le type de journée'}
-            variant="outline"
-            size={36}
-            onPress={() => setChoosing(!choosing)}
-          />
-        ) : (
-          <Button label="Créer un type de journée" variant="nutrition" onPress={() => router.push('/nutrition/journees')} />
-        )}
-        {choosing ? (
-          <View className="flex-row flex-wrap gap-s8">
-            {dayTypes.map((t) => (
-              <ChoiceChip
-                key={t.id}
-                label={t.name}
-                selected={type?.id === t.id}
-                onPress={() => {
-                  setType.mutate(t.id);
-                  setChoosing(false);
-                }}
-              />
-            ))}
-            {fromPlan ? (
-              <ChoiceChip label="Type par défaut" selected={false} onPress={() => setType.mutate(null)} />
-            ) : null}
-          </View>
-        ) : null}
-      </Card>
-
-      {comparison && comparison.hasPlan ? (
-        <Card className="gap-s8">
-          <CardHeader title="Prévu et réel" right={<ProvenanceBadge kind="computed" />} />
-          <Text variant="body">
-            Prévu {Math.round(comparison.planned?.energy_kcal ?? 0)} kcal · noté{' '}
-            {Math.round(comparison.actual?.energy_kcal ?? 0)} kcal
-          </Text>
-          <Text variant="caption">
-            {comparison.meals.filter((m) => m.status === 'as_planned').length} repas comme prévu,{' '}
-            {comparison.meals.filter((m) => m.status === 'different').length} différent
-            {comparison.meals.filter((m) => m.status === 'different').length > 1 ? 's' : ''},{' '}
-            {comparison.meals.filter((m) => m.status === 'planned_not_logged').length} pas encore noté
-            {comparison.meals.filter((m) => m.status === 'planned_not_logged').length > 1 ? 's' : ''}. Un écart
-            n’a pas à être rattrapé les jours suivants.
-          </Text>
-        </Card>
-      ) : null}
+      </DaySummary>
+      <MissingValuesNote
+        items={entries.map((e) => ({ key: e.id, name: e.name, missing: missingValues(e) }))}
+        onOpen={(entryId) => router.push({ pathname: '/nutrition/quantite', params: { entryId, date } })}
+      />
 
       {sorted.map(([key, m]) => {
         const items = entries.filter((e) => mealKey(e.meal_slot, e.meal_label) === key);
@@ -246,28 +271,59 @@ function Day({
         const mt = mealTargets(targets, split, m.slot);
         const mp = mt ? progressAgainstTargets(t, mt) : null;
         const detail = mp ? mealScoreDetail(mp, items.length > 0) : null;
+        const kcal = Math.round(t.energy_kcal ?? 0);
+        const kcalTarget = mt?.energy_kcal ?? null;
+        const open = explained === key;
         return (
           <Card key={key} className="gap-s8">
-            <CardHeader
-              title={title}
-              right={
+            <View className="flex-row items-center gap-s12">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${title} : ${kcal} kilocalories${kcalTarget ? ` sur ${Math.round(kcalTarget)}` : ''}`}
+                accessibilityHint={open ? 'Masque le détail du repas' : 'Affiche le détail du repas'}
+                accessibilityState={{ expanded: open }}
+                onPress={() => setExplained(open ? null : key)}
+                className="flex-1 gap-s4 active:opacity-80"
+              >
                 <View className="flex-row items-center gap-s8">
-                  {items.length ? <Text variant="caption">{Math.round(t.energy_kcal ?? 0)} kcal</Text> : null}
-                  <MealScoreFace
-                    score={detail?.score ?? null}
-                    onPress={() => setExplained(explained === key ? null : key)}
-                  />
+                  <Text variant="heading">{title}</Text>
+                  <MealScoreFace score={detail?.score ?? null} size={26} />
                 </View>
-              }
-            />
-            {detail && mp && explained === key ? <MealScoreExplanation detail={detail} progress={mp} /> : null}
-            {mp ? <MealGauges progress={mp} /> : items.length ? <MacroTotals totals={t} compact /> : null}
+                <Text variant="caption">
+                  {kcal.toLocaleString('fr-FR')}
+                  {kcalTarget ? ` / ${Math.round(kcalTarget).toLocaleString('fr-FR')}` : ''} kcal
+                </Text>
+                {kcalTarget ? <ThinBar ratio={kcal / kcalTarget} /> : null}
+              </Pressable>
+              <IconButton
+                icon="plus"
+                label={`Ajouter au ${title.toLowerCase()}`}
+                onPress={() =>
+                  router.push({
+                    pathname: '/nutrition/ajouter',
+                    params: { date, slot: m.slot, ...(m.label ? { label: m.label } : {}) },
+                  })
+                }
+              />
+            </View>
+            {open ? (
+              <View className="gap-s8">
+                {detail && mp ? <MealScoreExplanation detail={detail} progress={mp} /> : null}
+                {mp ? <MealGauges progress={mp} /> : items.length ? <MacroTotals totals={t} compact /> : null}
+              </View>
+            ) : null}
             {items.map((e) => (
               <FoodRow
                 key={e.id}
                 title={e.name}
-                detail={[e.brand, quantityText(e), macroLine(e)].filter(Boolean).join(' · ')}
-                badge={<FoodSourceBadge source={e.source_code} isRecipe={!!e.recipe_id} />}
+                detail={
+                  open
+                    ? [e.brand, quantityText(e), macroLine(e)].filter(Boolean).join(' · ')
+                    : [quantityText(e), e.energy_kcal === null ? null : `${Math.round(e.energy_kcal)} kcal`]
+                        .filter(Boolean)
+                        .join(' · ')
+                }
+                badge={open ? <FoodSourceBadge source={e.source_code} isRecipe={!!e.recipe_id} /> : undefined}
                 onPress={() =>
                   router.push({ pathname: '/nutrition/quantite', params: { entryId: e.id, date } })
                 }
@@ -286,27 +342,17 @@ function Day({
             {todo.length > 1 ? (
               <Button label="Noter tout le repas prévu" variant="secondary" size={36} onPress={() => logPlanned(todo)} />
             ) : null}
-            {items.length ? <SaveMealFavorite entries={items} slot={m.slot} title={title} /> : null}
-            <Button
-              label="Ajouter"
-              variant="outline"
-              size={36}
-              accessibilityLabel={`Ajouter au ${title.toLowerCase()}`}
-              onPress={() =>
-                router.push({
-                  pathname: '/nutrition/ajouter',
-                  params: { date, slot: m.slot, ...(m.label ? { label: m.label } : {}) },
-                })
-              }
-            />
+            {open && items.length ? <SaveMealFavorite entries={items} slot={m.slot} title={title} /> : null}
           </Card>
         );
       })}
       <Button
         label="Ajouter une autre prise"
         variant="outline"
+        size={36}
         onPress={() => router.push({ pathname: '/nutrition/ajouter', params: { date, slot: 'custom' } })}
       />
+      {coach}
       <ErrorText message={log.isError || setType.isError ? 'L’enregistrement a échoué. Réessaie.' : null} />
       <Hydration date={date} targetMl={type?.water_ml ?? null} />
     </>
@@ -330,7 +376,7 @@ function SaveMealFavorite({ entries, slot, title }: { entries: FoodEntryRow[]; s
   if (saved)
     return (
       <Text variant="caption" accessibilityLiveRegion="polite">
-        « {saved} » est dans tes repas favoris : retrouve-le dans Ajouter › Repas favoris.
+        « {saved} » est dans tes repas favoris : retrouve-le avec le « + » d’un repas, onglet Repas, ou dans les paramètres.
       </Text>
     );
   if (!open)
@@ -383,19 +429,5 @@ function Hydration({ date, targetMl }: { date: string; targetMl: number | null }
         ) : null}
       </View>
     </Card>
-  );
-}
-
-function Links({ date }: { date: string }) {
-  const router = useRouter();
-  return (
-    <View className="gap-s8">
-      <ListRow title="Ma semaine" summary="Types de journée, repas prévus et séances" onPress={() => router.push({ pathname: '/nutrition/semaine', params: { date } })} />
-      <ListRow title="Recettes" summary="Valeurs calculées par part et pour 100 g" onPress={() => router.push('/nutrition/recettes')} />
-      <ListRow title="Types de journée et objectifs" summary="Repos, course, musculation, tennis, carb cycling" onPress={() => router.push('/nutrition/journees')} />
-      <ListRow title="Journées et repas types" summary="Modèles à réutiliser dans ta semaine" onPress={() => router.push('/nutrition/modeles')} />
-      <ListRow title="Bilan" summary="Moyennes, régularité, répartition des repas" onPress={() => router.push('/nutrition/bilan')} />
-      <ListRow title="Mes aliments" summary="Aliments créés et produits scannés" onPress={() => router.push('/nutrition/aliments')} />
-    </View>
   );
 }
