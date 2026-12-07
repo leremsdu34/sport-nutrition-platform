@@ -390,7 +390,7 @@ describe('Edge Function coach-nutrition', () => {
     const sys = model.requests[0]!.messages.find((m) => m.role === 'system') as { text: string };
     expect(sys.text).toContain('<get_meal_analysis>');
     expect(sys.text).toContain('heure locale : 10:00');
-    expect(sys.text).toContain('Pour ton <repas>');
+    expect(sys.text).toContain('Pour ton <meal_name du prochain repas>');
 
     // Question posée sous l'analyse : même conversation, analyse jointe, pas automatique.
     expect(

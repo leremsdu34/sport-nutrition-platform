@@ -6117,6 +6117,15 @@ var MEAL_SLOT_END = {
   snack: "18:00",
   dinner: "23:59"
 };
+var MEAL_NAMES = {
+  breakfast: "petit-d\xE9jeuner",
+  lunch: "d\xE9jeuner",
+  snack: "go\xFBter",
+  dinner: "d\xEEner",
+  pre_workout: "collation avant l\u2019effort",
+  post_workout: "collation apr\xE8s l\u2019effort"
+};
+var mealName = (slot, label) => slot === "custom" ? label ?? "autre prise" : MEAL_NAMES[slot] ?? slot;
 var USUAL_FOODS_DAYS = 21;
 var USUAL_FOODS_MAX = 15;
 var progressJson = (p) => p.filter((x) => x.target !== null).map((x) => ({
@@ -6402,6 +6411,7 @@ function createToolbox(opts) {
         return {
           meal_slot: m.slot,
           meal_label: m.label,
+          meal_name: mealName(m.slot, m.label),
           status: items.length ? "logged" : planned2.length ? "planned_not_logged" : "empty",
           share_pct: MEAL_SPLIT_SLOTS.includes(m.slot) ? split[m.slot] : null,
           meal_targets: mt,
@@ -6467,16 +6477,23 @@ function createToolbox(opts) {
           consumed: totalsJson(dayConsumed),
           progress: progressJson(progressAgainstTargets(dayConsumed, targets))
         },
-        last_logged_meal: last ? { meal_slot: last.meal_slot, meal_label: last.meal_label, logged_at: last.created_at } : null,
+        last_logged_meal: last ? {
+          meal_slot: last.meal_slot,
+          meal_label: last.meal_label,
+          meal_name: mealName(last.meal_slot, last.meal_label),
+          logged_at: last.created_at
+        } : null,
         meals: mealsJson,
         next_meal: nextSlot ? {
           meal_slot: nextSlot,
+          meal_name: mealName(nextSlot, null),
           targets: remainingMealTargets(targets, dayConsumed, split, upcoming, nextSlot),
           targets_note: "Reste de l\u2019objectif du jour partag\xE9 entre les repas encore \xE0 venir, au prorata de leur part.",
           plan: nextPlanned
         } : null,
         upcoming_meals: upcoming.map((s) => ({
           meal_slot: s,
+          meal_name: mealName(s, null),
           targets: remainingMealTargets(targets, dayConsumed, split, upcoming, s)
         })),
         usual_foods: topIds.flatMap((id) => {
@@ -7726,8 +7743,8 @@ var BRIEF_FORMAT = "Format : 3 \xE0 5 phrases courtes en texte simple (pas de ti
 var MEAL_BRIEF_INSTRUCTIONS = [
   "Analyse en direct des repas du jour, pr\xE9par\xE9e automatiquement par l\u2019app juste apr\xE8s une saisie, affich\xE9e sous les repas de l\u2019\xE9cran Nutrition. get_meal_analysis est d\xE9j\xE0 lu : appuie-toi d\u2019abord sur lui (objectifs du repas, plan alimentaire, prochain repas et sa cible, aliments habituels).",
   "\xC9cris exactement deux parties, en texte simple (pas de titre, pas de gras) :",
-  "1. Le dernier repas not\xE9 (last_logged_meal), en 2 phrases au plus, qui commencent par son nom (\xAB Ton d\xE9jeuner : \u2026 \xBB) : \xE9nergie et prot\xE9ines par rapport \xE0 l\u2019objectif du repas (vs_meal_target), en citant les chiffres de l\u2019outil ; s\u2019il y a un repas pr\xE9vu au plan pour ce cr\xE9neau, dis s\u2019il a \xE9t\xE9 suivi et ce qui change ; nomme l\u2019aliment qui fait l\u2019\xE9cart (le plus gras, le plus sucr\xE9, la source de prot\xE9ines qui manque). Rien n\u2019est not\xE9 aujourd\u2019hui : saute cette partie.",
-  "2. Le prochain repas (next_meal), qui commence par une ligne \xAB Pour ton <repas> (cible : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines) : \xBB puis 2 \xE0 4 lignes qui commencent par \xAB - \xBB, chacune avec un aliment pr\xE9cis et sa quantit\xE9 en grammes (\xAB - 120 g de blanc de poulet \xBB). Pars du repas pr\xE9vu au plan pour ce cr\xE9neau : garde-le s\u2019il colle \xE0 la cible, sinon ajuste les quantit\xE9s ou remplace un aliment en le disant (\xAB \xE0 la place de \u2026 \xBB). Sans plan, choisis d\u2019abord dans les aliments habituels (usual_foods, quantit\xE9s habituelles), puis search_foods. Corrige l\u2019\xE9cart du repas analys\xE9 sur ce repas-ci (prot\xE9ines qui manquent, moins de lipides si le repas \xE9tait gras), sans jamais sauter ni r\xE9duire fortement un repas pour compenser. Calcule toujours le total avec calculate_nutrition_summary et termine par une ligne \xAB Total : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines. \xBB.",
+  "1. Le dernier repas not\xE9 (last_logged_meal), en 2 phrases au plus, qui commencent par son nom tel que donn\xE9 par meal_name (\xAB Ton petit-d\xE9jeuner : \u2026 \xBB pour breakfast ; \xAB d\xE9jeuner \xBB d\xE9signe toujours le repas de midi) : \xE9nergie et prot\xE9ines par rapport \xE0 l\u2019objectif du repas (vs_meal_target), en citant les chiffres de l\u2019outil ; s\u2019il y a un repas pr\xE9vu au plan pour ce cr\xE9neau, dis s\u2019il a \xE9t\xE9 suivi et ce qui change ; nomme l\u2019aliment qui fait l\u2019\xE9cart (le plus gras, le plus sucr\xE9, la source de prot\xE9ines qui manque). Rien n\u2019est not\xE9 aujourd\u2019hui : saute cette partie.",
+  "2. Le prochain repas (next_meal), qui commence par une ligne \xAB Pour ton <meal_name du prochain repas> (cible : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines) : \xBB puis 2 \xE0 4 lignes qui commencent par \xAB - \xBB, chacune avec un aliment pr\xE9cis et sa quantit\xE9 en grammes (\xAB - 120 g de blanc de poulet \xBB). Pars du repas pr\xE9vu au plan pour ce cr\xE9neau : garde-le s\u2019il colle \xE0 la cible, sinon ajuste les quantit\xE9s ou remplace un aliment en le disant (\xAB \xE0 la place de \u2026 \xBB). Sans plan, choisis d\u2019abord dans les aliments habituels (usual_foods, quantit\xE9s habituelles), puis search_foods. Corrige l\u2019\xE9cart du repas analys\xE9 sur ce repas-ci (prot\xE9ines qui manquent, moins de lipides si le repas \xE9tait gras), sans jamais sauter ni r\xE9duire fortement un repas pour compenser. Calcule toujours le total avec calculate_nutrition_summary et termine par une ligne \xAB Total : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines. \xBB.",
   "S\xE9ance aujourd\u2019hui ou demain matin (sessions_today, sessions_tomorrow) : adapte le prochain repas (glucides avant, prot\xE9ines apr\xE8s) et dis-le en une demi-phrase.",
   "Tous les repas sont not\xE9s (next_meal vaut null) : remplace la partie 2 par une phrase de bilan de la journ\xE9e (\xE9nergie et prot\xE9ines par rapport \xE0 l\u2019objectif) et un petit-d\xE9jeuner pr\xE9cis pour demain, avec quantit\xE9s.",
   "Interdits : tout conseil sans aliment ni quantit\xE9 (\xAB mange \xE9quilibr\xE9 \xBB, \xAB pense aux l\xE9gumes \xBB, \xAB hydrate-toi bien \xBB) ; tout reproche ; toute carte de proposition ; toute question \xE0 la fin."

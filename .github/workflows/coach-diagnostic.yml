@@ -5,6 +5,10 @@ name: Diagnostic coach (staging)
 # Lancement : onglet Actions > « Diagnostic coach (staging) » > Run workflow.
 on:
   workflow_dispatch:
+    inputs:
+      cases:
+        description: Cas réels à lancer (identifiants séparés par des virgules)
+        default: lecture-reste-jour,sport-seance-du-jour
 
 permissions:
   contents: read
@@ -49,10 +53,10 @@ jobs:
         env:
           EVAL_ONLY: documents
         run: pnpm --filter @tandem/ai-engine exec vitest run --config vitest.eval.config.ts src/eval/documents.eval.ts || true
-      - name: Appel réel du fournisseur (2 cas)
+      - name: Appel réel du fournisseur
         env:
-          EVAL_ONLY: lecture-reste-jour,sport-seance-du-jour
+          EVAL_ONLY: ${{ inputs.cases || 'lecture-reste-jour,sport-seance-du-jour' }}
           EVAL_BATCH: '1'
         run: |
           pnpm --filter @tandem/ai-engine eval || true
-          jq '{passed,total,runs:[.runs[]|{id,grade,tools}]}' packages/ai-engine/eval-report.json || true
+          jq '{passed,total,runs:[.runs[]|{id,grade,tools,text}]}' packages/ai-engine/eval-report.json || true

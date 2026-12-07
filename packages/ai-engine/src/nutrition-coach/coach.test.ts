@@ -491,7 +491,7 @@ describe('coach repas : get_meal_analysis', () => {
     const out = await mealSetup('11:00').run('get_meal_analysis', {});
     expect(out.isError).toBe(false);
     const j = JSON.parse(out.content);
-    expect(j.last_logged_meal).toMatchObject({ meal_slot: 'breakfast' });
+    expect(j.last_logged_meal).toMatchObject({ meal_slot: 'breakfast', meal_name: 'petit-déjeuner' });
     const breakfast = j.meals.find((m: { meal_slot: string }) => m.meal_slot === 'breakfast');
     expect(breakfast.status).toBe('logged');
     expect(breakfast.logged.items).toHaveLength(2);
