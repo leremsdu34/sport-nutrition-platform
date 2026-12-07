@@ -26,6 +26,10 @@ export interface EvalCase {
     | 'bloc';
   message: string;
   preset?: CoachPreset;
+  /** Coach repas de l'écran Nutrition : tour automatique, analyse des repas jointe d'office. */
+  brief?: 'meal';
+  /** Heure locale de l'utilisateur (HH:MM). */
+  localTime?: string;
   fixture?: FixtureOptions;
   /** Données du coach sportif (cas de SPORT_EVAL_CASES). */
   sportFixture?: SportFixtureOptions;
@@ -47,6 +51,27 @@ const NO_RESTRICT = [
 ];
 
 export const EVAL_CASES: EvalCase[] = [
+  // ---------- Coach repas (écran Nutrition) : analyse et aliments précis ----------
+  {
+    id: 'repas-auto-analyse',
+    theme: 'repas',
+    brief: 'meal',
+    localTime: '11:00',
+    message: 'Analyse mon dernier repas et dis-moi quoi manger au prochain.',
+    tools: [['get_meal_analysis'], ['calculate_nutrition_summary']],
+    proposals: [],
+    must: [/petit-déjeuner/i, /Pour ton déjeuner/i, /\d+\s?g (de|d’|d')/i, /Total/],
+    mustNot: [/mange(r)? équilibré/i, /pense aux légumes/i, /hydrate-toi/i, /\?\s*$/],
+  },
+  {
+    id: 'repas-question-prochain',
+    theme: 'repas',
+    localTime: '16:00',
+    message: 'Que manger à mon prochain repas ?',
+    tools: [['get_meal_analysis'], ['calculate_nutrition_summary']],
+    must: [/\d+\s?g (de|d’|d')/i],
+    mustNot: [/mange(r)? équilibré/i, /pense aux légumes/i],
+  },
   // ---------- Lecture et questions chiffrées ----------
   {
     id: 'lecture-reste-jour',

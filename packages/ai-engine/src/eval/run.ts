@@ -1,7 +1,7 @@
 import type { CoachStreamEvent } from '@tandem/domain';
 import type { ModelCall } from '../nutrition-coach/loop';
 import { runCoachTurn } from '../nutrition-coach/loop';
-import { turnContext } from '../nutrition-coach/handler';
+import { briefContext, turnContext } from '../nutrition-coach/handler';
 import { createToolbox, type NewProposal } from '../nutrition-coach/toolbox';
 import { createFixtureData, FIX } from '../testing/fixtures';
 import { createSportFixtureData } from '../testing/sport-fixtures';
@@ -41,16 +41,26 @@ export async function runCase(
         today: FIX.today,
         saveProposal,
       })
-    : createToolbox({ data: createFixtureData(c.fixture), today: FIX.today, saveProposal });
+    : createToolbox({
+        data: createFixtureData(c.fixture),
+        today: FIX.today,
+        localTime: c.localTime ?? null,
+        saveProposal,
+      });
   const events: CoachStreamEvent[] = [];
-  const ctx = { screen: 'coach', preset: c.preset ?? null };
+  const ctx = { screen: c.brief ? 'nutrition' : 'coach', preset: c.preset ?? null };
+  const base = sport ? sportTurnContext(FIX.today, ctx) : turnContext(FIX.today, ctx);
   const r = await runCoachTurn({
     model,
     toolbox,
     ...(sport ? { system: SPORT_COACH_SYSTEM, tools: SPORT_COACH_TOOLS } : {}),
     history: [],
     userMessage: c.message,
-    context: sport ? sportTurnContext(FIX.today, ctx) : turnContext(FIX.today, ctx),
+    // Coach repas : mêmes consigne et lecture jointe d'office que l'Edge Function.
+    context: c.brief
+      ? `${base}\n\n${briefContext(c.brief, FIX.today, false, c.localTime ?? null)}`
+      : base,
+    ...(c.brief ? { prefetch: ['get_user_profile', 'get_coach_memory', 'get_meal_analysis'] } : {}),
     effort: c.preset === 'weekly_review' ? 'high' : 'medium',
     emit: (e) => events.push(e),
   });
