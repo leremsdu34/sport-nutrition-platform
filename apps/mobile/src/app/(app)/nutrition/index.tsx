@@ -287,7 +287,7 @@ function Day({
               >
                 <View className="flex-row items-center gap-s8">
                   <Text variant="heading">{title}</Text>
-                  <MealScoreFace score={detail?.score ?? null} size={20} />
+                  <MealScoreFace score={detail?.score ?? null} size={26} />
                 </View>
                 <Text variant="caption">
                   {kcal.toLocaleString('fr-FR')}

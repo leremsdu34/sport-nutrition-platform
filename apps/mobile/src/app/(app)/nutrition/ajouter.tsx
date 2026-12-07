@@ -80,7 +80,10 @@ export default function AddFoodScreen() {
   const title = params.mode === 'pick' ? 'Choisir un aliment' : (mealName ?? 'Ajouter');
 
   return (
-    <SportScreen title={title}>
+    <SportScreen
+      title={title}
+      titleRight={progress?.score ? <MealScoreFace score={progress.score} size={48} /> : null}
+    >
       {progress ? (
         <View
           accessible
@@ -89,13 +92,10 @@ export default function AddFoodScreen() {
           }`}
           className="gap-s4"
         >
-          <View className="flex-row items-center gap-s8">
-            <Text variant="label">
-              {Math.round(progress.consumed).toLocaleString('fr-FR')}
-              {progress.target ? ` / ${Math.round(progress.target).toLocaleString('fr-FR')}` : ''} kcal
-            </Text>
-            <MealScoreFace score={progress.score} size={20} />
-          </View>
+          <Text variant="label">
+            {Math.round(progress.consumed).toLocaleString('fr-FR')}
+            {progress.target ? ` / ${Math.round(progress.target).toLocaleString('fr-FR')}` : ''} kcal
+          </Text>
           {progress.target ? <ThinBar ratio={progress.consumed / progress.target} /> : null}
         </View>
       ) : null}
