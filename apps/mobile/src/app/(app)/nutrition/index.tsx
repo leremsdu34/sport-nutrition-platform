@@ -18,7 +18,7 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
-import { CoachShortcut } from '@/features/coach/CoachShortcut';
+import { MealCoachCard } from '@/features/coach/MealCoachCard';
 import {
   EnergySummary,
   FoodRow,
@@ -99,10 +99,10 @@ export default function NutritionScreen() {
       {date !== ctx.today ? (
         <Button label="Revenir à aujourd’hui" variant="secondary" size={36} onPress={() => setDate(null)} />
       ) : null}
+      <MealCoachCard date={date} />
       <QueryState query={query} label="ton journal">
         {(d) => <Day date={date} {...d} />}
       </QueryState>
-      <CoachShortcut coach="nutrition" />
       <Links date={date} />
     </SportScreen>
   );

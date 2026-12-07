@@ -103,6 +103,11 @@ export const NUTRITION_COACH_TOOLS: readonly ToolDefinition[] = [
     obj({ date: date('Date (AAAA-MM-JJ).') }),
   ),
   tool(
+    'get_meal_analysis',
+    'Analyse des repas d’aujourd’hui calculée par le moteur, à lire pour toute question sur un repas ou sur le prochain repas : type de journée et objectifs, séances du jour et du lendemain, consommé et reste du jour ; pour chaque repas, aliments notés (identifiants, grammes, valeurs), objectif du repas (part de la journée), écart à cet objectif, émoticône du moteur et repas prévu au plan alimentaire ; dernier repas noté ; prochain repas avec sa cible recalculée sur le reste de la journée et ce que le plan prévoit ; aliments habituels de l’utilisateur (identifiants, quantité habituelle, valeurs pour 100 g).',
+    obj({}),
+  ),
+  tool(
     'get_food_diary',
     'Journal alimentaire sur une période (14 jours au plus) : aliments saisis par repas avec leurs valeurs, totaux par repas et par jour calculés par le moteur.',
     range(14),

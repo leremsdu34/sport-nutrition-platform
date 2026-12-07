@@ -49,7 +49,7 @@ export interface DailyBrief {
   conversation: CoachConversationRow;
   /** Dernière version (la dernière réussie, sinon la dernière tentative) ; null en cours. */
   message: CoachMessageRow | null;
-  /** Versions réussies (limite : COACH_BRIEF_MAX_PER_DAY). */
+  /** Versions automatiques réussies (limite : briefMaxPerDay). */
   versions: number;
 }
 
@@ -113,7 +113,8 @@ export function createCoachService(client: TandemClient) {
         .order('created_at', { ascending: false })
         .then(unwrap)) as CoachMessageRow[];
       return convs.flatMap((c) => {
-        const own = msgs.filter((m) => m.conversation_id === c.id);
+        // Versions : tours demandés par l'app (pas les réponses aux questions posées ensuite).
+        const own = msgs.filter((m) => m.conversation_id === c.id && m.automatic !== false);
         const done = own.filter((m) => m.status === 'complete');
         return c.brief
           ? [
@@ -162,7 +163,10 @@ export function createCoachService(client: TandemClient) {
                 latest('activities', 'created_at', 'local_date', addDays(date, -7)),
                 latest('planned_sessions', 'updated_at', 'scheduled_on', date),
               ])
-            : await Promise.all([latest('food_entries', 'created_at', 'local_date', date)]);
+            : brief === 'meal'
+              ? // Saisie ou quantité modifiée aujourd'hui.
+                await Promise.all([latest('food_entries', 'updated_at', 'local_date', date)])
+              : await Promise.all([latest('food_entries', 'created_at', 'local_date', date)]);
       return all.reduce<string | null>((m, v) => (v && (!m || v > m) ? v : m), null);
     },
     async listMessages(conversationId: string): Promise<CoachMessageRow[]> {

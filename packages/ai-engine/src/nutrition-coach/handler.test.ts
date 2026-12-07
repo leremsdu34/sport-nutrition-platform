@@ -1,5 +1,9 @@
 import { NUTRITION_PROMPT } from './prompt';
-import { COACH_BRIEF_MAX_PER_DAY, type CoachStreamEvent } from '@tandem/domain';
+import {
+  COACH_BRIEF_MAX_PER_DAY,
+  MEAL_BRIEF_MAX_PER_DAY,
+  type CoachStreamEvent,
+} from '@tandem/domain';
 import { describe, expect, it } from 'vitest';
 import { FakeDb, fakeClient } from '../testing/fake-supabase';
 import { createFixtureData, FIX } from '../testing/fixtures';
@@ -372,6 +376,46 @@ describe('Edge Function coach-nutrition', () => {
     const res = await handler(post(brief));
     expect(res.status).toBe(409);
     expect(db.rows('coach_conversations')).toHaveLength(1);
+  });
+
+  it('coach repas : analyse jointe d’office, questions dans la même conversation hors limite', async () => {
+    const meal = { message: 'Analyse mon repas.', automatic: true, brief: 'meal' };
+    const { db, handler, model } = setup(
+      [{ text: 'Ton petit-déjeuner : noté.' }, { text: 'Réponse.' }, { text: 'Nouvelle analyse.' }],
+      { dailyMessageLimit: 20 },
+    );
+    expect((await events(await handler(post(meal)))).at(-1)?.type).toBe('done');
+    const conv = db.rows('coach_conversations')[0] as { id: string };
+    expect(conv).toMatchObject({ brief: 'meal', origin: 'auto_daily', title: 'Coach repas du 1 décembre' });
+    const sys = model.requests[0]!.messages.find((m) => m.role === 'system') as { text: string };
+    expect(sys.text).toContain('<get_meal_analysis>');
+    expect(sys.text).toContain('heure locale : 10:00');
+    expect(sys.text).toContain('Pour ton <repas>');
+
+    // Question posée sous l'analyse : même conversation, analyse jointe, pas automatique.
+    expect(
+      (await events(await handler(post({ message: 'Et ce soir ?', conversation_id: conv.id })))).at(
+        -1,
+      )?.type,
+    ).toBe('done');
+    const q = model.requests[1]!.messages.find((m) => m.role === 'system') as { text: string };
+    expect(q.text).toContain('<get_meal_analysis>');
+    expect(q.text).toContain('Question posée sous ton analyse');
+    const msgs = db.rows('coach_messages') as { role: string; automatic: boolean }[];
+    expect(msgs.map((m) => m.automatic)).toEqual([true, true, false, false]);
+
+    expect((await events(await handler(post(meal)))).at(-1)?.type).toBe('done');
+    expect(db.rows('coach_conversations')).toHaveLength(1);
+  });
+
+  it('coach repas : limite propre, une question ne la consomme pas', async () => {
+    const meal = { message: 'Analyse.', automatic: true, brief: 'meal' };
+    const { handler } = setup(
+      Array.from({ length: MEAL_BRIEF_MAX_PER_DAY + 2 }, () => ({ text: 'ok' })),
+      { dailyMessageLimit: 50 },
+    );
+    for (let i = 0; i < MEAL_BRIEF_MAX_PER_DAY; i++) await events(await handler(post(meal)));
+    expect((await handler(post(meal))).status).toBe(409);
   });
 
   it('conversation inconnue refusée', async () => {
