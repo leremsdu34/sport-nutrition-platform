@@ -323,20 +323,6 @@ function OffResults({ query, onPick }: { query: string; onPick: (p: OffSuggestio
   );
 }
 
-/** Repère « + » à droite d'un aliment (l'appui sur toute la ligne ajoute). */
-function AddMark() {
-  const scheme = useThemeScheme();
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      className="h-[32px] w-[32px] items-center justify-center rounded-pill border-2 border-ink"
-    >
-      <Icon name="plus" size={16} strokeWidth={2.4} color={semantic.ink[scheme]} />
-    </View>
-  );
-}
-
 function FoodItem({ food: f, onPress }: { food: FoodItemRow; onPress: () => void }) {
   return (
     <FoodRow
@@ -344,7 +330,6 @@ function FoodItem({ food: f, onPress }: { food: FoodItemRow; onPress: () => void
       detail={[f.brand, `pour 100 ${f.basis}`, macroLine(f)].filter(Boolean).join(' · ')}
       badge={<FoodSourceBadge source={f.source_code} />}
       onPress={onPress}
-      right={<AddMark />}
     />
   );
 }
