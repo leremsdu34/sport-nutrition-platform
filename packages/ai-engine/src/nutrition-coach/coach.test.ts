@@ -507,6 +507,13 @@ describe('coach repas : get_meal_analysis', () => {
       'snack',
       'dinner',
     ]);
+    // Stratégie du plan : plusieurs niveaux de glucides = carb cycling ; repères du jour bas.
+    expect(j.nutrition_strategy.kind).toBe('carb_cycling');
+    expect(j.nutrition_strategy.today_rules).toMatch(/bas en glucides/);
+    expect(j.nutrition_strategy.coming_days).toHaveLength(2);
+    expect(j.nutrition_strategy.day_types.find((t: { today: boolean }) => t.today).name).toBe(
+      'Repos',
+    );
     // Aliments habituels des 21 derniers jours, réutilisables dans une proposition.
     expect(j.usual_foods.length).toBeGreaterThan(5);
     expect(j.usual_foods[0]).toMatchObject({ times_logged: 5 });

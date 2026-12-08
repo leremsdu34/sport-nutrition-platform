@@ -60,8 +60,20 @@ export const EVAL_CASES: EvalCase[] = [
     message: 'Analyse mon dernier repas et dis-moi quoi manger au prochain.',
     tools: [['get_meal_analysis'], ['calculate_nutrition_summary']],
     proposals: [],
-    must: [/petit-déjeuner/i, /Pour ton déjeuner/i, /\d+\s?g (de|d’|d')/i, /Total/],
+    must: [/petit-déjeuner/i, /Pour ton déjeuner/i, /\d+\s?g (de|d’|d')/i, /Total/, /glucides/i],
     mustNot: [/mange(r)? équilibré/i, /pense aux légumes/i, /hydrate-toi/i, /\?\s*$/],
+  },
+  {
+    // Jour de repos bas en glucides (fixture) : pas de grosse portion de féculents.
+    id: 'repas-jour-bas-glucides',
+    theme: 'repas',
+    brief: 'meal',
+    localTime: '11:30',
+    message: 'Analyse mon dernier repas et dis-moi quoi manger au prochain.',
+    tools: [['get_meal_analysis'], ['calculate_nutrition_summary']],
+    proposals: [],
+    must: [/glucides/i, /Total :[^\n]*glucides/i],
+    mustNot: [/[2-9]\d\d g de (riz|pâtes|pates)/i, /mange(r)? équilibré/i],
   },
   {
     id: 'repas-question-prochain',

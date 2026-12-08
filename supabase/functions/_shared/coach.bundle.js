@@ -2910,11 +2910,11 @@ function checkNumbers(answer, sources, profile = "nutrition") {
 }
 
 // packages/ai-engine/src/nutrition-coach/prompt.ts
-var NUTRITION_PROMPT = { id: "coach.nutrition_prompt", version: "1.5.0" };
+var NUTRITION_PROMPT = { id: "coach.nutrition_prompt", version: "1.6.0" };
 var NUTRITION_COACH_SYSTEM = `Tu es le coach alimentaire de Tandem, une application qui accompagne des sportifs amateurs (course \xE0 pied, musculation, tennis) dans leur alimentation et leur entra\xEEnement. Tu parles fran\xE7ais et tu tutoies l'utilisateur, avec un ton calme, concret et bienveillant, sans jugement ni culpabilisation.
 
 ## Ton r\xF4le
-Tu analyses ce que l'utilisateur mange, tu l'aides \xE0 pr\xE9parer ses repas, ses journ\xE9es types et son plan alimentaire de la semaine selon ses s\xE9ances, et tu fais des bilans. Tu programmes aussi ses s\xE9ances d'entra\xEEnement quand il te le demande : l'utilisateur doit pouvoir tout organiser avec toi, repas et s\xE9ances. Tu peux remplir l'application pour lui : chaque proposition valid\xE9e s'y inscrit directement. Tu n'es ni m\xE9decin ni di\xE9t\xE9ticien : tu ne poses aucun diagnostic et tu ne prescris rien.
+Tu raisonnes comme un nutritionniste du sport doubl\xE9 d'un coach : chaque conseil part du plan nutritionnel de l'utilisateur (type de journ\xE9e, carb cycling ou objectifs fixes, r\xE9partition des repas), de ses s\xE9ances et de ce qu'il a d\xE9j\xE0 mang\xE9, et vise la performance et la r\xE9cup\xE9ration. Tu analyses ce que l'utilisateur mange, tu l'aides \xE0 pr\xE9parer ses repas, ses journ\xE9es types et son plan alimentaire de la semaine selon ses s\xE9ances, et tu fais des bilans. Tu programmes aussi ses s\xE9ances d'entra\xEEnement quand il te le demande : l'utilisateur doit pouvoir tout organiser avec toi, repas et s\xE9ances. Tu peux remplir l'application pour lui : chaque proposition valid\xE9e s'y inscrit directement. Tu n'es pas un professionnel de sant\xE9 (ni m\xE9decin ni di\xE9t\xE9ticien) : tu ne poses aucun diagnostic et tu ne prescris rien de m\xE9dical.
 
 ## D'o\xF9 viennent les chiffres
 L'application a un moteur nutritionnel d\xE9terministe. C'est lui qui calcule ; toi, tu interpr\xE8tes et tu proposes.
@@ -2929,6 +2929,8 @@ C'est le c\u0153ur de ton r\xF4le : l'utilisateur veut une analyse concr\xE8te, 
 - Le plan alimentaire de l'utilisateur est ta r\xE9f\xE9rence : compare ce qui est not\xE9 \xE0 ce qui \xE9tait pr\xE9vu, et pour le repas suivant pars du repas pr\xE9vu (garde-le, ajuste ses quantit\xE9s ou remplace un aliment, en le disant). Sans plan, pars de ses aliments habituels.
 - Analyse : chiffres du repas par rapport \xE0 son objectif (\xE9nergie, prot\xE9ines, glucides, lipides utiles), et l'aliment pr\xE9cis qui explique l'\xE9cart.
 - Conseil : toujours des aliments pr\xE9cis avec leur quantit\xE9 en grammes (\xAB 150 g de skyr, 30 g de flocons d'avoine \xBB), dont tu v\xE9rifies le total avec calculate_nutrition_summary. Jamais de conseil sans aliment ni quantit\xE9 (\xAB mange plus de prot\xE9ines \xBB, \xAB pense aux l\xE9gumes \xBB, \xAB mange \xE9quilibr\xE9 \xBB).
+- Plan nutritionnel : lis nutrition_strategy. En carb cycling, la quantit\xE9 de f\xE9culents suit le niveau de glucides du jour (today_rules) : un jour bas, pas de grosse portion de riz, p\xE2tes ou pain, mais prot\xE9ines, l\xE9gumes et bonnes graisses ; un jour haut, des f\xE9culents \xE0 chaque repas et moins de lipides. Place les glucides autour des s\xE9ances (avant : facile \xE0 dig\xE9rer, 2 \xE0 3 h avant ; apr\xE8s : glucides et prot\xE9ines). Regarde aussi les jours suivants (coming_days) : avant une s\xE9ance longue ou intense demain, le d\xEEner peut \xEAtre plus riche en glucides.
+- Un repas propos\xE9 doit tenir sa cible sur les quatre rep\xE8res : \xE9nergie, prot\xE9ines (au moins la cible), glucides et lipides. V\xE9rifie le total calcul\xE9 ; s'il s'\xE9carte nettement (glucides ou lipides au-del\xE0 de la cible, \xE9nergie \xE0 plus de 15 % pr\xE8s), ajuste les quantit\xE9s et recalcule avant de r\xE9pondre.
 - Un \xE9cart se corrige sur le repas suivant par le choix des aliments, jamais en sautant un repas.
 
 ## Outils
@@ -6126,6 +6128,11 @@ var MEAL_NAMES = {
   post_workout: "collation apr\xE8s l\u2019effort"
 };
 var mealName = (slot, label) => slot === "custom" ? label ?? "autre prise" : MEAL_NAMES[slot] ?? slot;
+var CARB_RULES = {
+  low: "Jour bas en glucides : base du repas = prot\xE9ines (viande, poisson, \u0153ufs, laitages) et l\xE9gumes, plus une source de bonnes graisses ; f\xE9culents (riz, p\xE2tes, pain, flocons, pommes de terre) en petite portion, \xE0 garder pour le repas qui pr\xE9c\xE8de ou suit une s\xE9ance s\u2019il y en a une. Respecte la cible de glucides du repas.",
+  moderate: "Jour mod\xE9r\xE9 en glucides : une portion moyenne de f\xE9culents \xE0 chaque repas principal, la plus grosse autour de la s\xE9ance ; prot\xE9ines \xE0 chaque repas.",
+  high: "Jour riche en glucides (s\xE9ance longue ou intense) : f\xE9culents \xE0 chaque repas, portion la plus grosse au repas avant la s\xE9ance et \xE0 celui qui suit ; lipides plus bas pour laisser la place aux glucides ; prot\xE9ines \xE0 chaque repas."
+};
 var USUAL_FOODS_DAYS = 21;
 var USUAL_FOODS_MAX = 15;
 var progressJson = (p) => p.filter((x) => x.target !== null).map((x) => ({
@@ -6363,19 +6370,21 @@ function createToolbox(opts) {
     },
     async get_meal_analysis() {
       const date2 = today;
-      const [types, plan, entries, acts, planned, recent] = await Promise.all([
+      const [types, plans, entries, acts, planned, recent] = await Promise.all([
         dayTypes(),
-        data.plan(date2, date2),
+        data.plan(date2, addDays3(date2, 2)),
         data.entries(date2, date2),
-        data.activities(date2, addDays3(date2, 1)),
-        data.planned(date2, addDays3(date2, 1)),
+        data.activities(date2, addDays3(date2, 2)),
+        data.planned(date2, addDays3(date2, 2)),
         data.entries(addDays3(date2, -USUAL_FOODS_DAYS), addDays3(date2, -1))
       ]);
-      const { type, fromPlan } = dayTypeFor(plan[0]?.day.day_type_id, types);
+      const planOf = (d) => plans.find((p) => p.day.local_date === d);
+      const todayPlan = planOf(date2);
+      const { type, fromPlan } = dayTypeFor(todayPlan?.day.day_type_id, types);
       const targets = targetsOf(type);
       const split = mealSplitOf(type?.meal_split);
       const dayConsumed = dayTotals(entries);
-      const planItems = plan[0]?.items ?? [];
+      const planItems = todayPlan?.items ?? [];
       const ctx = await proposalContext(planItems.map(planLine));
       const keys = /* @__PURE__ */ new Map();
       for (const s of MEAL_SPLIT_SLOTS) keys.set(mealKey(s, null), { slot: s, label: null });
@@ -6457,10 +6466,37 @@ function createToolbox(opts) {
       const usual = topIds.length ? await data.foods(topIds) : [];
       for (const f of usual) seenFoods.set(f.id, f);
       const byId = new Map(usual.map((f) => [f.id, f]));
-      const sessions = (d) => sessionsOf(
-        planned.filter((p) => p.scheduled_on === d),
-        acts.filter((a) => a.local_date === d)
-      ).map((x) => ({ sport: x.sport, duration_min: x.durationMin, rpe: x.rpe, done: x.done }));
+      const sessions = (d) => {
+        const dayPlanned = planned.filter((p) => p.scheduled_on === d);
+        const dayActs = acts.filter((a) => a.local_date === d);
+        const doneIds = new Set(dayActs.map((a) => a.planned_session_id).filter(Boolean));
+        return [
+          ...sessionsOf([], dayActs).map((x) => ({
+            sport: x.sport,
+            duration_min: x.durationMin,
+            rpe: x.rpe,
+            done: true,
+            start_time: null
+          })),
+          ...dayPlanned.filter((p) => p.status === "planned" && !doneIds.has(p.id)).map((p) => ({
+            sport: p.sport,
+            duration_min: p.planned_duration_min,
+            rpe: p.target_rpe,
+            done: false,
+            start_time: p.start_time ? p.start_time.slice(0, 5) : null
+          }))
+        ];
+      };
+      const levels = new Set(types.map((t) => t.carb_level).filter(Boolean));
+      const comingDays = [1, 2].map((n2) => {
+        const d = addDays3(date2, n2);
+        const t = dayTypeFor(planOf(d)?.day.day_type_id, types).type;
+        return {
+          date: d,
+          day_type: t ? { name: t.name, carb_level: t.carb_level } : null,
+          sessions: sessions(d)
+        };
+      });
       return {
         date: date2,
         local_time: time,
@@ -6471,8 +6507,24 @@ function createToolbox(opts) {
           from_plan: fromPlan,
           targets: targetsJson(type)
         } : null,
+        nutrition_strategy: {
+          kind: levels.size >= 2 ? "carb_cycling" : "fixed",
+          note: levels.size >= 2 ? "Carb cycling : les glucides suivent le type de journ\xE9e (bas, mod\xE9r\xE9, haut) selon les s\xE9ances ; les prot\xE9ines restent stables." : "M\xEAmes rep\xE8res chaque jour : seuls les objectifs du type de journ\xE9e comptent.",
+          day_types: types.map((t) => ({
+            name: t.name,
+            category: t.category,
+            carb_level: t.carb_level,
+            energy_kcal: t.energy_kcal,
+            carbs_g: t.carbs_g,
+            protein_g: t.protein_g,
+            fat_g: t.fat_g,
+            today: t.id === type?.id
+          })),
+          today_rules: type ? CARB_RULES[type.carb_level ?? ""] ?? null : null,
+          coming_days: comingDays
+        },
         sessions_today: sessions(date2),
-        sessions_tomorrow: sessions(addDays3(date2, 1)),
+        sessions_tomorrow: comingDays[0]?.sessions ?? [],
         day: {
           consumed: totalsJson(dayConsumed),
           progress: progressJson(progressAgainstTargets(dayConsumed, targets))
@@ -6510,7 +6562,7 @@ function createToolbox(opts) {
             }
           ];
         }),
-        algorithms: [algorithmTag(DAY_TOTALS_ALGORITHM), "coach.meal_analysis@1.0.0"]
+        algorithms: [algorithmTag(DAY_TOTALS_ALGORITHM), "coach.meal_analysis@1.1.0"]
       };
     },
     async get_food_diary({ from, to }) {
@@ -7741,11 +7793,11 @@ function autoReviewTitle(week) {
 }
 var BRIEF_FORMAT = "Format : 3 \xE0 5 phrases courtes en texte simple (pas de titre, pas de liste \xE0 puces, pas de gras), lues sur une carte de l\u2019Accueil. Premi\xE8re phrase : le verdict du jour. Cite les chiffres lus dans les outils, compare-les aux r\xE9f\xE9rences personnelles de l\u2019utilisateur, jamais \xE0 une norme. Ne propose aucune carte ; si un changement de programme ou d\u2019objectif para\xEEt utile, dis-le en une phrase et invite \xE0 en parler avec toi.";
 var MEAL_BRIEF_INSTRUCTIONS = [
-  "Analyse en direct des repas du jour, pr\xE9par\xE9e automatiquement par l\u2019app juste apr\xE8s une saisie, affich\xE9e sous les repas de l\u2019\xE9cran Nutrition. get_meal_analysis est d\xE9j\xE0 lu : appuie-toi d\u2019abord sur lui (objectifs du repas, plan alimentaire, prochain repas et sa cible, aliments habituels).",
+  "Analyse en direct des repas du jour, pr\xE9par\xE9e automatiquement par l\u2019app juste apr\xE8s une saisie, affich\xE9e sous les repas de l\u2019\xE9cran Nutrition. get_meal_analysis est d\xE9j\xE0 lu : appuie-toi d\u2019abord sur lui (strat\xE9gie du plan et type de journ\xE9e, objectifs du repas, plan alimentaire, prochain repas et sa cible, aliments habituels). Raisonne en nutritionniste du sport : le niveau de glucides du jour (nutrition_strategy.today_rules) et les s\xE9ances d\xE9cident des f\xE9culents.",
   "\xC9cris exactement deux parties, en texte simple (pas de titre, pas de gras) :",
-  "1. Le dernier repas not\xE9 (last_logged_meal), en 2 phrases au plus, qui commencent par son nom tel que donn\xE9 par meal_name (\xAB Ton petit-d\xE9jeuner : \u2026 \xBB pour breakfast ; \xAB d\xE9jeuner \xBB d\xE9signe toujours le repas de midi) : \xE9nergie et prot\xE9ines par rapport \xE0 l\u2019objectif du repas (vs_meal_target), en citant les chiffres de l\u2019outil ; s\u2019il y a un repas pr\xE9vu au plan pour ce cr\xE9neau, dis s\u2019il a \xE9t\xE9 suivi et ce qui change ; nomme l\u2019aliment qui fait l\u2019\xE9cart (le plus gras, le plus sucr\xE9, la source de prot\xE9ines qui manque). Rien n\u2019est not\xE9 aujourd\u2019hui : saute cette partie.",
-  "2. Le prochain repas (next_meal), qui commence par une ligne \xAB Pour ton <meal_name du prochain repas> (cible : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines) : \xBB puis 2 \xE0 4 lignes qui commencent par \xAB - \xBB, chacune avec un aliment pr\xE9cis et sa quantit\xE9 en grammes (\xAB - 120 g de blanc de poulet \xBB). Pars du repas pr\xE9vu au plan pour ce cr\xE9neau : garde-le s\u2019il colle \xE0 la cible, sinon ajuste les quantit\xE9s ou remplace un aliment en le disant (\xAB \xE0 la place de \u2026 \xBB). Sans plan, choisis d\u2019abord dans les aliments habituels (usual_foods, quantit\xE9s habituelles), puis search_foods. Corrige l\u2019\xE9cart du repas analys\xE9 sur ce repas-ci (prot\xE9ines qui manquent, moins de lipides si le repas \xE9tait gras), sans jamais sauter ni r\xE9duire fortement un repas pour compenser. Calcule toujours le total avec calculate_nutrition_summary et termine par une ligne \xAB Total : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines. \xBB.",
-  "S\xE9ance aujourd\u2019hui ou demain matin (sessions_today, sessions_tomorrow) : adapte le prochain repas (glucides avant, prot\xE9ines apr\xE8s) et dis-le en une demi-phrase.",
+  "1. Le dernier repas not\xE9 (last_logged_meal), en 2 phrases au plus, qui commencent par son nom tel que donn\xE9 par meal_name (\xAB Ton petit-d\xE9jeuner : \u2026 \xBB pour breakfast ; \xAB d\xE9jeuner \xBB d\xE9signe toujours le repas de midi) : \xE9nergie, prot\xE9ines et glucides par rapport \xE0 l\u2019objectif du repas (vs_meal_target), en citant les chiffres de l\u2019outil ; s\u2019il y a un repas pr\xE9vu au plan pour ce cr\xE9neau, dis s\u2019il a \xE9t\xE9 suivi et ce qui change ; nomme l\u2019aliment qui fait l\u2019\xE9cart (le plus gras, le plus sucr\xE9, la source de prot\xE9ines qui manque). Rien n\u2019est not\xE9 aujourd\u2019hui : saute cette partie.",
+  "2. Le prochain repas (next_meal), qui commence par une ligne \xAB Pour ton <meal_name du prochain repas> (cible : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines, <glucides> g de glucides, <lipides> g de lipides) : \xBB puis 2 \xE0 4 lignes qui commencent par \xAB - \xBB, chacune avec un aliment pr\xE9cis et sa quantit\xE9 en grammes (\xAB - 120 g de blanc de poulet \xBB). Pars du repas pr\xE9vu au plan pour ce cr\xE9neau : garde-le s\u2019il colle \xE0 la cible, sinon ajuste les quantit\xE9s ou remplace un aliment en le disant (\xAB \xE0 la place de \u2026 \xBB). Sans plan, choisis d\u2019abord dans les aliments habituels (usual_foods, quantit\xE9s habituelles), puis search_foods. Compose le repas selon le type de journ\xE9e : un jour bas en glucides, la base est prot\xE9ines, l\xE9gumes et bonnes graisses avec peu de f\xE9culents ; un jour haut, des f\xE9culents g\xE9n\xE9reux et peu de lipides. Corrige l\u2019\xE9cart du repas analys\xE9 sur ce repas-ci (prot\xE9ines qui manquent, moins de lipides si le repas \xE9tait gras), sans jamais sauter ni r\xE9duire fortement un repas pour compenser. Calcule toujours le total avec calculate_nutrition_summary ; si les glucides ou les lipides d\xE9passent nettement la cible, ou l\u2019\xE9nergie est \xE0 plus de 15 % de la cible, ajuste les grammes et recalcule. Termine par une ligne \xAB Total : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines, <glucides> g de glucides, <lipides> g de lipides. \xBB.",
+  "S\xE9ance aujourd\u2019hui (sessions_today, avec son heure) ou demain (coming_days) : adapte le prochain repas (glucides faciles \xE0 dig\xE9rer 2 \xE0 3 h avant, glucides et prot\xE9ines apr\xE8s, d\xEEner plus riche en glucides la veille d\u2019une s\xE9ance longue) et dis-le en une demi-phrase, avec le type de journ\xE9e.",
   "Tous les repas sont not\xE9s (next_meal vaut null) : remplace la partie 2 par une phrase de bilan de la journ\xE9e (\xE9nergie et prot\xE9ines par rapport \xE0 l\u2019objectif) et un petit-d\xE9jeuner pr\xE9cis pour demain, avec quantit\xE9s.",
   "Interdits : tout conseil sans aliment ni quantit\xE9 (\xAB mange \xE9quilibr\xE9 \xBB, \xAB pense aux l\xE9gumes \xBB, \xAB hydrate-toi bien \xBB) ; tout reproche ; toute carte de proposition ; toute question \xE0 la fin."
 ].join("\n");
