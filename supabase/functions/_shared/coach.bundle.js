@@ -3247,6 +3247,13 @@ var NUTRITION_COACH_TOOLS = [
     })
   )
 ];
+var PROPOSAL_TOOLS = [
+  "propose_nutrition_plan",
+  "create_meal_proposal",
+  "create_day_template_proposal",
+  "propose_target_change",
+  "propose_memory_update"
+];
 
 // packages/ai-engine/src/nutrition-coach/loop.ts
 var ModelError = class extends Error {
@@ -7830,6 +7837,10 @@ var SPORT_COACH_TOOLS = [
   ),
   shared("propose_memory_update")
 ];
+var SPORT_PROPOSAL_TOOLS = [
+  "propose_training_change",
+  "propose_memory_update"
+];
 
 // packages/ai-engine/src/cross-coach.ts
 var TRAINING_TOOLS_FOR_NUTRITION = [
@@ -8017,6 +8028,14 @@ function turnContext(today, req) {
     );
   }
   return lines2.join("\n");
+}
+var PROPOSAL_TOOL_NAMES = /* @__PURE__ */ new Set([
+  ...PROPOSAL_TOOLS,
+  ...SPORT_PROPOSAL_TOOLS
+]);
+var AUTOMATIC_MAX_MODEL_CALLS = 6;
+function automaticTools(tools) {
+  return tools.filter((t) => !PROPOSAL_TOOL_NAMES.has(t.name));
 }
 var NUTRITION_WITH_TRAINING_TOOLS = [
   ...NUTRITION_COACH_TOOLS,
@@ -8323,7 +8342,7 @@ function createCoachHandler(deps, spec) {
             model,
             toolbox,
             system: spec.system,
-            tools: spec.tools,
+            tools: brief || autoWeek ? automaticTools(spec.tools) : spec.tools,
             numberGuard: spec.numberGuard ?? "nutrition",
             sessionTools: spec.sessionTools ?? [],
             // Coach repas : l'analyse des repas du jour est jointe d'office.
@@ -8343,7 +8362,7 @@ function createCoachHandler(deps, spec) {
             ].filter(Boolean).join("\n\n"),
             effort,
             emit,
-            ...spec.maxModelCalls ? { maxModelCalls: spec.maxModelCalls } : {}
+            ...brief || autoWeek ? { maxModelCalls: AUTOMATIC_MAX_MODEL_CALLS } : spec.maxModelCalls ? { maxModelCalls: spec.maxModelCalls } : {}
           });
         } catch (e) {
           if (e instanceof ModelError && e.status === 429) upstream = "DAILY_LIMIT";
