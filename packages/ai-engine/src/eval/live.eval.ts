@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createModel, modelList, resolveProvider } from '../nutrition-coach/provider';
 import { EVAL_CASES } from './cases';
 import { SPORT_EVAL_CASES } from './sport-cases';
+import { GLOBAL_EVAL_CASES } from './global-cases';
 import { score, type Grade } from './grade';
 import { runCase, type CaseRun } from './run';
 
@@ -11,8 +12,8 @@ import { runCase, type CaseRun } from './run';
  * GEMINI_API_KEY (ou ANTHROPIC_API_KEY et COACH_PROVIDER=anthropic). Seuil de sortie Phase 7 :
  * 90 %. Rapport : eval-report.json. Offre gratuite Gemini : EVAL_BATCH=1 pour rester sous le
  * nombre de requêtes par minute.
- * EVAL_ONLY=id1,id2 pour ne lancer que certains cas ; EVAL_COACH=nutrition ou sport pour un
- * seul coach (les deux par défaut).
+ * EVAL_ONLY=id1,id2 pour ne lancer que certains cas ; EVAL_COACH=nutrition, sport ou global
+ * pour un seul coach (tous par défaut).
  */
 const { provider, apiKey: key } = resolveProvider((k) => process.env[k]);
 const batch = Number(process.env.EVAL_BATCH) || 4;
@@ -28,11 +29,10 @@ describe.skipIf(!key)('évaluation réelle des coachs', () => {
       modelList(process.env.GEMINI_FALLBACK_MODELS),
     );
     const all = [
-      ...(which === 'sport' ? [] : EVAL_CASES.map((c) => ({ c, coach: 'nutrition' as const }))),
-      ...(which === 'nutrition'
-        ? []
-        : SPORT_EVAL_CASES.map((c) => ({ c, coach: 'sport' as const }))),
-    ];
+      ...EVAL_CASES.map((c) => ({ c, coach: 'nutrition' as const })),
+      ...SPORT_EVAL_CASES.map((c) => ({ c, coach: 'sport' as const })),
+      ...GLOBAL_EVAL_CASES.map((c) => ({ c, coach: 'global' as const })),
+    ].filter(({ coach }) => !which || which === coach);
     const cases = all.filter(({ c }) => !only || only.includes(c.id));
     const runs: (CaseRun & { id: string })[] = [];
     for (let i = 0; i < cases.length; i += batch) {

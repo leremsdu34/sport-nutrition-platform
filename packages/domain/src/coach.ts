@@ -14,7 +14,12 @@ import type {
   TennisSessionType,
 } from './training';
 
-export const COACH_KINDS = ['nutrition', 'sport'] as const;
+/**
+ * nutrition : coach alimentaire (écran Nutrition) ; sport : coach entraînement (écran Sport) ;
+ * global : coach de l'onglet Coach, qui réunit les deux (demande de Remi du 08/12/2026). Chacun
+ * maîtrise les deux domaines ; les spécialistes partent de leur écran.
+ */
+export const COACH_KINDS = ['nutrition', 'sport', 'global'] as const;
 export type CoachKind = (typeof COACH_KINDS)[number];
 
 export const PROPOSAL_KINDS = [
@@ -328,7 +333,11 @@ export type CoachBrief = (typeof COACH_BRIEFS)[number];
  * Synthèses de l'Accueil. `meal` (analyse en direct des repas du jour, coach alimentaire) vit
  * sur l'écran Nutrition, sous les repas : elle est actualisée après chaque saisie, pas à l'ouverture.
  */
-export const HOME_BRIEFS = ['form', 'training', 'nutrition'] as const satisfies readonly CoachBrief[];
+export const HOME_BRIEFS = [
+  'form',
+  'training',
+  'nutrition',
+] as const satisfies readonly CoachBrief[];
 
 export const COACH_BRIEF_COACH: Record<CoachBrief, CoachKind> = {
   form: 'sport',
@@ -337,13 +346,21 @@ export const COACH_BRIEF_COACH: Record<CoachBrief, CoachKind> = {
   meal: 'nutrition',
 };
 
-/** Actualisations au plus par synthèse et par jour (première version comprise). */
+/** Actualisations automatiques au plus par synthèse et par jour (première version comprise). */
 export const COACH_BRIEF_MAX_PER_DAY = 4;
+/**
+ * Versions au plus par synthèse et par jour, relances à la main comprises (bouton « Relancer
+ * l'analyse » de l'Accueil, demande de Remi du 08/12/2026). Contrôlé aussi par le serveur.
+ */
+export const COACH_BRIEF_MAX_WITH_RELAUNCH = 8;
 /** Analyses automatiques des repas au plus par jour (une par saisie, après une pause). */
 export const MEAL_BRIEF_MAX_PER_DAY = 12;
-/** Versions automatiques au plus par jour, selon la synthèse. */
+/**
+ * Versions au plus par jour, selon la synthèse (relances à la main comprises ; l'actualisation
+ * automatique des synthèses de l'Accueil s'arrête à COACH_BRIEF_MAX_PER_DAY).
+ */
 export function briefMaxPerDay(brief: CoachBrief): number {
-  return brief === 'meal' ? MEAL_BRIEF_MAX_PER_DAY : COACH_BRIEF_MAX_PER_DAY;
+  return brief === 'meal' ? MEAL_BRIEF_MAX_PER_DAY : COACH_BRIEF_MAX_WITH_RELAUNCH;
 }
 /**
  * Pause après la dernière saisie avant l'analyse automatique du repas : le temps de noter
@@ -365,6 +382,16 @@ export function coachBriefTitle(brief: CoachBrief, date: string): string {
   const d = new Date(`${date}T12:00:00Z`);
   const day = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
   return `${BRIEF_TITLES[brief]} du ${day}`;
+}
+
+/**
+ * Titre de la conversation sur une journée, ouverte depuis la carte du coach (écran Nutrition ou
+ * Sport) : « Journée du 30 novembre ». L'app retrouve ainsi l'échange du jour affiché.
+ */
+export function coachDayTitle(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  const day = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return `Journée du ${day}`;
 }
 
 /**
@@ -400,6 +427,7 @@ export function mealBriefDue(input: {
 }): boolean {
   if (input.versions === 0) return true;
   if (input.versions >= MEAL_BRIEF_MAX_PER_DAY) return false;
-  if (!input.lastEntryAt || !input.analyzedAt || input.lastEntryAt <= input.analyzedAt) return false;
+  if (!input.lastEntryAt || !input.analyzedAt || input.lastEntryAt <= input.analyzedAt)
+    return false;
   return input.now - Date.parse(input.lastEntryAt) >= MEAL_BRIEF_QUIET_MS;
 }

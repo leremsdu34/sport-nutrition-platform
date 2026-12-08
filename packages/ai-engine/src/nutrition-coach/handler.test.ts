@@ -1,6 +1,6 @@
 import { NUTRITION_PROMPT } from './prompt';
 import {
-  COACH_BRIEF_MAX_PER_DAY,
+  COACH_BRIEF_MAX_WITH_RELAUNCH,
   MEAL_BRIEF_MAX_PER_DAY,
   type CoachStreamEvent,
 } from '@tandem/domain';
@@ -369,10 +369,12 @@ describe('Edge Function coach-nutrition', () => {
   it('synthèse du jour : limite d’actualisations', async () => {
     const brief = { message: 'Bilan.', automatic: true, brief: 'nutrition' };
     const { db, handler } = setup(
-      Array.from({ length: 5 }, () => ({ text: 'ok' })),
-      { dailyMessageLimit: 10 },
+      Array.from({ length: COACH_BRIEF_MAX_WITH_RELAUNCH + 1 }, () => ({ text: 'ok' })),
+      { dailyMessageLimit: 20 },
     );
-    for (let i = 0; i < COACH_BRIEF_MAX_PER_DAY; i++) await events(await handler(post(brief)));
+    // Relances à la main comprises (bouton « Relancer l'analyse » de l'Accueil).
+    for (let i = 0; i < COACH_BRIEF_MAX_WITH_RELAUNCH; i++)
+      await events(await handler(post(brief)));
     const res = await handler(post(brief));
     expect(res.status).toBe(409);
     expect(db.rows('coach_conversations')).toHaveLength(1);
@@ -386,7 +388,11 @@ describe('Edge Function coach-nutrition', () => {
     );
     expect((await events(await handler(post(meal)))).at(-1)?.type).toBe('done');
     const conv = db.rows('coach_conversations')[0] as { id: string };
-    expect(conv).toMatchObject({ brief: 'meal', origin: 'auto_daily', title: 'Coach repas du 1 décembre' });
+    expect(conv).toMatchObject({
+      brief: 'meal',
+      origin: 'auto_daily',
+      title: 'Coach repas du 1 décembre',
+    });
     const sys = model.requests[0]!.messages.find((m) => m.role === 'system') as { text: string };
     expect(sys.text).toContain('<get_meal_analysis>');
     expect(sys.text).toContain('heure locale : 10:00');

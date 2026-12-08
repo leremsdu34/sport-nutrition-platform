@@ -5,7 +5,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { CoachShortcut } from '@/features/coach/CoachShortcut';
+import { SportCoachCard } from '@/features/coach/SportCoachCard';
 import {
   ActivityItem,
   PlannedItem,
@@ -146,7 +146,11 @@ export default function SportWeekScreen() {
                       />
                     ) : null}
                     {dayPlanned
-                      .filter((p) => p.status !== 'replaced' && !dayDone.some((a) => a.planned_session_id === p.id))
+                      .filter(
+                        (p) =>
+                          p.status !== 'replaced' &&
+                          !dayDone.some((a) => a.planned_session_id === p.id),
+                      )
                       .map((p) => (
                         <PlannedItem
                           key={p.id}
@@ -182,7 +186,7 @@ export default function SportWeekScreen() {
         )}
       </QueryState>
 
-      <CoachShortcut coach="sport" />
+      <SportCoachCard />
 
       <View className="gap-s8">
         <ListRow

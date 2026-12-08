@@ -27,7 +27,7 @@ type FoodLineInsert = { meal_slot: MealSlot; meal_label?: string | null; food_it
 type FoodLineUpdate = { meal_slot?: MealSlot; meal_label?: string | null; quantity?: number; unit?: QuantityUnit; portion_label?: string | null; grams?: number; position?: number };
 type FoodItemRow = { id: string; owner_user_id: string | null; source_code: FoodSource; source_version: string | null; external_id: string | null; barcode: string | null; name: string; brand: string | null; category: string | null; basis: 'g' | 'ml'; density_g_per_ml: number | null; data_quality: DataQuality; confidence: number | null; imported_at: string | null; search_text: string; created_at: string; updated_at: string } & Nutrients;
 
-type CoachKind = 'nutrition' | 'sport';
+type CoachKind = 'nutrition' | 'sport' | 'global';
 type CoachBrief = 'form' | 'training' | 'nutrition' | 'meal';
 type ProposalKind = 'meal' | 'day_template' | 'target_change' | 'memory' | 'training_change' | 'nutrition_plan';
 type ProposalStatus = 'pending' | 'accepted' | 'rejected' | 'expired';

@@ -301,8 +301,10 @@ export function BriefCard({
     body = <Text variant="secondary">{failure}</Text>;
   }
 
-  const canRefresh =
-    allowed.consent && !busy && running === null && (b?.versions ?? 0) < briefMaxPerDay(brief);
+  // Relance à la main (demande de Remi du 08/12/2026) : toujours proposée à côté de « En
+  // parler », jusqu'à la limite du jour (relances comprises, contrôlée aussi par le serveur).
+  const atLimit = (b?.versions ?? 0) >= briefMaxPerDay(brief);
+  const othersRunning = running !== null && !busy;
 
   return (
     <Card variant={variant} className="flex-1 gap-s12">
@@ -311,7 +313,7 @@ export function BriefCard({
       {message && busy ? (
         <View className="flex-row items-center gap-s8">
           <ActivityIndicator accessibilityLabel="Actualisation en cours" />
-          <Text variant="caption">Actualisation avec tes dernières données…</Text>
+          <Text variant="caption">Ton coach refait son analyse avec tes dernières données…</Text>
         </View>
       ) : null}
       {children}
@@ -321,27 +323,37 @@ export function BriefCard({
         </View>
       ) : null}
       {allowed.consent ? (
-        <View className="flex-row flex-wrap gap-s8">
-          {b ? (
+        <View className="gap-s4">
+          <View className="flex-row flex-wrap gap-s8">
+            {b ? (
+              <Button
+                label="En parler"
+                variant={coach === 'sport' ? 'sport' : 'nutrition'}
+                size={36}
+                onPress={() =>
+                  router.push({
+                    pathname: '/coach',
+                    params: { coach, conversation: b.conversation.id },
+                  })
+                }
+              />
+            ) : null}
             <Button
-              label="En parler"
-              variant={coach === 'sport' ? 'sport' : 'nutrition'}
-              size={36}
-              onPress={() =>
-                router.push({
-                  pathname: '/coach',
-                  params: { coach, conversation: b.conversation.id },
-                })
-              }
-            />
-          ) : null}
-          {canRefresh && (message || failure) ? (
-            <Button
-              label={failure && !message ? 'Réessayer' : 'Actualiser'}
+              label={failure && !message ? 'Réessayer' : 'Relancer l’analyse'}
               variant="outline"
               size={36}
+              loading={busy}
+              disabled={atLimit || othersRunning}
+              accessibilityHint="Ton coach refait son analyse avec tes dernières données."
               onPress={() => void generate(brief)}
             />
+          </View>
+          {atLimit ? (
+            <Text variant="caption">Relances du jour épuisées : nouvelle analyse demain.</Text>
+          ) : othersRunning ? (
+            <Text variant="caption">
+              Une autre analyse est en cours, relance possible juste après.
+            </Text>
           ) : null}
         </View>
       ) : null}
