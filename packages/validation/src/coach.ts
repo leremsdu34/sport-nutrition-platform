@@ -24,7 +24,11 @@ const text = (min: number, max: number) => z.string().trim().min(min).max(max);
 export const COACH_PRESETS = ['daily_review', 'weekly_review'] as const;
 export type CoachPreset = (typeof COACH_PRESETS)[number];
 
-export const COACH_ENDPOINTS = { nutrition: 'coach-nutrition', sport: 'coach-sport' } as const;
+export const COACH_ENDPOINTS = {
+  nutrition: 'coach-nutrition',
+  sport: 'coach-sport',
+  global: 'coach-global',
+} as const;
 
 export const coachMessageRequestSchema = z.object({
   conversation_id: uuid.nullable().optional(),
@@ -43,6 +47,11 @@ export const coachMessageRequestSchema = z.object({
   automatic: z.boolean().optional(),
   /** Avec automatic : synthèse du jour de l'Accueil (au lieu du bilan de la semaine). */
   brief: z.enum(COACH_BRIEFS).optional(),
+  /**
+   * Journée affichée à l'écran dont l'utilisateur parle (écran Nutrition, un autre jour
+   * qu'aujourd'hui possible) : le coach lit les repas et les séances de ce jour-là.
+   */
+  day: isoDate.optional(),
 });
 export type CoachMessageRequest = z.infer<typeof coachMessageRequestSchema>;
 
@@ -131,7 +140,7 @@ export const coachToolInputSchemas = {
   get_weekly_nutrition_summary: dayRange(31),
   get_body_composition: z.object({}).strict(),
   get_recovery_status: z.object({}).strict(),
-  get_meal_analysis: z.object({}).strict(),
+  get_meal_analysis: z.object({ date: isoDate.nullable().optional() }).strict(),
   search_foods: z
     .object({ query: text(2, 80), limit: z.number().int().min(1).max(15).nullable() })
     .strict(),

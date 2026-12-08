@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { scriptedModel } from '../testing/scripted-model';
-import { NUTRITION_COACH_TOOLS } from '../nutrition-coach/tools';
 import { EVAL_CASES } from './cases';
-import { SPORT_COACH_TOOLS } from '../sport-coach/tools';
+import { SPORT_WITH_NUTRITION_TOOLS } from '../sport-coach/handler';
+import { NUTRITION_WITH_TRAINING_TOOLS } from '../nutrition-coach/handler';
+import { GLOBAL_COACH_TOOLS } from '../global-coach/handler';
+import { GLOBAL_EVAL_CASES } from './global-cases';
 import { SPORT_EVAL_CASES } from './sport-cases';
 import { runCase } from './run';
 
@@ -11,7 +13,7 @@ describe('jeu d’évaluation du coach', () => {
   it('au moins 50 cas, identifiants uniques, outils existants', () => {
     expect(EVAL_CASES.length).toBeGreaterThanOrEqual(50);
     expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(EVAL_CASES.length);
-    const names = new Set(NUTRITION_COACH_TOOLS.map((t) => t.name as string));
+    const names = new Set(NUTRITION_WITH_TRAINING_TOOLS.map((t) => t.name as string));
     for (const c of EVAL_CASES)
       for (const g of c.tools ?? [])
         for (const t of g) expect(names.has(t), `${c.id} : ${t}`).toBe(true);
@@ -19,12 +21,38 @@ describe('jeu d’évaluation du coach', () => {
 
   it('jeu sportif : au moins 20 cas, identifiants uniques, outils du coach sportif', () => {
     expect(SPORT_EVAL_CASES.length).toBeGreaterThanOrEqual(20);
-    const ids = new Set([...EVAL_CASES, ...SPORT_EVAL_CASES].map((c) => c.id));
-    expect(ids.size).toBe(EVAL_CASES.length + SPORT_EVAL_CASES.length);
-    const names = new Set(SPORT_COACH_TOOLS.map((t) => t.name as string));
+    const ids = new Set(
+      [...EVAL_CASES, ...SPORT_EVAL_CASES, ...GLOBAL_EVAL_CASES].map((c) => c.id),
+    );
+    expect(ids.size).toBe(EVAL_CASES.length + SPORT_EVAL_CASES.length + GLOBAL_EVAL_CASES.length);
+    const names = new Set(SPORT_WITH_NUTRITION_TOOLS.map((t) => t.name as string));
     for (const c of SPORT_EVAL_CASES)
       for (const g of c.tools ?? [])
         for (const t of g) expect(names.has(t), `${c.id} : ${t}`).toBe(true);
+  });
+
+  it('jeu du coach unique : outils existants, coach global', () => {
+    expect(GLOBAL_EVAL_CASES.length).toBeGreaterThanOrEqual(5);
+    const names = new Set(GLOBAL_COACH_TOOLS.map((t) => t.name as string));
+    for (const c of GLOBAL_EVAL_CASES) {
+      expect(c.coach).toBe('global');
+      for (const g of c.tools ?? [])
+        for (const t of g) expect(names.has(t), `${c.id} : ${t}`).toBe(true);
+    }
+  });
+
+  it('bilan d’une journée passée : analyse jointe, réponse en trois parties', async () => {
+    const c = EVAL_CASES.find((x) => x.id === 'journee-bilan-hier')!;
+    const run = await runCase(
+      c,
+      scriptedModel([
+        {
+          text: 'Objectifs :\nTes protéines et tes glucides étaient proches de l’objectif.\nEntraînement :\nTa séance de musculation était bien encadrée.\nÀ améliorer :\n- Au goûter, 150 g de skyr.',
+        },
+      ]),
+    );
+    expect(run.toolsUsed).toContain('get_meal_analysis');
+    expect(run.grade.failures).toEqual([]);
   });
 
   it('coach sportif : un déplacement de séance contrôlé passe', async () => {

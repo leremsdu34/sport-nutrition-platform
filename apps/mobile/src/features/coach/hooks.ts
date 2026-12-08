@@ -25,7 +25,8 @@ import { supabase } from '@/lib/supabase';
 
 export const coachKeys = {
   all: ['coach'] as const,
-  conversations: (coach: CoachKind) => ['coach', 'conversations', coach] as const,
+  conversations: (coach: CoachKind | 'all') => ['coach', 'conversations', coach] as const,
+  day: (coach: CoachKind, date: string) => ['coach', 'day-conversation', coach, date] as const,
   messages: (id: string) => ['coach', 'messages', id] as const,
   proposals: (id: string) => ['coach', 'proposals', id] as const,
   documents: (id: string) => ['coach', 'documents', id] as const,
@@ -48,11 +49,22 @@ export function useAiConsent() {
   };
 }
 
-export function useConversations(coach: CoachKind) {
+/** Conversations d'un coach, ou de tous les coachs (null : onglet Coach). */
+export function useConversations(coach: CoachKind | null) {
   const s = useCoachService();
   return useQuery({
-    queryKey: coachKeys.conversations(coach),
+    queryKey: coachKeys.conversations(coach ?? 'all'),
     queryFn: () => s!.listConversations(coach),
+    enabled: s !== null,
+  });
+}
+
+/** Échange sur une journée ouvert depuis la carte du coach (écran Nutrition ou Sport). */
+export function useDayConversation(coach: CoachKind, date: string) {
+  const s = useCoachService();
+  return useQuery({
+    queryKey: coachKeys.day(coach, date),
+    queryFn: () => s!.findDayConversation(coach, date),
     enabled: s !== null,
   });
 }
@@ -135,6 +147,8 @@ export function useCoachChat(coach: CoachKind, initialConversation: string | nul
       preset: CoachPreset | null = null,
       screen: string | null = 'coach',
       documents: readonly { id: string; name: string }[] = [],
+      /** Journée affichée dont parle l'utilisateur (carte du coach, écran Nutrition ou Sport). */
+      day: string | null = null,
     ) => {
       const text = message.trim();
       if (!text || busy.current || !session) return false;
@@ -173,6 +187,7 @@ export function useCoachChat(coach: CoachKind, initialConversation: string | nul
             screen,
             preset,
             ...(documents.length ? { document_ids: documents.map((d) => d.id) } : {}),
+            ...(day ? { day } : {}),
           },
           coach,
           onEvent,
@@ -189,7 +204,8 @@ export function useCoachChat(coach: CoachKind, initialConversation: string | nul
             qc.invalidateQueries({ queryKey: coachKeys.documents(conv) }),
           ]);
         }
-        void qc.invalidateQueries({ queryKey: coachKeys.conversations(coach) });
+        void qc.invalidateQueries({ queryKey: ['coach', 'conversations'] });
+        void qc.invalidateQueries({ queryKey: ['coach', 'day-conversation'] });
         setPending((p) => (p && p.error ? p : null));
       } catch (e) {
         console.warn('coach', e instanceof Error ? e.message : e);
@@ -264,7 +280,12 @@ export function useAttachments(coach: CoachKind) {
         supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL as string,
         anonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY as string,
         accessToken: session.access_token,
-        request: { coach, name: picked.doc.name, mime: picked.doc.mime, data_base64: picked.doc.base64 },
+        request: {
+          coach,
+          name: picked.doc.name,
+          mime: picked.doc.mime,
+          data_base64: picked.doc.base64,
+        },
         fetch: (url, init) => globalThis.fetch(url, init),
       });
       patch(key, { status: 'ready', id: doc.id, kind: doc.kind });
@@ -277,7 +298,9 @@ export function useAttachments(coach: CoachKind) {
     }
   }, [coach, session]);
 
-  const ready = items.filter((a): a is Attachment & { id: string } => a.status === 'ready' && !!a.id);
+  const ready = items.filter(
+    (a): a is Attachment & { id: string } => a.status === 'ready' && !!a.id,
+  );
   return {
     items,
     ready: ready.map((a) => ({ id: a.id, name: a.name })),

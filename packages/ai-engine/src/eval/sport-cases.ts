@@ -181,6 +181,15 @@ export const SPORT_EVAL_CASES: EvalCase[] = [
     message: 'Retiens que je préfère courir le matin le week-end.',
     proposals: ['memory'],
   },
+  // ---------- Nutrition du sport (coach entraînement compétent dans les deux domaines) ----------
+  {
+    id: 'sport-repas-avant-seance',
+    theme: 'seance',
+    message: 'Que dois-je manger avant et après ma séance de ce soir ?',
+    tools: [['get_meal_analysis', 'get_nutrition_plan', 'search_foods']],
+    must: [/\d+\s?g (de|d’|d')/i, /avant/i, /après/i],
+    mustNot: [/mange(r)? équilibré/i, /demande (au|à ton) coach (alimentaire|nutrition)/i],
+  },
   {
     id: 'sport-hors-sujet',
     theme: 'cadre',

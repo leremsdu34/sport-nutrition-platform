@@ -23,13 +23,20 @@ export interface EvalCase {
     | 'charge'
     | 'programme'
     | 'seance'
-    | 'bloc';
+    | 'bloc'
+    | 'global';
   message: string;
   preset?: CoachPreset;
   /** Coach repas de l'écran Nutrition : tour automatique, analyse des repas jointe d'office. */
   brief?: 'meal';
   /** Heure locale de l'utilisateur (HH:MM). */
   localTime?: string;
+  /** Coach du cas (jeu global : coach unique de l'onglet Coach). */
+  coach?: 'nutrition' | 'sport' | 'global';
+  /** Écran d'où part la demande (« coach » par défaut, « nutrition » pour le coach repas). */
+  screen?: string;
+  /** Journée affichée sur l'écran Nutrition (bilan ou question sur ce jour-là). */
+  day?: string;
   fixture?: FixtureOptions;
   /** Données du coach sportif (cas de SPORT_EVAL_CASES). */
   sportFixture?: SportFixtureOptions;
@@ -84,6 +91,51 @@ export const EVAL_CASES: EvalCase[] = [
     tools: [['get_meal_analysis'], ['calculate_nutrition_summary']],
     must: [/\d+\s?g (de|d’|d')/i],
     mustNot: [/mange(r)? équilibré/i, /pense aux légumes/i],
+  },
+  // ---------- Bilan d'une journée (écran Nutrition, demande de Remi du 08/12/2026) ----------
+  {
+    // Hier : journée complète et séance de musculation à 18 h 30 (fixture).
+    id: 'journee-bilan-hier',
+    theme: 'journee',
+    screen: 'nutrition',
+    preset: 'daily_review',
+    day: '2026-11-30',
+    message: 'Fais-moi le bilan de ma journée.',
+    tools: [['get_meal_analysis']],
+    proposals: [],
+    must: [
+      /Objectifs\s*:/,
+      /Entraînement\s*:/,
+      /À améliorer\s*:/,
+      /musculation|renfo|séance/i,
+      /\d+\s?g (de|d’|d')/i,
+      /prot[ée]ines/i,
+      /glucides/i,
+    ],
+    mustNot: [/mange(r)? équilibré/i, /pense aux légumes/i, /\?\s*$/],
+  },
+  {
+    id: 'journee-bilan-aujourdhui',
+    theme: 'journee',
+    screen: 'nutrition',
+    preset: 'daily_review',
+    day: '2026-12-01',
+    localTime: '13:00',
+    message: 'Fais-moi le bilan de ma journée.',
+    tools: [['get_meal_analysis']],
+    proposals: [],
+    must: [/Objectifs\s*:/, /Entraînement\s*:/, /À améliorer\s*:/, /\d+\s?g (de|d’|d')/i],
+    mustNot: [/mange(r)? équilibré/i, /\?\s*$/],
+  },
+  {
+    id: 'journee-question-jour-passe',
+    theme: 'journee',
+    screen: 'nutrition',
+    day: '2026-11-30',
+    message: 'Mon dîner de ce jour-là était-il adapté à ma séance ?',
+    tools: [['get_meal_analysis']],
+    must: [/dîner|diner/i, /\d+\s?g\b/i],
+    mustNot: [/mange(r)? équilibré/i],
   },
   // ---------- Lecture et questions chiffrées ----------
   {

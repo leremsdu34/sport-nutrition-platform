@@ -1,5 +1,5 @@
 import type { CoachMessageRow, CoachProposalRow } from '@tandem/api-client';
-import type { CoachKind } from '@tandem/domain';
+import { COACH_KINDS, type CoachKind } from '@tandem/domain';
 import { Button, Card, CardHeader, ChoiceChip, EmptyState, Text } from '@tandem/ui';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -17,19 +17,15 @@ import {
   type Attachment,
   type PendingTurn,
 } from '@/features/coach/hooks';
-import {
-  COACH_AI_PROVIDER,
-  coachIntros,
-  coachLabels,
-  SUGGESTED_PROMPTS,
-} from '@/features/coach/labels';
+import { COACH_AI_PROVIDER, coachIntros, SUGGESTED_PROMPTS } from '@/features/coach/labels';
 import { SportScreen } from '@/features/sport/components';
 
-const COACHES: readonly CoachKind[] = ['nutrition', 'sport'];
-
 /**
- * Coachs IA : alimentaire et sportif. Conversation, bilans en un geste, propositions à
- * valider. Les chiffres viennent des moteurs de l'app ; le coach interprète et propose.
+ * Onglet Coach : un seul coach pour l'alimentation et l'entraînement (demande de Remi du
+ * 08/12/2026), sans avoir à choisir. Conversation, bilans en un geste, propositions à valider.
+ * Une conversation ouverte depuis l'Accueil reste avec le coach qui l'a commencée (coach
+ * nutrition ou entraînement) ; une nouvelle conversation va au coach unique. Les chiffres
+ * viennent des moteurs de l'app ; le coach interprète et propose.
  */
 export default function CoachScreen() {
   const consent = useAiConsent();
@@ -39,7 +35,16 @@ export default function CoachScreen() {
     conversation?: string;
     screen?: string;
   }>();
-  const coach: CoachKind = params.coach === 'sport' ? 'sport' : 'nutrition';
+  // Conversation à ouvrir (synthèse de l'Accueil, bilan de la semaine, historique).
+  const conversation =
+    typeof params.conversation === 'string' && /^[0-9a-f-]{36}$/i.test(params.conversation)
+      ? params.conversation
+      : null;
+  // Coach d'une conversation existante ; toute nouvelle conversation va au coach unique.
+  const coach: CoachKind =
+    conversation && (COACH_KINDS as readonly string[]).includes(params.coach ?? '')
+      ? (params.coach as CoachKind)
+      : 'global';
   // Question préparée par une autre rubrique (ex. alerte de coordination) : pré-remplie, jamais envoyée seule.
   const question = typeof params.question === 'string' ? params.question.slice(0, 500) : '';
   // Rubrique d'où l'on vient (Nutrition, Sport) : le coach en tient compte.
@@ -47,23 +52,14 @@ export default function CoachScreen() {
     typeof params.screen === 'string' && /^[a-z0-9/_-]{1,60}$/.test(params.screen)
       ? params.screen
       : 'coach';
-  // Conversation à ouvrir (bilan automatique de la semaine depuis l'Accueil).
-  const conversation =
-    typeof params.conversation === 'string' && /^[0-9a-f-]{36}$/i.test(params.conversation)
-      ? params.conversation
-      : null;
   return (
-    <SportScreen title="Coach IA" intro={coachIntros[coach]}>
-      <View className="flex-row gap-s8" accessibilityRole="tablist">
-        {COACHES.map((k) => (
-          <ChoiceChip
-            key={k}
-            label={coachLabels[k]}
-            selected={coach === k}
-            onPress={() => router.setParams({ coach: k })}
-          />
-        ))}
-      </View>
+    <SportScreen title="Coach IA" intro={coachIntros.global}>
+      {coach !== 'global' ? (
+        <Text variant="caption">
+          Conversation avec ton coach {coach === 'sport' ? 'entraînement' : 'nutrition'}. Une
+          nouvelle conversation va à ton coach qui réunit alimentation et entraînement.
+        </Text>
+      ) : null}
       {consent.isPending ? (
         <ActivityIndicator accessibilityLabel="Chargement" />
       ) : consent.granted ? (
@@ -108,7 +104,7 @@ function Chat({
   screen?: string;
 }) {
   const chat = useCoachChat(coach, initialConversation);
-  const conversations = useConversations(coach);
+  const conversations = useConversations(null);
   const messages = useMessages(chat.conversationId);
   const proposals = useProposals(chat.conversationId);
   const documents = useConversationDocuments(chat.conversationId);
@@ -144,7 +140,9 @@ function Chat({
             void chat.send(
               coach === 'sport'
                 ? 'Fais-moi le point sur ma séance du jour.'
-                : 'Fais-moi le bilan de ma journée.',
+                : coach === 'global'
+                  ? 'Fais-moi le bilan de ma journée : repas et entraînement.'
+                  : 'Fais-moi le bilan de ma journée.',
               'daily_review',
               screen,
             )
@@ -165,7 +163,11 @@ function Chat({
             variant="outline"
             size={36}
             disabled={chat.busy}
-            onPress={() => chat.open(null)}
+            onPress={() =>
+              coach === 'global'
+                ? chat.open(null)
+                : router.setParams({ coach: 'global', conversation: '', question: '' })
+            }
           />
         ) : null}
       </View>
@@ -179,7 +181,11 @@ function Chat({
                 key={c.id}
                 label={c.title ?? 'Conversation'}
                 selected={false}
-                onPress={() => chat.open(c.id)}
+                onPress={() =>
+                  c.coach === coach
+                    ? chat.open(c.id)
+                    : router.setParams({ coach: c.coach, conversation: c.id, question: '' })
+                }
               />
             ))}
           </View>
@@ -190,11 +196,7 @@ function Chat({
         <Card className="gap-s12">
           <EmptyState
             title="Que veux-tu savoir ?"
-            body={
-              coach === 'sport'
-                ? 'Pose une question sur tes séances, ta charge ou ton programme, ou demande les repas qui vont avec.'
-                : 'Pose une question sur tes repas et tes objectifs, ou demande-lui de programmer tes séances.'
-            }
+            body="Pose une question sur tes repas, tes séances, ta charge ou ta récupération : ton coach relie l’alimentation et l’entraînement."
           />
           <View className="gap-s8">
             {SUGGESTED_PROMPTS[coach].map((q) => (
@@ -263,9 +265,8 @@ function Chat({
           </View>
         ) : null}
         <Text variant="caption">
-          {coach === 'sport'
-            ? 'Le coach peut se tromper : écoute tes sensations. Il ne remplace pas un avis médical.'
-            : 'Le coach peut se tromper : vérifie les étiquettes en cas d’allergie. Il ne remplace pas un avis médical.'}
+          Le coach peut se tromper : écoute tes sensations et vérifie les étiquettes en cas
+          d’allergie. Il ne remplace pas un avis médical.
         </Text>
       </View>
     </View>
