@@ -236,4 +236,33 @@ describe('adaptateur Gemini', () => {
       usage: { input: 120, output: 8 },
     });
   });
+
+  it('flux terminé sans raison de fin : réponse coupée, erreur 504 (pas de texte tronqué gardé)', async () => {
+    const chunk = {
+      candidates: [{ content: { role: 'model', parts: [{ text: '- 180 g de poulet, sans' }] } }],
+    };
+    const enc = new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\r\n\r\n`);
+    const fetchMock = (async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(enc);
+            c.close();
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      )) as unknown as typeof fetch;
+    await expect(
+      createGeminiModel('k', { fetch: fetchMock })(
+        {
+          system: 'S',
+          messages: [{ role: 'user', text: 'Salut' }],
+          tools: NUTRITION_COACH_TOOLS,
+          effort: 'medium',
+          maxTokens: 1000,
+        },
+        () => undefined,
+      ),
+    ).rejects.toMatchObject({ status: 504 });
+  });
 });

@@ -180,6 +180,14 @@ const MEAL_NAMES: Record<string, string> = {
 const mealName = (slot: string, label: string | null) =>
   slot === 'custom' ? (label ?? 'autre prise') : (MEAL_NAMES[slot] ?? slot);
 
+/** Repères de composition des repas selon le niveau de glucides du type de journée. */
+const CARB_RULES: Record<string, string> = {
+  low: 'Jour bas en glucides : base du repas = protéines (viande, poisson, œufs, laitages) et légumes, plus une source de bonnes graisses ; féculents (riz, pâtes, pain, flocons, pommes de terre) en petite portion, à garder pour le repas qui précède ou suit une séance s’il y en a une. Respecte la cible de glucides du repas.',
+  moderate:
+    'Jour modéré en glucides : une portion moyenne de féculents à chaque repas principal, la plus grosse autour de la séance ; protéines à chaque repas.',
+  high: 'Jour riche en glucides (séance longue ou intense) : féculents à chaque repas, portion la plus grosse au repas avant la séance et à celui qui suit ; lipides plus bas pour laisser la place aux glucides ; protéines à chaque repas.',
+};
+
 /** Aliments habituels : saisies des N derniers jours, les plus fréquents. */
 const USUAL_FOODS_DAYS = 21;
 const USUAL_FOODS_MAX = 15;
@@ -454,19 +462,21 @@ export function createToolbox(opts: ToolboxOptions) {
     },
     async get_meal_analysis() {
       const date = today;
-      const [types, plan, entries, acts, planned, recent] = await Promise.all([
+      const [types, plans, entries, acts, planned, recent] = await Promise.all([
         dayTypes(),
-        data.plan(date, date),
+        data.plan(date, addDays(date, 2)),
         data.entries(date, date),
-        data.activities(date, addDays(date, 1)),
-        data.planned(date, addDays(date, 1)),
+        data.activities(date, addDays(date, 2)),
+        data.planned(date, addDays(date, 2)),
         data.entries(addDays(date, -USUAL_FOODS_DAYS), addDays(date, -1)),
       ]);
-      const { type, fromPlan } = dayTypeFor(plan[0]?.day.day_type_id, types);
+      const planOf = (d: string) => plans.find((p) => p.day.local_date === d);
+      const todayPlan = planOf(date);
+      const { type, fromPlan } = dayTypeFor(todayPlan?.day.day_type_id, types);
       const targets = targetsOf(type);
       const split = mealSplitOf(type?.meal_split);
       const dayConsumed = dayTotals(entries);
-      const planItems = plan[0]?.items ?? [];
+      const planItems = todayPlan?.items ?? [];
       const ctx = await proposalContext(planItems.map(planLine));
 
       // Repas : ceux de la répartition, plus toute prise notée ou prévue.
@@ -573,11 +583,53 @@ export function createToolbox(opts: ToolboxOptions) {
       for (const f of usual) seenFoods.set(f.id, f);
       const byId = new Map(usual.map((f) => [f.id, f]));
 
-      const sessions = (d: string) =>
-        sessionsOf(
-          planned.filter((p) => p.scheduled_on === d),
-          acts.filter((a) => a.local_date === d),
-        ).map((x) => ({ sport: x.sport, duration_min: x.durationMin, rpe: x.rpe, done: x.done }));
+      const sessions = (d: string) => {
+        const dayPlanned = planned.filter((p) => p.scheduled_on === d);
+        const dayActs = acts.filter((a) => a.local_date === d);
+        const doneIds = new Set(dayActs.map((a) => a.planned_session_id).filter(Boolean));
+        return [
+          ...sessionsOf([], dayActs).map((x) => ({
+            sport: x.sport,
+            duration_min: x.durationMin,
+            rpe: x.rpe,
+            done: true,
+            start_time: null as string | null,
+          })),
+          ...dayPlanned
+            .filter((p) => p.status === 'planned' && !doneIds.has(p.id))
+            .map((p) => ({
+              sport: p.sport,
+              duration_min: p.planned_duration_min,
+              rpe: p.target_rpe,
+              done: false,
+              start_time: p.start_time ? p.start_time.slice(0, 5) : null,
+            })),
+        ];
+      };
+      // Stratégie du plan : carb cycling dès que les types de journée ont plusieurs niveaux.
+      const levels = new Set(types.map((t) => t.carb_level).filter(Boolean));
+      // Type conseillé par le moteur d'après les séances du jour (peut différer du type posé).
+      const suggestion = types.length
+        ? suggestDayType(
+            sessionsOf(
+              planned.filter((p) => p.scheduled_on === date),
+              acts.filter((a) => a.local_date === date),
+            ),
+            types,
+          ).value
+        : null;
+      const suggestedType = suggestion
+        ? (types.find((t) => t.id === suggestion.dayTypeId) ?? null)
+        : null;
+      const comingDays = [1, 2].map((n) => {
+        const d = addDays(date, n);
+        const t = dayTypeFor(planOf(d)?.day.day_type_id, types).type;
+        return {
+          date: d,
+          day_type: t ? { name: t.name, carb_level: t.carb_level } : null,
+          sessions: sessions(d),
+        };
+      });
 
       return {
         date,
@@ -591,8 +643,35 @@ export function createToolbox(opts: ToolboxOptions) {
               targets: targetsJson(type),
             }
           : null,
+        nutrition_strategy: {
+          kind: levels.size >= 2 ? 'carb_cycling' : 'fixed',
+          note:
+            levels.size >= 2
+              ? 'Carb cycling : les glucides suivent le type de journée (bas, modéré, haut) selon les séances ; les protéines restent stables.'
+              : 'Mêmes repères chaque jour : seuls les objectifs du type de journée comptent.',
+          day_types: types.map((t) => ({
+            name: t.name,
+            category: t.category,
+            carb_level: t.carb_level,
+            energy_kcal: t.energy_kcal,
+            carbs_g: t.carbs_g,
+            protein_g: t.protein_g,
+            fat_g: t.fat_g,
+            today: t.id === type?.id,
+          })),
+          today_rules: type ? (CARB_RULES[type.carb_level ?? ''] ?? null) : null,
+          suggested_day_type: suggestion
+            ? {
+                name: suggestedType?.name ?? null,
+                carb_level: suggestion.carbLevel,
+                reasons: suggestion.reasons,
+                differs_from_today: !!type && suggestion.dayTypeId !== type.id,
+              }
+            : null,
+          coming_days: comingDays,
+        },
         sessions_today: sessions(date),
-        sessions_tomorrow: sessions(addDays(date, 1)),
+        sessions_tomorrow: comingDays[0]?.sessions ?? [],
         day: {
           consumed: totalsJson(dayConsumed),
           progress: progressJson(progressAgainstTargets(dayConsumed, targets)),
@@ -635,7 +714,7 @@ export function createToolbox(opts: ToolboxOptions) {
             },
           ];
         }),
-        algorithms: [algorithmTag(DAY_TOTALS_ALGORITHM), 'coach.meal_analysis@1.0.0'],
+        algorithms: [algorithmTag(DAY_TOTALS_ALGORITHM), 'coach.meal_analysis@1.1.0'],
       };
     },
     async get_food_diary({ from, to }) {

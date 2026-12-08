@@ -252,7 +252,21 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
       continue;
     }
 
-    // Réponse finale (end_turn, ou max_tokens : texte gardé tel quel).
+    // Réponse coupée par la limite de longueur : redemandée une fois, plus courte.
+    if (res.stopReason === 'max_tokens' && !retried) {
+      retried = true;
+      messages.pop();
+      const note =
+        'Ta réponse a été coupée par la limite de longueur : réécris-la en entier, plus courte, sans rappeler d’outil inutile.';
+      const last = messages[messages.length - 1];
+      if (last?.role === 'system')
+        messages[messages.length - 1] = { role: 'system', text: `${last.text}\n\n${note}` };
+      else messages.push({ role: 'system', text: note });
+      text = '';
+      input.emit({ type: 'reset' });
+      continue;
+    }
+    // Réponse finale (end_turn, ou max_tokens après un nouvel essai : texte gardé tel quel).
     const answer = text.trim() || LIMIT_TEXT;
     const guard: NumberGuardProfile = toolsUsed.some((t) => input.sessionTools?.includes(t))
       ? 'sport'

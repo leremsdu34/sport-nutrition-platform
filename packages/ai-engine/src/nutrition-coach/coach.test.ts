@@ -123,7 +123,9 @@ describe('outils', () => {
     expect(j.days_logged).toBe(6);
   });
   it('poids : tendance, rythme et projection calculés par le moteur', async () => {
-    const weights = [80, 79.8, 79.9, 79.6, 79.5, 79.4, 79.2, 79.3, 79, 78.9, 78.8, 78.6, 78.6, 78.4];
+    const weights = [
+      80, 79.8, 79.9, 79.6, 79.5, 79.4, 79.2, 79.3, 79, 78.9, 78.8, 78.6, 78.6, 78.4,
+    ];
     const { toolbox } = setup({ weights, bodyGoal: { weightKg: 76, date: null } });
     const out = await toolbox.run('get_body_composition', {});
     expect(out.isError).toBe(false);
@@ -377,6 +379,17 @@ describe('boucle du coach', () => {
     }).then((r) => ({ r, events, model }));
   };
 
+  it('réponse coupée par la limite de longueur : redemandée une fois, plus courte', async () => {
+    const { r, events, model } = await run([
+      { text: 'Pour ton déjeuner : du pou', stop: 'max_tokens' },
+      { text: 'Réponse complète, plus courte.' },
+    ]);
+    expect(r.text).toBe('Réponse complète, plus courte.');
+    expect(events.some((e) => e.type === 'reset')).toBe(true);
+    const sys = model.requests[1]!.messages.filter((m) => m.role === 'system');
+    expect(JSON.stringify(sys)).toContain('coupée par la limite de longueur');
+  });
+
   it('lit, répond avec les chiffres des outils', async () => {
     const { r, events, model } = await run([
       { tools: [{ name: 'get_nutrition_targets', input: { date: FIX.today } }] },
@@ -491,7 +504,10 @@ describe('coach repas : get_meal_analysis', () => {
     const out = await mealSetup('11:00').run('get_meal_analysis', {});
     expect(out.isError).toBe(false);
     const j = JSON.parse(out.content);
-    expect(j.last_logged_meal).toMatchObject({ meal_slot: 'breakfast', meal_name: 'petit-déjeuner' });
+    expect(j.last_logged_meal).toMatchObject({
+      meal_slot: 'breakfast',
+      meal_name: 'petit-déjeuner',
+    });
     const breakfast = j.meals.find((m: { meal_slot: string }) => m.meal_slot === 'breakfast');
     expect(breakfast.status).toBe('logged');
     expect(breakfast.logged.items).toHaveLength(2);
@@ -507,6 +523,18 @@ describe('coach repas : get_meal_analysis', () => {
       'snack',
       'dinner',
     ]);
+    // Stratégie du plan : plusieurs niveaux de glucides = carb cycling ; repères du jour bas.
+    expect(j.nutrition_strategy.kind).toBe('carb_cycling');
+    expect(j.nutrition_strategy.today_rules).toMatch(/bas en glucides/);
+    expect(j.nutrition_strategy.coming_days).toHaveLength(2);
+    // Séance de musculation prévue aujourd'hui sur un type « Repos » : le moteur le signale.
+    expect(j.nutrition_strategy.suggested_day_type).toMatchObject({
+      name: 'Musculation',
+      differs_from_today: true,
+    });
+    expect(j.nutrition_strategy.day_types.find((t: { today: boolean }) => t.today).name).toBe(
+      'Repos',
+    );
     // Aliments habituels des 21 derniers jours, réutilisables dans une proposition.
     expect(j.usual_foods.length).toBeGreaterThan(5);
     expect(j.usual_foods[0]).toMatchObject({ times_logged: 5 });
