@@ -349,6 +349,10 @@ describe('Edge Function coach-nutrition', () => {
     const sys = model.requests[0]!.messages.find((m) => m.role === 'system') as { text: string };
     expect(sys.text).toContain('Bilan alimentation du jour');
     expect(sys.text).not.toContain('Actualisation');
+    // Analyse automatique : lectures seulement, sans outils de proposition (moins de jetons).
+    const names = model.requests[0]!.tools.map((t) => t.name);
+    expect(names).toContain('get_food_diary');
+    expect(names.some((n) => n.startsWith('propose_') || n.startsWith('create_'))).toBe(false);
 
     expect((await events(await handler(post(brief)))).at(-1)?.type).toBe('done');
     expect(db.rows('coach_conversations')).toHaveLength(1);

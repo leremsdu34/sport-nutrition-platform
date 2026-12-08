@@ -31,12 +31,12 @@ import {
 } from './loop';
 import type { NumberGuardProfile } from './number-guard';
 import { NUTRITION_COACH_SYSTEM, NUTRITION_PROMPT } from './prompt';
-import { NUTRITION_COACH_TOOLS, type ToolDefinition } from './tools';
+import { NUTRITION_COACH_TOOLS, PROPOSAL_TOOLS, type ToolDefinition } from './tools';
 import { createModel, modelList, resolveProvider, type CoachProvider } from './provider';
 import { createToolbox, type NewProposal } from './toolbox';
 import { createSupabaseSportData, type SportCoachData } from '../sport-coach/data';
 import { createSportToolbox } from '../sport-coach/toolbox';
-import { SPORT_COACH_TOOLS } from '../sport-coach/tools';
+import { SPORT_COACH_TOOLS, SPORT_PROPOSAL_TOOLS } from '../sport-coach/tools';
 import { combineToolboxes, pickTools, TRAINING_TOOLS_FOR_NUTRITION } from '../cross-coach';
 import { allowOriginHeader, parseAllowedOrigins } from './origins';
 
@@ -263,6 +263,21 @@ export function turnContext(
     );
   }
   return lines.join('\n');
+}
+
+/**
+ * Analyses préparées automatiquement par l'app (synthèses, analyse des repas, bilan de la
+ * semaine) : elles ne proposent jamais de carte, donc pas d'outils de proposition (environ
+ * 40 % des définitions d'outils en moins), et un plafond d'appels plus bas pour arrêter une
+ * boucle d'outils avant qu'elle ne consomme le quota.
+ */
+const PROPOSAL_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
+  ...PROPOSAL_TOOLS,
+  ...SPORT_PROPOSAL_TOOLS,
+]);
+export const AUTOMATIC_MAX_MODEL_CALLS = 6;
+export function automaticTools(tools: readonly ToolDefinition[]): ToolDefinition[] {
+  return tools.filter((t) => !PROPOSAL_TOOL_NAMES.has(t.name));
 }
 
 /** Ce qui distingue un coach : prompt, outils, données lues et contexte du tour. */
@@ -768,7 +783,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             model,
             toolbox,
             system: spec.system,
-            tools: spec.tools,
+            tools: brief || autoWeek ? automaticTools(spec.tools) : spec.tools,
             numberGuard: spec.numberGuard ?? 'nutrition',
             sessionTools: spec.sessionTools ?? [],
             // Coach repas : l'analyse des repas du jour est jointe d'office.
@@ -795,7 +810,11 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
               .join('\n\n'),
             effort,
             emit,
-            ...(spec.maxModelCalls ? { maxModelCalls: spec.maxModelCalls } : {}),
+            ...(brief || autoWeek
+              ? { maxModelCalls: AUTOMATIC_MAX_MODEL_CALLS }
+              : spec.maxModelCalls
+                ? { maxModelCalls: spec.maxModelCalls }
+                : {}),
           });
         } catch (e) {
           if (e instanceof ModelError && e.status === 429) upstream = 'DAILY_LIMIT';
