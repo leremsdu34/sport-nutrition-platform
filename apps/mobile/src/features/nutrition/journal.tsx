@@ -1,5 +1,6 @@
 import {
   MEAL_SPLIT_SLOTS,
+  mealMacrosKcal,
   targetZones,
   type DayTargets,
   type MealSplit,
@@ -390,20 +391,27 @@ export function DayTargetsDetail({
   if (!zones.length)
     return <Text variant="caption">Aucun objectif pour ce type de journée : ajoute-les dans Types de journée.</Text>;
   const kcal = targets?.energy_kcal ?? null;
+  // Repas fixés en grammes affichés même sans objectif d'énergie du jour.
+  const showMeals = !!kcal || !!split.macros;
   return (
     <View className="gap-s12">
       <Text variant="label">Objectifs du jour et zones visées</Text>
       {zones.map((z) => (
         <ZoneRow key={z.key} z={z} />
       ))}
-      {kcal ? (
+      {showMeals ? (
         <View className="gap-s4">
-          <Text variant="label">Répartition par repas</Text>
-          <Text variant="caption">
-            {MEAL_SPLIT_SLOTS.map(
-              (s) => `${mealSlotLabels[s]} ${split[s]} % (${n((kcal * split[s]) / 100)} kcal)`,
-            ).join(' · ')}
-          </Text>
+          <Text variant="label">Objectifs par repas</Text>
+          {MEAL_SPLIT_SLOTS.map((s) => {
+            const m = split.macros?.[s];
+            return (
+              <Text key={s} variant="caption">
+                {m
+                  ? `${mealSlotLabels[s]} : ${dec(m.p)} g de protéines · ${dec(m.c)} g de glucides · ${dec(m.f)} g de lipides (${n(mealMacrosKcal(m))} kcal)`
+                  : `${mealSlotLabels[s]} : ${split[s]} %${kcal ? ` (${n((kcal * split[s]) / 100)} kcal)` : ''}`}
+              </Text>
+            );
+          })}
         </View>
       ) : null}
       {rationale ? <Text variant="caption">{rationale}</Text> : null}

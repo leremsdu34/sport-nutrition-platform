@@ -5,10 +5,12 @@ import {
   dayTotals,
   mealScore,
   mealScoreDetail,
+  mealMacrosKcal,
   mealSplitOf,
   mealTargets,
   progressAgainstTargets,
   remainingMealTargets,
+  splitFromMacros,
   targetZones,
   type DayTargets,
 } from './index';
@@ -101,5 +103,44 @@ describe('zones des objectifs du jour', () => {
     const zones = targetZones(progressAgainstTargets(dayTotals([]), { ...day, fiber_g: null }));
     expect(zones.map((z) => z.key)).not.toContain('fiber_g');
     expect(zones.find((z) => z.key === 'energy_kcal')?.status).toBe('below');
+  });
+});
+
+describe('objectifs fixés en grammes par repas', () => {
+  // Exemple de Remi : jour HIGH à 2 000 kcal.
+  const macros = {
+    breakfast: { p: 35, c: 35, f: 12 },
+    lunch: { p: 40, c: 55, f: 18 },
+    snack: { p: 30, c: 40, f: 15 },
+    dinner: { p: 45, c: 60, f: 26 },
+  };
+  const high = { energy_kcal: 2000, protein_g: 150, carbs_g: 190, fat_g: 71, fiber_g: 30 };
+
+  it('lus en base avec la répartition, repas incomplets ignorés', () => {
+    const split = mealSplitOf({ breakfast: 25, lunch: 35, snack: 10, dinner: 30, macros: { ...macros, snack: { p: 30 } } });
+    expect(split.macros?.lunch).toEqual({ p: 40, c: 55, f: 18 });
+    expect(split.macros?.snack).toBeUndefined();
+    expect(mealSplitOf({ macros: { lunch: macros.lunch } }).macros?.lunch).toEqual(macros.lunch);
+  });
+
+  it('priment sur la part en %, énergie déduite des grammes', () => {
+    const split = { ...DEFAULT_MEAL_SPLIT, macros };
+    expect(mealTargets(high, split, 'lunch')).toEqual({
+      energy_kcal: mealMacrosKcal(macros.lunch),
+      protein_g: 40,
+      carbs_g: 55,
+      fat_g: 18,
+      fiber_g: 10.5,
+    });
+    expect(mealMacrosKcal(macros.lunch)).toBe(542);
+    const eaten = { energy_kcal: 1500, protein_g: 100, carbs_g: 150, fat_g: 50, fiber_g: 10 };
+    expect(remainingMealTargets(high, eaten, split, ['dinner'], 'dinner')?.protein_g).toBe(45);
+  });
+
+  it('répartition en % déduite quand les 4 repas sont fixés', () => {
+    const pct = splitFromMacros(macros);
+    expect(pct).not.toBeNull();
+    expect(Object.values(pct ?? {}).reduce((a, v) => a + v, 0)).toBe(100);
+    expect(splitFromMacros({ lunch: macros.lunch })).toBeNull();
   });
 });

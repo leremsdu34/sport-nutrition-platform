@@ -48,6 +48,7 @@ import {
   REVIEW_ALGORITHM,
   suggestDayType,
   totalsByMeal,
+  type MealSplitSlot,
   type NutrientTotals,
   type ReviewDayInput,
 } from '@tandem/nutrition-engine';
@@ -690,8 +691,9 @@ export function createToolbox(opts: ToolboxOptions) {
               meal_slot: nextSlot,
               meal_name: mealName(nextSlot, null),
               targets: remainingMealTargets(targets, dayConsumed, split, upcoming, nextSlot),
-              targets_note:
-                'Reste de l’objectif du jour partagé entre les repas encore à venir, au prorata de leur part.',
+              targets_note: split.macros?.[nextSlot as MealSplitSlot]
+                ? 'Objectifs fixés par l’utilisateur pour ce repas (grammes de protéines, glucides, lipides) : ils priment.'
+                : 'Reste de l’objectif du jour partagé entre les repas encore à venir, au prorata de leur part.',
               plan: nextPlanned,
             }
           : null,

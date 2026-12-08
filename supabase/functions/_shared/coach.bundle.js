@@ -859,6 +859,11 @@ var hydrationInputSchema = z4.object({
   local_date: isoDate2,
   volume_ml: z4.number().int().min(10).max(5e3)
 });
+var mealMacrosSchema = z4.object({
+  p: z4.number().min(0).max(300),
+  c: z4.number().min(0).max(600),
+  f: z4.number().min(0).max(200)
+});
 var dayTypeInputSchema = z4.object({
   name: z4.string().trim().min(1, "Donne un nom").max(40),
   category: z4.enum(DAY_CATEGORIES),
@@ -878,7 +883,14 @@ var dayTypeInputSchema = z4.object({
     breakfast: z4.number().int().min(0).max(100),
     lunch: z4.number().int().min(0).max(100),
     snack: z4.number().int().min(0).max(100),
-    dinner: z4.number().int().min(0).max(100)
+    dinner: z4.number().int().min(0).max(100),
+    /** Objectifs fixés en grammes par repas (p protéines, c glucides, f lipides), facultatifs. */
+    macros: z4.object({
+      breakfast: mealMacrosSchema.optional(),
+      lunch: mealMacrosSchema.optional(),
+      snack: mealMacrosSchema.optional(),
+      dinner: mealMacrosSchema.optional()
+    }).optional()
   }).refine((m) => m.breakfast + m.lunch + m.snack + m.dinner === 100, {
     message: "La r\xE9partition entre les repas doit faire 100 %"
   }).optional()
@@ -2664,16 +2676,31 @@ function nutritionReview(days, entries) {
 // packages/nutrition-engine/src/meals.ts
 var MEAL_SPLIT_SLOTS = ["breakfast", "lunch", "snack", "dinner"];
 var DEFAULT_MEAL_SPLIT = { breakfast: 25, lunch: 35, snack: 10, dinner: 30 };
+var mealMacrosKcal = (m) => Math.round(4 * m.p + 4 * m.c + 9 * m.f);
+var okGrams = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1e3;
+function mealMacrosOf(raw) {
+  const out = {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;
+  for (const s of MEAL_SPLIT_SLOTS) {
+    const m = raw[s];
+    if (typeof m !== "object" || m === null) continue;
+    const { p, c, f } = m;
+    if (okGrams(p) && okGrams(c) && okGrams(f)) out[s] = { p, c, f };
+  }
+  return out;
+}
 function mealSplitOf(raw) {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return DEFAULT_MEAL_SPLIT;
   const r = raw;
+  const macros = mealMacrosOf(r.macros);
+  const withMacros = (base) => Object.keys(macros).length ? { ...base, macros } : base;
   const out = {};
   for (const s of MEAL_SPLIT_SLOTS) {
     const v = r[s];
-    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 100) return DEFAULT_MEAL_SPLIT;
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 100) return withMacros(DEFAULT_MEAL_SPLIT);
     out[s] = v;
   }
-  return isCompleteSplit(out) ? out : DEFAULT_MEAL_SPLIT;
+  return withMacros(isCompleteSplit(out) ? out : DEFAULT_MEAL_SPLIT);
 }
 var splitTotal = (s) => MEAL_SPLIT_SLOTS.reduce((a, k) => a + s[k], 0);
 var isCompleteSplit = (s) => Math.abs(splitTotal(s) - 100) <= 1;
@@ -2681,6 +2708,8 @@ var share = (v, pct) => v === null ? null : Math.round(v * pct / 10) / 10;
 function mealTargets(day, split, slot) {
   if (!day || !MEAL_SPLIT_SLOTS.includes(slot)) return null;
   const pct = split[slot];
+  const fixed = split.macros?.[slot];
+  if (fixed) return fixedMealTargets(fixed, share(day.fiber_g, pct));
   return {
     energy_kcal: day.energy_kcal === null ? null : Math.round(day.energy_kcal * pct / 100),
     protein_g: share(day.protein_g, pct),
@@ -2688,6 +2717,9 @@ function mealTargets(day, split, slot) {
     fat_g: share(day.fat_g, pct),
     fiber_g: share(day.fiber_g, pct)
   };
+}
+function fixedMealTargets(m, fiber) {
+  return { energy_kcal: mealMacrosKcal(m), protein_g: m.p, carbs_g: m.c, fat_g: m.f, fiber_g: fiber };
 }
 var MEAL_SCORE_THRESHOLDS = { green: 0.15, yellow: 0.3, orange: 0.5 };
 var MEAL_SCORE_PROTEIN_WEIGHT = 0.5;
@@ -2705,6 +2737,8 @@ function mealScoreDetail(progress, hasEntries) {
 function remainingMealTargets(day, consumed, split, remaining, slot) {
   const left = remaining.filter((s) => MEAL_SPLIT_SLOTS.includes(s));
   if (!day || !left.includes(slot)) return null;
+  const fixed = split.macros?.[slot];
+  if (fixed) return fixedMealTargets(fixed, share(day.fiber_g, split[slot]));
   const shares = left.reduce((a, s) => a + split[s], 0);
   if (shares <= 0) return null;
   const part = split[slot] / shares;
@@ -6587,7 +6621,7 @@ function createToolbox(opts) {
           meal_slot: nextSlot,
           meal_name: mealName(nextSlot, null),
           targets: remainingMealTargets(targets, dayConsumed, split, upcoming, nextSlot),
-          targets_note: "Reste de l\u2019objectif du jour partag\xE9 entre les repas encore \xE0 venir, au prorata de leur part.",
+          targets_note: split.macros?.[nextSlot] ? "Objectifs fix\xE9s par l\u2019utilisateur pour ce repas (grammes de prot\xE9ines, glucides, lipides) : ils priment." : "Reste de l\u2019objectif du jour partag\xE9 entre les repas encore \xE0 venir, au prorata de leur part.",
           plan: nextPlanned
         } : null,
         upcoming_meals: upcoming.map((s) => ({
