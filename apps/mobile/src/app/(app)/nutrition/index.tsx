@@ -135,11 +135,13 @@ export default function NutritionScreen() {
 function ScorePopup({
   visible,
   title,
+  score,
   onClose,
   children,
 }: {
   visible: boolean;
   title: string;
+  score: ReactNode;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -150,7 +152,10 @@ function ScorePopup({
       <View style={themeStyle(scheme)} className="flex-1 items-center justify-center px-s16">
         <Pressable accessibilityLabel="Fermer" onPress={onClose} className="absolute inset-0 bg-scrim/40" />
         <View accessibilityViewIsModal className="w-full max-w-[420px] gap-s12 rounded-card bg-surface p-s16">
-          <Text variant="heading">{title} : l’émoticône</Text>
+          <View className="flex-row items-center gap-s8">
+            <Text variant="heading">{title}</Text>
+            {score}
+          </View>
           {children}
           <Button label="Fermer" variant="outline" size={36} onPress={onClose} />
         </View>
@@ -389,6 +394,7 @@ function Day({
               <ScorePopup
                 visible={faceOpen === key}
                 title={title}
+                score={<MealScoreFace score={detail.score} size={32} />}
                 onClose={() => setFaceOpen(null)}
               >
                 <MealScoreExplanation detail={detail} progress={mp} />
