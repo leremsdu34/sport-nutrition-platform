@@ -1,7 +1,7 @@
 import type { TargetProgress } from '@tandem/nutrition-engine';
 import { Card, Icon, semantic, Text, type IconName } from '@tandem/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, PanResponder, Pressable, View } from 'react-native';
+import { Animated, PanResponder, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
@@ -142,16 +142,22 @@ export function SwipeToDelete({
       }
       className="overflow-hidden rounded-control"
     >
-      <View
-        className="absolute inset-0 flex-row items-center justify-end gap-s8 bg-error px-s16"
+      {/* Fond visible seulement pendant le geste : pas de liseré rouge autour des coins arrondis au repos. */}
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          { opacity: x.interpolate({ inputRange: [-2, 0], outputRange: [1, 0], extrapolate: 'clamp' }) },
+        ]}
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
       >
-        <Icon name="trash" size={20} color={semantic.surface[scheme]} />
-        <Text variant="label" className="text-surface">
-          Supprimer
-        </Text>
-      </View>
+        <View className="flex-1 flex-row items-center justify-end gap-s8 bg-error px-s16">
+          <Icon name="trash" size={20} color={semantic.surface[scheme]} />
+          <Text variant="label" className="text-surface">
+            Supprimer
+          </Text>
+        </View>
+      </Animated.View>
       <Animated.View style={{ transform: [{ translateX: x }] }} {...pan.panHandlers}>
         {children}
       </Animated.View>
