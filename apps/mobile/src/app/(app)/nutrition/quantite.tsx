@@ -3,7 +3,7 @@ import { MEAL_SLOTS, type MealSlot, type QuantityUnit } from '@tandem/domain';
 import { entryNutrients, entrySnapshot, multiplyNutrients } from '@tandem/nutrition-engine';
 import { Button, Card, ChoiceChip, Text } from '@tandem/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { ActivityIndicator, TextInput, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
@@ -194,6 +194,7 @@ function Editor({
         : entry
           ? 'Enregistrer'
           : 'Ajouter au journal';
+  const inputAfter = units.includes('g') ? 'g' : units[0];
   const unitText = unit === 'portion' ? (portion ?? 'portion') : unitLabels[unit];
 
   return (
@@ -204,27 +205,31 @@ function Editor({
         <View className="flex-row items-center gap-s8">
           <View className="flex-1 flex-row flex-wrap items-center gap-s8">
             {units.map((u) => (
-              <ChoiceChip
-                key={u}
-                label={unitLabels[u]}
-                selected={unit === u}
-                onPress={() => {
-                  setUnit(u);
-                  if (u === 'portion' && source.kind === 'food')
-                    setPortion(portion ?? source.portions[0]?.label ?? null);
-                }}
-              />
+              <Fragment key={u}>
+                <ChoiceChip
+                  label={unitLabels[u]}
+                  selected={unit === u}
+                  onPress={() => {
+                    setUnit(u);
+                    if (u === 'portion' && source.kind === 'food')
+                      setPortion(portion ?? source.portions[0]?.label ?? null);
+                  }}
+                />
+                {/* La quantité juste à droite du « g » (demande de Remi du 08/12/2026). */}
+                {u === inputAfter ? (
+                  <TextInput
+                    accessibilityLabel={`Quantité en ${unitText}`}
+                    value={qText}
+                    onChangeText={setQText}
+                    keyboardType="decimal-pad"
+                    returnKeyType="done"
+                    onSubmitEditing={save}
+                    selectTextOnFocus
+                    className="min-h-touch w-[84px] rounded-control border border-line bg-surface px-s8 text-center font-sans text-body text-ink"
+                  />
+                ) : null}
+              </Fragment>
             ))}
-            <TextInput
-              accessibilityLabel={`Quantité en ${unitText}`}
-              value={qText}
-              onChangeText={setQText}
-              keyboardType="decimal-pad"
-              returnKeyType="done"
-              onSubmitEditing={save}
-              selectTextOnFocus
-              className="min-h-touch w-[84px] rounded-control border border-line bg-surface px-s8 text-center font-sans text-body text-ink"
-            />
           </View>
           {pending ? (
             <View className="h-[44px] w-[44px] items-center justify-center">
