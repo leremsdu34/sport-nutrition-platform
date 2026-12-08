@@ -6,6 +6,7 @@ import {
   mealScore,
   mealScoreDetail,
   mealMacrosKcal,
+  mealMacrosToJson,
   mealSplitOf,
   mealTargets,
   progressAgainstTargets,
@@ -117,10 +118,15 @@ describe('objectifs fixés en grammes par repas', () => {
   const high = { energy_kcal: 2000, protein_g: 150, carbs_g: 190, fat_g: 71, fiber_g: 30 };
 
   it('lus en base avec la répartition, repas incomplets ignorés', () => {
-    const split = mealSplitOf({ breakfast: 25, lunch: 35, snack: 10, dinner: 30, macros: { ...macros, snack: { p: 30 } } });
-    expect(split.macros?.lunch).toEqual({ p: 40, c: 55, f: 18 });
+    const split = mealSplitOf({
+      breakfast: 25, lunch: 35, snack: 10, dinner: 30,
+      macros: { ...mealMacrosToJson(macros), snack: [30], dinner: [45, 60, 26, 700] },
+    });
+    expect(split.macros?.lunch).toEqual({ p: 40, c: 55, f: 18, k: null });
     expect(split.macros?.snack).toBeUndefined();
-    expect(mealSplitOf({ macros: { lunch: macros.lunch } }).macros?.lunch).toEqual(macros.lunch);
+    expect(split.macros?.dinner).toEqual({ p: 45, c: 60, f: 26, k: 700 });
+    expect(mealSplitOf({ macros: { lunch: [40, 55, 18] } }).macros?.lunch?.p).toBe(40);
+    expect(mealMacrosToJson({ lunch: { p: 40, c: 55, f: 18, k: 600 } })).toEqual({ lunch: [40, 55, 18, 600] });
   });
 
   it('priment sur la part en %, énergie déduite des grammes', () => {
@@ -133,6 +139,8 @@ describe('objectifs fixés en grammes par repas', () => {
       fiber_g: 10.5,
     });
     expect(mealMacrosKcal(macros.lunch)).toBe(542);
+    // kcal saisies : elles priment sur le calcul.
+    expect(mealTargets(high, { ...split, macros: { lunch: { ...macros.lunch, k: 600 } } }, 'lunch')?.energy_kcal).toBe(600);
     const eaten = { energy_kcal: 1500, protein_g: 100, carbs_g: 150, fat_g: 50, fiber_g: 10 };
     expect(remainingMealTargets(high, eaten, split, ['dinner'], 'dinner')?.protein_g).toBe(45);
   });

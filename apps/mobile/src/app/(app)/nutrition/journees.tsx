@@ -24,7 +24,10 @@ import {
   type TargetsProposal,
   DEFAULT_MEAL_SPLIT,
   MEAL_SPLIT_SLOTS,
+  macrosKcal,
   mealMacrosKcal,
+  mealMacrosOf,
+  mealMacrosToJson,
   mealSplitOf,
   splitFromMacros,
   type MealMacroTargets,
@@ -139,7 +142,10 @@ function fromRow(t: DayTypeRow): Partial<DayTypeInput> {
     algorithm_version: t.algorithm_version,
     rationale: t.rationale,
     is_default: t.is_default,
-    meal_split: mealSplitOf(t.meal_split),
+    meal_split: (() => {
+      const { macros, ...pct } = mealSplitOf(t.meal_split);
+      return macros ? { ...pct, macros: mealMacrosToJson(macros) } : pct;
+    })(),
   };
 }
 
@@ -164,7 +170,9 @@ function DayTypeCard({ t, onEdit }: { t: DayTypeRow; onEdit: () => void }) {
         <Text variant="caption">
           {MEAL_SPLIT_SLOTS.flatMap((k) => {
             const m = macros?.[k];
-            return m ? [`${mealSlotLabels[k]} : P ${fmtG(m.p)} · G ${fmtG(m.c)} · L ${fmtG(m.f)} g`] : [];
+            return m
+              ? [`${mealSlotLabels[k]} : P ${fmtG(m.p)} · G ${fmtG(m.c)} · L ${fmtG(m.f)} g · ${mealMacrosKcal(m)} kcal`]
+              : [];
           }).join('\n')}
         </Text>
       ) : null}
@@ -201,11 +209,12 @@ function DayTypeCard({ t, onEdit }: { t: DayTypeRow; onEdit: () => void }) {
 
 const num = (v: number | null | undefined, d = 0) => toInput(v ?? null, d);
 
-type MacroText = { p: string; c: string; f: string };
+type MacroText = { p: string; c: string; f: string; k: string };
 const MACRO_COLS = [
-  { k: 'p', label: 'Prot.', name: 'protéines' },
-  { k: 'c', label: 'Gluc.', name: 'glucides' },
-  { k: 'f', label: 'Lip.', name: 'lipides' },
+  { k: 'p', label: 'Protéines g', name: 'protéines en grammes' },
+  { k: 'c', label: 'Glucides g', name: 'glucides en grammes' },
+  { k: 'f', label: 'Lipides g', name: 'lipides en grammes' },
+  { k: 'k', label: 'kcal', name: 'kilocalories (facultatif)' },
 ] as const;
 const fmtG = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
 
@@ -216,16 +225,19 @@ function readMealMacros(
   const macros: MealMacroTargets = {};
   for (const slot of MEAL_SPLIT_SLOTS) {
     const v = { p: parseDecimal(t[slot].p), c: parseDecimal(t[slot].c), f: parseDecimal(t[slot].f) };
+    const kcal = parseIntOrNull(t[slot].k);
     const vals = Object.values(v);
-    if (vals.every((x) => x === null)) continue;
+    if (vals.every((x) => x === null) && kcal === null) continue;
     if (vals.some((x) => x === null || !Number.isFinite(x)))
       return {
         ok: false,
-        error: `${mealSlotLabels[slot]} : indique protéines, glucides et lipides (en g), ou vide les trois.`,
+        error: `${mealSlotLabels[slot]} : indique protéines, glucides et lipides (en g), ou vide la ligne.`,
       };
+    if (kcal !== null && !(Number.isFinite(kcal) && kcal >= 1 && kcal <= 5000))
+      return { ok: false, error: `${mealSlotLabels[slot]} : kcal entre 1 et 5 000, ou laisse vide.` };
     // Une décimale au plus : la colonne meal_split est limitée à 512 octets.
     const r1 = (x: number | null) => Math.round((x ?? 0) * 10) / 10;
-    macros[slot] = { p: r1(v.p), c: r1(v.c), f: r1(v.f) };
+    macros[slot] = { p: r1(v.p), c: r1(v.c), f: r1(v.f), k: kcal };
   }
   return { ok: true, macros };
 }
@@ -272,8 +284,8 @@ function DayTypeForm({
     () =>
       Object.fromEntries(
         MEAL_SPLIT_SLOTS.map((k) => {
-          const m = init.meal_split?.macros?.[k];
-          return [k, { p: num(m?.p, 1), c: num(m?.c, 1), f: num(m?.f, 1) }];
+          const m = mealMacrosOf(init.meal_split?.macros)[k];
+          return [k, { p: num(m?.p, 1), c: num(m?.c, 1), f: num(m?.f, 1), k: num(m?.k ?? null) }];
         }),
       ) as Record<MealSplitSlot, MacroText>,
   );
@@ -314,7 +326,7 @@ function DayTypeForm({
       meal_split: macroRead.ok
         ? {
             ...(derivedSplit ?? splitValues),
-            ...(Object.keys(macroRead.macros).length ? { macros: macroRead.macros } : {}),
+            ...(Object.keys(macroRead.macros).length ? { macros: mealMacrosToJson(macroRead.macros) } : {}),
           }
         : splitValues,
     });
@@ -412,41 +424,41 @@ function DayTypeForm({
         </View>
       </View>
       <View className="gap-s8">
-        <Text variant="heading">Objectifs par repas (g, facultatif)</Text>
+        <Text variant="heading">Objectifs par repas (facultatif)</Text>
         <Text variant="caption">
-          Protéines, glucides et lipides de chaque repas. Un repas rempli garde ces objectifs ; les
-          autres suivent la répartition en %.
+          Protéines, glucides et lipides en grammes, et kcal si tu veux les fixer (sinon calculées à
+          partir des grammes). Un repas rempli garde ces objectifs ; les autres suivent la
+          répartition en %.
         </Text>
-        <View className="flex-row gap-s8">
-          <View className="flex-1" />
-          {MACRO_COLS.map((c) => (
-            <Text key={c.k} variant="label" className="w-[64px] text-center">
-              {c.label}
-            </Text>
-          ))}
-        </View>
         {MEAL_SPLIT_SLOTS.map((slot) => {
           const m = macroRead.ok ? macroRead.macros[slot] : undefined;
           return (
-            <View key={slot} className="flex-row items-center gap-s8">
-              <View className="flex-1">
-                <Text variant="body" numberOfLines={1}>
-                  {mealSlotLabels[slot]}
+            <View key={slot} className="gap-s4">
+              {/* Nom du repas sur sa ligne : rien n'est coupé, même sur un petit écran. */}
+              <View className="flex-row items-baseline justify-between gap-s8">
+                <Text variant="body">{mealSlotLabels[slot]}</Text>
+                <Text variant="caption">
+                  {m ? `${mealMacrosKcal(m).toLocaleString('fr-FR')} kcal${m.k ? ' (fixées)' : ''}` : ''}
                 </Text>
-                <Text variant="caption">{m ? `${mealMacrosKcal(m).toLocaleString('fr-FR')} kcal` : ' '}</Text>
               </View>
-              {MACRO_COLS.map((c) => (
-                <TextInput
-                  key={c.k}
-                  accessibilityLabel={`${mealSlotLabels[slot]} : ${c.name} en grammes`}
-                  value={macroText[slot][c.k]}
-                  onChangeText={(v) => setMacroText({ ...macroText, [slot]: { ...macroText[slot], [c.k]: v } })}
-                  keyboardType="decimal-pad"
-                  maxLength={5}
-                  placeholder="—"
-                  className="min-h-touch w-[64px] rounded-control border border-line bg-surface px-s4 text-center font-sans text-body text-ink"
-                />
-              ))}
+              <View className="flex-row gap-s8">
+                {MACRO_COLS.map((c) => (
+                  <View key={c.k} className="flex-1 gap-s4">
+                    <Text variant="label" className="text-center">
+                      {c.label}
+                    </Text>
+                    <TextInput
+                      accessibilityLabel={`${mealSlotLabels[slot]} : ${c.name}`}
+                      value={macroText[slot][c.k]}
+                      onChangeText={(v) => setMacroText({ ...macroText, [slot]: { ...macroText[slot], [c.k]: v } })}
+                      keyboardType={c.k === 'k' ? 'number-pad' : 'decimal-pad'}
+                      maxLength={c.k === 'k' ? 4 : 5}
+                      placeholder={c.k === 'k' && m ? String(macrosKcal(m)) : '—'}
+                      className="min-h-touch rounded-control border border-line bg-surface px-s4 text-center font-sans text-body text-ink"
+                    />
+                  </View>
+                ))}
+              </View>
             </View>
           );
         })}
@@ -474,7 +486,7 @@ function DayTypeForm({
       </View>
       {derivedSplit ? (
         <Text variant="caption">
-          Répartition de l’énergie déduite des grammes :{' '}
+          Répartition de l’énergie déduite des objectifs par repas :{' '}
           {MEAL_SPLIT_SLOTS.map((k) => `${mealSlotLabels[k]} ${derivedSplit[k]} %`).join(' · ')}.
         </Text>
       ) : (

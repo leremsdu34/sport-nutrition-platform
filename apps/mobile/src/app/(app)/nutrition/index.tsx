@@ -11,6 +11,8 @@ import {
   progressAgainstTargets,
   sumNutrients,
   DAY_TOTALS_ALGORITHM,
+  type MealSplit,
+  type MealSplitSlot,
 } from '@tandem/nutrition-engine';
 import { Button, Card, CardHeader, Chip, ChoiceChip, ProvenanceBadge, Text } from '@tandem/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -22,7 +24,6 @@ import { MealCoachCard } from '@/features/coach/MealCoachCard';
 import {
   FoodRow,
   FoodSourceBadge,
-  MealGauges,
   MealScoreExplanation,
   MealScoreFace,
   missingValues,
@@ -39,7 +40,7 @@ import {
   useNutritionMutation,
   usePlan,
 } from '@/features/nutrition/hooks';
-import { DaySummary, DayTargetsDetail, IconButton, StarButton, SwipeToDelete, ThinBar } from '@/features/nutrition/journal';
+import { Chevron, DaySummary, DayTargetsDetail, IconButton, StarButton, SwipeToDelete, TargetZoneList, ThinBar } from '@/features/nutrition/journal';
 import { carbLevelLabels, carbLevelShort, DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
 import {
   dayTypeFor,
@@ -128,6 +129,10 @@ export default function NutritionScreen() {
     </SportScreen>
   );
 }
+
+/** Repas dont les objectifs sont fixés à la main (grammes, kcal) dans le type de journée. */
+const fixedMeal = (split: MealSplit, slot: MealSlot) =>
+  !!split.macros?.[slot as MealSplitSlot];
 
 function Day({
   date,
@@ -242,7 +247,7 @@ function Day({
         onToggle={() => setDetails(!details)}
         header={typeHeader}
       >
-        <DayTargetsDetail progress={progress} targets={targets} split={split} rationale={type?.rationale ?? null} />
+        <DayTargetsDetail progress={progress} rationale={type?.rationale ?? null} />
         {comparison && comparison.hasPlan ? (
           <View className="gap-s4">
             <Text variant="label">Prévu et réel</Text>
@@ -320,10 +325,30 @@ function Day({
                 }
               />
             </View>
+            {mt || items.length ? (
+              <Chevron
+                expanded={open}
+                label={open ? `Masquer les objectifs du ${title.toLowerCase()}` : `Afficher les objectifs du ${title.toLowerCase()}`}
+                onPress={() => setExplained(open ? null : key)}
+              />
+            ) : null}
             {open ? (
-              <View className="gap-s8">
+              // Objectifs détaillés du repas avec leurs zones (demande de Remi du 08/12/2026).
+              <View className="gap-s12">
+                {mp && mt ? (
+                  <>
+                    <Text variant="label">
+                      Objectifs du repas{' '}
+                      {fixedMeal(split, m.slot)
+                        ? '(fixés par toi)'
+                        : `(${split[m.slot as keyof typeof split] as number} % du jour)`}
+                    </Text>
+                    <TargetZoneList progress={mp} />
+                  </>
+                ) : items.length ? (
+                  <MacroTotals totals={t} compact />
+                ) : null}
                 {detail && mp ? <MealScoreExplanation detail={detail} progress={mp} /> : null}
-                {mp ? <MealGauges progress={mp} /> : items.length ? <MacroTotals totals={t} compact /> : null}
               </View>
             ) : null}
             {items.map((e) => (

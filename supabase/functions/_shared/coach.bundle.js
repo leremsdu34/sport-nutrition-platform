@@ -859,11 +859,11 @@ var hydrationInputSchema = z4.object({
   local_date: isoDate2,
   volume_ml: z4.number().int().min(10).max(5e3)
 });
-var mealMacrosSchema = z4.object({
-  p: z4.number().min(0).max(300),
-  c: z4.number().min(0).max(600),
-  f: z4.number().min(0).max(200)
-});
+var grams = (max) => z4.number().min(0).max(max);
+var mealMacrosSchema = z4.union([
+  z4.tuple([grams(300), grams(600), grams(200)]),
+  z4.tuple([grams(300), grams(600), grams(200), z4.number().int().min(1).max(5e3)])
+]);
 var dayTypeInputSchema = z4.object({
   name: z4.string().trim().min(1, "Donne un nom").max(40),
   category: z4.enum(DAY_CATEGORIES),
@@ -884,7 +884,7 @@ var dayTypeInputSchema = z4.object({
     lunch: z4.number().int().min(0).max(100),
     snack: z4.number().int().min(0).max(100),
     dinner: z4.number().int().min(0).max(100),
-    /** Objectifs fixés en grammes par repas (p protéines, c glucides, f lipides), facultatifs. */
+    /** Objectifs fixés par repas (grammes, kcal facultatives), facultatifs. */
     macros: z4.object({
       breakfast: mealMacrosSchema.optional(),
       lunch: mealMacrosSchema.optional(),
@@ -2092,22 +2092,22 @@ var round = (v, d) => {
   const f = 10 ** d;
   return Math.round((v + Number.EPSILON) * f) / f;
 };
-function scaleNutrients(per1003, grams) {
-  if (!Number.isFinite(grams) || grams < 0) throw new RangeError("quantit\xE9 invalide");
+function scaleNutrients(per1003, grams2) {
+  if (!Number.isFinite(grams2) || grams2 < 0) throw new RangeError("quantit\xE9 invalide");
   const out = emptyNutrients();
   for (const k of CORE_NUTRIENTS) {
     const v = per1003[k];
-    out[k] = v === null ? null : round(v * grams / 100, DECIMALS[k]);
+    out[k] = v === null ? null : round(v * grams2 / 100, DECIMALS[k]);
   }
   for (const k of MICRONUTRIENTS) {
     const v = per1003.micros[k];
-    if (v !== void 0) out.micros[k] = round(v * grams / 100, MICRO_DECIMALS);
+    if (v !== void 0) out.micros[k] = round(v * grams2 / 100, MICRO_DECIMALS);
   }
   return out;
 }
-function per100From(total, grams) {
-  if (!(grams > 0)) throw new RangeError("poids nul");
-  return scaleNutrients(total, 100 * 100 / grams);
+function per100From(total, grams2) {
+  if (!(grams2 > 0)) throw new RangeError("poids nul");
+  return scaleNutrients(total, 100 * 100 / grams2);
 }
 function emptyTotals() {
   return { ...emptyNutrients(), incomplete: [], count: 0 };
@@ -2372,12 +2372,12 @@ function recipeAsFood(nutrition) {
 }
 
 // packages/nutrition-engine/src/lines.ts
-function foodLineNutrients(food, grams) {
-  return scaleNutrients(nutrientsOf(food), grams);
+function foodLineNutrients(food, grams2) {
+  return scaleNutrients(nutrientsOf(food), grams2);
 }
-function recipeLineNutrients(recipe, grams) {
+function recipeLineNutrients(recipe, grams2) {
   const per1003 = recipeAsFood(recipe);
-  return per1003 ? foodLineNutrients(per1003, grams) : null;
+  return per1003 ? foodLineNutrients(per1003, grams2) : null;
 }
 
 // packages/nutrition-engine/src/aggregate.ts
@@ -2676,16 +2676,17 @@ function nutritionReview(days, entries) {
 // packages/nutrition-engine/src/meals.ts
 var MEAL_SPLIT_SLOTS = ["breakfast", "lunch", "snack", "dinner"];
 var DEFAULT_MEAL_SPLIT = { breakfast: 25, lunch: 35, snack: 10, dinner: 30 };
-var mealMacrosKcal = (m) => Math.round(4 * m.p + 4 * m.c + 9 * m.f);
+var macrosKcal = (m) => Math.round(4 * m.p + 4 * m.c + 9 * m.f);
+var mealMacrosKcal = (m) => m.k != null && m.k > 0 ? Math.round(m.k) : macrosKcal(m);
 var okGrams = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1e3;
+var okKcal = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 5e3;
 function mealMacrosOf(raw) {
   const out = {};
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;
   for (const s of MEAL_SPLIT_SLOTS) {
     const m = raw[s];
-    if (typeof m !== "object" || m === null) continue;
-    const { p, c, f } = m;
-    if (okGrams(p) && okGrams(c) && okGrams(f)) out[s] = { p, c, f };
+    const [p, c, f, k] = Array.isArray(m) ? m : typeof m === "object" && m !== null ? [m.p, m.c, m.f, m.k] : [];
+    if (okGrams(p) && okGrams(c) && okGrams(f)) out[s] = { p, c, f, k: okKcal(k) ? k : null };
   }
   return out;
 }

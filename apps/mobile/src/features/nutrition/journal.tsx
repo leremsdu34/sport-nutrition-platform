@@ -1,12 +1,4 @@
-import {
-  MEAL_SPLIT_SLOTS,
-  mealMacrosKcal,
-  targetZones,
-  type DayTargets,
-  type MealSplit,
-  type TargetProgress,
-  type TargetZone,
-} from '@tandem/nutrition-engine';
+import { targetZones, type TargetProgress, type TargetZone } from '@tandem/nutrition-engine';
 import { Card, Icon, semantic, Text, type IconName } from '@tandem/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, View } from 'react-native';
@@ -14,7 +6,6 @@ import Svg, { Circle } from 'react-native-svg';
 
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 
-import { mealSlotLabels } from './labels';
 
 const n = (v: number) => Math.round(v).toLocaleString('fr-FR');
 
@@ -373,49 +364,55 @@ const dec = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 
 
 /**
  * Objectifs du jour en détail (zone dépliable, demande de Remi du 08/12/2026) : pour chaque
- * macro, l'objectif, la zone visée, ce qui est noté et où on en est ; puis la part de chaque
- * repas et la note du type de journée.
+ * macro, l'objectif, la zone visée, ce qui est noté et où on en est ; puis la note du type de
+ * journée. Les objectifs de chaque repas se déplient sous le repas.
  */
 export function DayTargetsDetail({
   progress,
-  targets,
-  split,
   rationale,
 }: {
   progress: readonly TargetProgress[];
-  targets: DayTargets | null;
-  split: MealSplit;
   rationale?: string | null;
 }) {
   const zones = targetZones(progress);
   if (!zones.length)
     return <Text variant="caption">Aucun objectif pour ce type de journée : ajoute-les dans Types de journée.</Text>;
-  const kcal = targets?.energy_kcal ?? null;
-  // Repas fixés en grammes affichés même sans objectif d'énergie du jour.
-  const showMeals = !!kcal || !!split.macros;
   return (
     <View className="gap-s12">
       <Text variant="label">Objectifs du jour et zones visées</Text>
-      {zones.map((z) => (
-        <ZoneRow key={z.key} z={z} />
-      ))}
-      {showMeals ? (
-        <View className="gap-s4">
-          <Text variant="label">Objectifs par repas</Text>
-          {MEAL_SPLIT_SLOTS.map((s) => {
-            const m = split.macros?.[s];
-            return (
-              <Text key={s} variant="caption">
-                {m
-                  ? `${mealSlotLabels[s]} : ${dec(m.p)} g de protéines · ${dec(m.c)} g de glucides · ${dec(m.f)} g de lipides (${n(mealMacrosKcal(m))} kcal)`
-                  : `${mealSlotLabels[s]} : ${split[s]} %${kcal ? ` (${n((kcal * split[s]) / 100)} kcal)` : ''}`}
-              </Text>
-            );
-          })}
-        </View>
-      ) : null}
+      <TargetZoneList progress={progress} />
       {rationale ? <Text variant="caption">{rationale}</Text> : null}
     </View>
+  );
+}
+
+/** Une ligne par objectif : noté / objectif, barre avec la zone visée en fond, où on en est. */
+export function TargetZoneList({ progress }: { progress: readonly TargetProgress[] }) {
+  return (
+    <View className="gap-s12">
+      {targetZones(progress).map((z) => (
+        <ZoneRow key={z.key} z={z} />
+      ))}
+    </View>
+  );
+}
+
+/** Flèche pour déplier ou replier un détail. */
+export function Chevron({ expanded, label, onPress }: { expanded: boolean; label: string; onPress: () => void }) {
+  const scheme = useThemeScheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ expanded }}
+      onPress={onPress}
+      hitSlop={8}
+      className="min-h-[28px] items-center justify-center active:opacity-80"
+    >
+      <View style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}>
+        <Icon name="chevron" size={18} color={semantic['ink-2'][scheme]} />
+      </View>
+    </Pressable>
   );
 }
 

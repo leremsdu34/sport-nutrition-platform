@@ -11,37 +11,55 @@ import type { NutrientValues } from '@tandem/domain';
 export const MEAL_SPLIT_SLOTS = ['breakfast', 'lunch', 'snack', 'dinner'] as const satisfies readonly MealSlot[];
 export type MealSplitSlot = (typeof MEAL_SPLIT_SLOTS)[number];
 /**
- * Objectifs fixés en grammes pour un repas (demande de Remi du 08/12/2026) : p = protéines,
- * c = glucides, f = lipides. Rangés dans `meal_split.macros` (clés courtes : la colonne est
- * limitée à 512 octets). Ils priment sur la part en % ; l'énergie du repas en découle
- * (4 kcal/g de protéines et de glucides, 9 kcal/g de lipides).
+ * Objectifs fixés pour un repas (demande de Remi du 08/12/2026) : p = protéines, c = glucides,
+ * f = lipides, en grammes ; k = kcal, facultatif (sinon 4 kcal/g de protéines et de glucides,
+ * 9 kcal/g de lipides). Ils priment sur la part en %. En base, dans `meal_split.macros`, chaque
+ * repas est un tableau [p, c, f, k] (la colonne est limitée à 512 octets : 432 au pire ainsi).
  */
 export interface MealMacros {
   p: number;
   c: number;
   f: number;
+  k?: number | null;
 }
 export type MealMacroTargets = Partial<Record<MealSplitSlot, MealMacros>>;
 export type MealSplit = Record<MealSplitSlot, number> & { macros?: MealMacroTargets };
 
 export const DEFAULT_MEAL_SPLIT: MealSplit = { breakfast: 25, lunch: 35, snack: 10, dinner: 30 };
 
-/** kcal d'un repas fixé en grammes. */
-export const mealMacrosKcal = (m: MealMacros) => Math.round(4 * m.p + 4 * m.c + 9 * m.f);
+/** kcal calculées à partir des grammes. */
+export const macrosKcal = (m: Pick<MealMacros, 'p' | 'c' | 'f'>) => Math.round(4 * m.p + 4 * m.c + 9 * m.f);
+/** kcal d'un repas fixé : celles saisies, sinon calculées à partir des grammes. */
+export const mealMacrosKcal = (m: MealMacros) => (m.k != null && m.k > 0 ? Math.round(m.k) : macrosKcal(m));
 
 const okGrams = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1000;
+const okKcal = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 5000;
 
-/** Objectifs en grammes lus en base, repas par repas (un repas incomplet est ignoré). */
+/** Objectifs fixés lus en base, repas par repas (un repas incomplet est ignoré). */
 export function mealMacrosOf(raw: unknown): MealMacroTargets {
   const out: MealMacroTargets = {};
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out;
   for (const s of MEAL_SPLIT_SLOTS) {
     const m = (raw as Record<string, unknown>)[s];
-    if (typeof m !== 'object' || m === null) continue;
-    const { p, c, f } = m as Record<string, unknown>;
-    if (okGrams(p) && okGrams(c) && okGrams(f)) out[s] = { p, c, f };
+    const [p, c, f, k] = Array.isArray(m)
+      ? m
+      : typeof m === 'object' && m !== null
+        ? [(m as MealMacros).p, (m as MealMacros).c, (m as MealMacros).f, (m as MealMacros).k]
+        : [];
+    if (okGrams(p) && okGrams(c) && okGrams(f)) out[s] = { p, c, f, k: okKcal(k) ? k : null };
   }
   return out;
+}
+
+/** Forme enregistrée en base : [p, c, f] ou [p, c, f, k]. */
+export type MealMacrosJson = [number, number, number] | [number, number, number, number];
+export function mealMacrosToJson(m: MealMacroTargets): Partial<Record<MealSplitSlot, MealMacrosJson>> {
+  return Object.fromEntries(
+    MEAL_SPLIT_SLOTS.flatMap((s) => {
+      const x = m[s];
+      return x ? [[s, (x.k != null ? [x.p, x.c, x.f, x.k] : [x.p, x.c, x.f]) as MealMacrosJson]] : [];
+    }),
+  );
 }
 
 /** Répartition déduite des objectifs en grammes, quand les 4 repas en ont (total 100 %). */
@@ -93,7 +111,7 @@ export function mealTargets(day: DayTargets | null, split: MealSplit, slot: Meal
   };
 }
 
-/** Objectifs d'un repas fixé en grammes (les fibres suivent la part du repas). */
+/** Objectifs d'un repas fixé (les fibres suivent la part du repas). */
 function fixedMealTargets(m: MealMacros, fiber: number | null): DayTargets {
   return { energy_kcal: mealMacrosKcal(m), protein_g: m.p, carbs_g: m.c, fat_g: m.f, fiber_g: fiber };
 }
