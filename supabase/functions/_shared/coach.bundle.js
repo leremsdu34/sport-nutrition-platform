@@ -1665,10 +1665,26 @@ function createNutritionService(client) {
         await client.from("food_favorites").delete().eq("food_item_id", foodItemId).then(unwrap4);
       }
     },
-    /** Aliments récemment saisis, du plus récent au plus ancien, sans doublon. */
-    async recentFoodIds(limit = 20) {
-      const rows = await client.from("food_entries").select("food_item_id").not("food_item_id", "is", null).order("created_at", { ascending: false }).limit(200).then(unwrap4);
-      return uniq(rows.map((r) => r.food_item_id)).slice(0, limit);
+    /**
+     * Aliments récemment saisis, du plus récent au plus ancien, sans doublon, avec la dernière
+     * quantité notée pour les ressaisir d'un geste (demande de Remi du 08/12/2026).
+     */
+    async recentFoods(limit = 20) {
+      const rows = await client.from("food_entries").select("food_item_id, quantity, unit, portion_label").not("food_item_id", "is", null).order("created_at", { ascending: false }).limit(200).then(unwrap4);
+      const seen = /* @__PURE__ */ new Set();
+      const out = [];
+      for (const r of rows) {
+        if (!r.food_item_id || seen.has(r.food_item_id)) continue;
+        seen.add(r.food_item_id);
+        out.push({
+          foodItemId: r.food_item_id,
+          quantity: Number(r.quantity),
+          unit: r.unit,
+          portionLabel: r.portion_label
+        });
+        if (out.length >= limit) break;
+      }
+      return out;
     },
     // ---------- Journal ----------
     async listEntries(from, to) {
