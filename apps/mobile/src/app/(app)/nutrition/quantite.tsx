@@ -200,9 +200,9 @@ function Editor({
     <>
       <SourceSummary source={source} />
       <Card className="gap-s12">
-        {/* Quantité compacte à droite, validée par le « + » : rien à faire défiler (demande de Remi du 08/12/2026). */}
+        {/* Unités puis quantité collée à elles ; « + » seul à droite pour valider, rien à faire défiler (demande de Remi du 08/12/2026). */}
         <View className="flex-row items-center gap-s8">
-          <View className="flex-1 flex-row flex-wrap gap-s8" accessibilityLabel="Unité">
+          <View className="flex-1 flex-row flex-wrap items-center gap-s8">
             {units.map((u) => (
               <ChoiceChip
                 key={u}
@@ -215,17 +215,17 @@ function Editor({
                 }}
               />
             ))}
+            <TextInput
+              accessibilityLabel={`Quantité en ${unitText}`}
+              value={qText}
+              onChangeText={setQText}
+              keyboardType="decimal-pad"
+              returnKeyType="done"
+              onSubmitEditing={save}
+              selectTextOnFocus
+              className="min-h-touch w-[84px] rounded-control border border-line bg-surface px-s8 text-center font-sans text-body text-ink"
+            />
           </View>
-          <TextInput
-            accessibilityLabel={`Quantité en ${unitText}`}
-            value={qText}
-            onChangeText={setQText}
-            keyboardType="decimal-pad"
-            returnKeyType="done"
-            onSubmitEditing={save}
-            selectTextOnFocus
-            className="min-h-touch w-[84px] rounded-control border border-line bg-surface px-s8 text-center font-sans text-body text-ink"
-          />
           {pending ? (
             <View className="h-[44px] w-[44px] items-center justify-center">
               <ActivityIndicator accessibilityLabel="Enregistrement" />
