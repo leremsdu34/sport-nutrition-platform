@@ -162,6 +162,13 @@ export const hydrationInputSchema = z.object({
 export type HydrationInput = z.infer<typeof hydrationInputSchema>;
 
 /** Type de journée : objectifs fixés par l'utilisateur ou validés depuis une proposition du moteur. */
+/** Objectifs fixés d'un repas : [protéines g, glucides g, lipides g] ou avec les kcal en 4e. */
+const grams = (max: number) => z.number().min(0).max(max);
+const mealMacrosSchema = z.union([
+  z.tuple([grams(300), grams(600), grams(200)]),
+  z.tuple([grams(300), grams(600), grams(200), z.number().int().min(1).max(5000)]),
+]);
+
 export const dayTypeInputSchema = z
   .object({
     name: z.string().trim().min(1, 'Donne un nom').max(40),
@@ -184,6 +191,15 @@ export const dayTypeInputSchema = z
         lunch: z.number().int().min(0).max(100),
         snack: z.number().int().min(0).max(100),
         dinner: z.number().int().min(0).max(100),
+        /** Objectifs fixés par repas (grammes, kcal facultatives), facultatifs. */
+        macros: z
+          .object({
+            breakfast: mealMacrosSchema.optional(),
+            lunch: mealMacrosSchema.optional(),
+            snack: mealMacrosSchema.optional(),
+            dinner: mealMacrosSchema.optional(),
+          })
+          .optional(),
       })
       .refine((m) => m.breakfast + m.lunch + m.snack + m.dinner === 100, {
         message: 'La répartition entre les repas doit faire 100 %',

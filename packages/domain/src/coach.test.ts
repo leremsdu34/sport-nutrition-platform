@@ -37,6 +37,13 @@ const plansSql = readFileSync(
   ),
   'utf8',
 );
+// Puis par celle du coach unique de l'onglet Coach (coach 'global').
+const globalSql = readFileSync(
+  fileURLToPath(
+    new URL('../../../supabase/migrations/20261220203000_coach_global.sql', import.meta.url),
+  ),
+  'utf8',
+);
 const quoted = (s: string) => [...s.matchAll(/'([^']+)'/g)].map((x) => x[1] as string);
 function checkValues(column: string): string[] {
   const m = new RegExp(`check \\(${column} in \\(([^)]*)`, 'i').exec(sql);
@@ -45,7 +52,11 @@ function checkValues(column: string): string[] {
 }
 
 describe('listes contrôlées ↔ migration du coach', () => {
-  it('coachs', () => expect(checkValues('coach')).toEqual([...COACH_KINDS]));
+  it('coachs', () => {
+    expect(checkValues('coach')).toEqual(['nutrition', 'sport']);
+    const m = /coach_conversations_coach_check\s+check \(coach in \(([^)]*)/i.exec(globalSql);
+    expect(quoted(m?.[1] ?? '')).toEqual([...COACH_KINDS]);
+  });
   it('types de proposition', () => {
     const m = /check \(kind in \(([^)]*)/i.exec(sportSql);
     expect(quoted(m?.[1] ?? '')).toEqual(PROPOSAL_KINDS.filter((k) => k !== 'nutrition_plan'));
@@ -127,7 +138,9 @@ describe('coach repas : relance de l’analyse', () => {
     const base = { versions: 2, analyzedAt, lastEntryAt: entry };
     expect(mealBriefDue({ ...base, now: after })).toBe(true);
     expect(mealBriefDue({ ...base, now: after - 1000 })).toBe(false);
-    expect(mealBriefDue({ ...base, lastEntryAt: '2026-12-05T11:00:00.000Z', now: after })).toBe(false);
+    expect(mealBriefDue({ ...base, lastEntryAt: '2026-12-05T11:00:00.000Z', now: after })).toBe(
+      false,
+    );
     expect(mealBriefDue({ ...base, versions: MEAL_BRIEF_MAX_PER_DAY, now: after })).toBe(false);
   });
 });

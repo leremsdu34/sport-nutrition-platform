@@ -2,7 +2,8 @@ import type { CoachToolbox } from './nutrition-coach/loop';
 import type { ToolDefinition } from './nutrition-coach/tools';
 
 /**
- * Chaque coach gère l'alimentation ET l'entraînement : le coach alimentaire peut aussi créer,
+ * Chaque coach gère l'alimentation ET l'entraînement (spécialisé dans les deux domaines, demande
+ * de Remi du 08/12/2026) : le coach alimentaire peut aussi créer,
  * modifier ou annuler des séances (propose_training_change), et le coach sportif préparer les
  * repas assortis au programme (propose_nutrition_plan). Chacun garde sa spécialité (prompt,
  * lectures d'office, contrôle des chiffres) et emprunte à l'autre les outils listés ici, avec
@@ -12,6 +13,7 @@ import type { ToolDefinition } from './nutrition-coach/tools';
 /** Outils du coach sportif prêtés au coach alimentaire. */
 export const TRAINING_TOOLS_FOR_NUTRITION = [
   'get_training_status',
+  'get_recovery_data',
   'get_training_calendar',
   'get_training_history',
   'get_exercise_library',
@@ -20,6 +22,10 @@ export const TRAINING_TOOLS_FOR_NUTRITION = [
 
 /** Outils du coach alimentaire prêtés au coach sportif. */
 export const NUTRITION_TOOLS_FOR_SPORT = [
+  'get_meal_analysis',
+  'get_food_diary',
+  'get_weekly_nutrition_summary',
+  'get_body_composition',
   'get_nutrition_plan',
   'get_nutrition_library',
   'get_nutrition_targets',

@@ -17,7 +17,7 @@ import {
   type CoachMemoryInput,
   type CoachMessageRequest,
 } from '@tandem/validation';
-import { addDays } from '@tandem/domain';
+import { addDays, coachDayTitle } from '@tandem/domain';
 import type { TandemClient } from './client';
 
 type Tables = Database['public']['Tables'];
@@ -65,21 +65,40 @@ function unwrap<T>({ data, error }: { data: T; error: unknown }): T {
  */
 export function createCoachService(client: TandemClient) {
   return {
+    /** Conversations d'un coach, ou de tous les coachs (null). */
     async listConversations(
-      coach: CoachKind = 'nutrition',
+      coach: CoachKind | null = 'nutrition',
       limit = 30,
     ): Promise<CoachConversationRow[]> {
+      let q = client.from('coach_conversations').select('*');
+      if (coach) q = q.eq('coach', coach);
       return (
-        (await client
-          .from('coach_conversations')
-          .select('*')
-          .eq('coach', coach)
+        (await q
           // Les synthèses du jour (Accueil) ne s'empilent pas dans l'historique du coach.
           .neq('origin', 'auto_daily')
           .order('last_message_at', { ascending: false })
           .limit(limit)
           .then(unwrap)) as CoachConversationRow[]
       );
+    },
+    /**
+     * Échange sur une journée ouvert depuis la carte du coach (écran Nutrition ou Sport) :
+     * conversation titrée « Journée du … » par le serveur, la plus récente.
+     */
+    async findDayConversation(
+      coach: CoachKind,
+      date: string,
+    ): Promise<CoachConversationRow | null> {
+      const rows = (await client
+        .from('coach_conversations')
+        .select('*')
+        .eq('coach', coach)
+        .eq('origin', 'user')
+        .eq('title', coachDayTitle(date))
+        .order('last_message_at', { ascending: false })
+        .limit(1)
+        .then(unwrap)) as CoachConversationRow[];
+      return rows[0] ?? null;
     },
     /** Bilans automatiques d'une semaine (un par coach au plus). */
     async listAutoReviews(week: string): Promise<CoachConversationRow[]> {

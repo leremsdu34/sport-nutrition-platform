@@ -118,9 +118,9 @@ export function useFavoriteIds() {
   return useQuery({ queryKey: nutritionKeys.favorites, queryFn: () => s!.listFavoriteIds(), enabled: on(s) });
 }
 
-export function useRecentIds() {
+export function useRecentFoods() {
   const s = useNutritionService();
-  return useQuery({ queryKey: nutritionKeys.recents, queryFn: () => s!.recentFoodIds(), enabled: on(s) });
+  return useQuery({ queryKey: nutritionKeys.recents, queryFn: () => s!.recentFoods(), enabled: on(s) });
 }
 
 export function useEntries(from: string, to: string) {

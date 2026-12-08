@@ -1,10 +1,11 @@
-import type { TargetProgress } from '@tandem/nutrition-engine';
+import { targetZones, type TargetProgress, type TargetZone } from '@tandem/nutrition-engine';
 import { Card, Icon, semantic, Text, type IconName } from '@tandem/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
+
 
 const n = (v: number) => Math.round(v).toLocaleString('fr-FR');
 
@@ -347,6 +348,118 @@ export function ThinBar({ ratio }: { ratio: number }) {
         className="h-full rounded-pill bg-nutrition"
         style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }}
       />
+    </View>
+  );
+}
+
+const zoneName: Record<TargetZone['key'], string> = {
+  energy_kcal: 'Énergie',
+  protein_g: 'Protéines',
+  carbs_g: 'Glucides',
+  fat_g: 'Lipides',
+  fiber_g: 'Fibres',
+};
+const zoneTone: Record<TargetZone['key'], string> = { energy_kcal: 'bg-nutrition', ...macroTone };
+const dec = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+
+/**
+ * Objectifs du jour en détail (zone dépliable, demande de Remi du 08/12/2026) : pour chaque
+ * macro, l'objectif, la zone visée, ce qui est noté et où on en est ; puis la note du type de
+ * journée. Les objectifs de chaque repas se déplient sous le repas.
+ */
+export function DayTargetsDetail({
+  progress,
+  rationale,
+}: {
+  progress: readonly TargetProgress[];
+  rationale?: string | null;
+}) {
+  const zones = targetZones(progress);
+  if (!zones.length)
+    return <Text variant="caption">Aucun objectif pour ce type de journée : ajoute-les dans Types de journée.</Text>;
+  return (
+    <View className="gap-s12">
+      <Text variant="label">Objectifs du jour et zones visées</Text>
+      <TargetZoneList progress={progress} />
+      {rationale ? <Text variant="caption">{rationale}</Text> : null}
+    </View>
+  );
+}
+
+/** Une ligne par objectif : noté / objectif, barre avec la zone visée en fond, où on en est. */
+export function TargetZoneList({ progress }: { progress: readonly TargetProgress[] }) {
+  return (
+    <View className="gap-s12">
+      {targetZones(progress).map((z) => (
+        <ZoneRow key={z.key} z={z} />
+      ))}
+    </View>
+  );
+}
+
+/** Flèche pour déplier ou replier un détail. */
+export function Chevron({ expanded, label, onPress }: { expanded: boolean; label: string; onPress: () => void }) {
+  const scheme = useThemeScheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ expanded }}
+      onPress={onPress}
+      hitSlop={8}
+      className="min-h-[28px] items-center justify-center active:opacity-80"
+    >
+      <View style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}>
+        <Icon name="chevron" size={18} color={semantic['ink-2'][scheme]} />
+      </View>
+    </Pressable>
+  );
+}
+
+function ZoneRow({ z }: { z: TargetZone }) {
+  const unit = z.key === 'energy_kcal' ? 'kcal' : 'g';
+  const fmt = (v: number) => (z.key === 'energy_kcal' ? n(v) : dec(v));
+  // Échelle de la barre : jusqu'à la borne haute (ou 130 % de l'objectif), dépassement compris.
+  const scale = Math.max(z.high ?? z.target * 1.3, z.consumed ?? 0) * 1.05;
+  const pct = (v: number) => `${Math.max(0, Math.min(1, v / scale)) * 100}%` as const;
+  const consumed = z.consumed ?? 0;
+  const zoneText = z.high === null ? `au moins ${fmt(z.low)}` : `${fmt(z.low)} – ${fmt(z.high)}`;
+  const status =
+    z.status === 'in'
+      ? 'dans la zone'
+      : z.status === 'below'
+        ? `il manque ${n(Math.max(0, z.low - consumed))} ${unit}`
+        : z.status === 'above'
+          ? `${n(consumed - (z.high ?? z.target))} ${unit} au-delà`
+          : 'valeurs incomplètes';
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${zoneName[z.key]} : objectif ${fmt(z.target)} ${unit}, zone ${zoneText} ${unit}, noté ${fmt(consumed)} ${unit}, ${status}`}
+      className="gap-s4"
+    >
+      <View className="flex-row items-baseline justify-between gap-s8">
+        <Text variant="label" className="text-ink">
+          {zoneName[z.key]}
+        </Text>
+        <Text variant="caption">
+          {n(consumed)} / {n(z.target)} {unit}
+        </Text>
+      </View>
+      <View className="h-[8px] w-full overflow-hidden rounded-pill bg-surface-2">
+        {/* Zone visée en fond, puis la quantité notée. */}
+        <View
+          className="absolute h-full bg-nutrition/15"
+          style={{
+            left: pct(z.low),
+            width: `${(Math.min(1, (z.high ?? scale) / scale) - Math.min(1, z.low / scale)) * 100}%`,
+          }}
+        />
+        <View className={`h-full rounded-pill ${zoneTone[z.key]}`} style={{ width: pct(consumed) }} />
+      </View>
+      <Text variant="caption">
+        Zone visée {zoneText} {unit} · {status}
+      </Text>
     </View>
   );
 }

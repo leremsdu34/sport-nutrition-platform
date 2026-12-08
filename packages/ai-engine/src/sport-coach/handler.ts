@@ -47,7 +47,7 @@ export function createSportCoachHandler(deps: CoachHandlerDeps) {
     system: SPORT_COACH_SYSTEM,
     tools: SPORT_WITH_NUTRITION_TOOLS,
     // Le coach sportif prépare aussi les repas assortis au programme (outils du coach alimentaire).
-    createToolbox: ({ client, userId, today, saveProposal }) =>
+    createToolbox: ({ client, userId, today, localTime, focusDate, saveProposal }) =>
       combineToolboxes(
         createSportToolbox({
           data: (deps.createSportData ?? createSupabaseSportData)(client, userId),
@@ -58,6 +58,8 @@ export function createSportCoachHandler(deps: CoachHandlerDeps) {
           createToolbox({
             data: (deps.createData ?? createSupabaseCoachData)(client, userId),
             today,
+            localTime,
+            focusDate,
             saveProposal,
           }),
         NUTRITION_TOOLS_FOR_SPORT,

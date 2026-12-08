@@ -10,6 +10,7 @@ import {
   briefMaxPerDay,
   COACH_BRIEF_COACH,
   coachBriefTitle,
+  coachDayTitle,
   type CoachBrief,
   type CoachErrorCode,
   type CoachKind,
@@ -212,17 +213,47 @@ export function briefContext(
     .join('\n');
 }
 
+/**
+ * Bilan d'une journée demandé depuis l'écran Nutrition (demande de Remi du 08/12/2026) : les
+ * aliments mis en lien avec les objectifs du jour et avec l'entraînement (type, horaire), et
+ * des améliorations précises (aliment, grammes, repas).
+ */
+export function dayReviewInstructions(day: string, today: string): string {
+  return [
+    `Bilan de la journée du ${day}${day === today ? ' (aujourd’hui, journée en cours)' : ''}, demandé depuis l’écran Nutrition. get_meal_analysis de ce jour est déjà lu : repas et aliments notés, objectifs du jour par macro, type de journée, séances avec leur heure, leur type et leur intensité.`,
+    'Écris trois parties courtes en texte simple (pas de gras), chacune commençant par son titre seul sur sa ligne :',
+    '« Objectifs : » puis 1 à 2 phrases : énergie, protéines, glucides et lipides consommés par rapport aux objectifs du jour, avec les chiffres de l’outil, et le repas ou l’aliment précis qui explique le plus gros écart.',
+    '« Entraînement : » puis 1 à 2 phrases : la séance du jour (type, heure, durée, intensité) et si les repas l’ont bien encadrée (glucides faciles 2 à 3 h avant, glucides et protéines après) et si le type de journée lui correspondait. Sans séance ce jour-là, dis-le et juge la journée comme un jour de repos.',
+    '« À améliorer : » puis 2 ou 3 lignes qui commencent par « - », chacune avec le repas concerné, un aliment précis et sa quantité en grammes (« - Au déjeuner, 150 g de riz cuit à la place de 80 g, 2 h avant ta séance »), pour une journée semblable ; vérifie un total avec calculate_nutrition_summary avant de le citer.',
+    day === today
+      ? 'Journée en cours : ajoute dans « À améliorer » ce qu’il reste à manger aujourd’hui si un repas est encore à venir (next_meal).'
+      : '',
+    'Rien de noté ce jour-là : dis-le simplement et rappelle les objectifs du jour, sans reproche. Pas de carte de proposition, pas de question à la fin.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** Journée affichée dont parle l'utilisateur (écran Nutrition), si ce n'est pas aujourd'hui. */
+export function dayFocusContext(day: string, today: string): string {
+  return day === today
+    ? ''
+    : `L’utilisateur regarde la journée du ${day} (jour passé) sur l’écran Nutrition et te parle de cette journée-là : get_meal_analysis de ce jour est déjà lu. Appuie-toi dessus (repas, objectifs, séances) ; pour un conseil, vise une journée semblable ou les jours qui viennent, avec des aliments précis et leurs grammes.`;
+}
+
 /** Contexte volatil du tour (message système après le message de l'utilisateur). */
 export function turnContext(
   today: string,
-  req: Pick<CoachMessageRequest, 'screen' | 'preset'>,
+  req: Pick<CoachMessageRequest, 'screen' | 'preset' | 'day'>,
 ): string {
   const d = new Date(`${today}T12:00:00Z`);
   const lines = [
     `Aujourd’hui : ${WEEKDAYS[d.getUTCDay()]} ${today} (date locale de l’utilisateur).`,
   ];
   if (req.screen) lines.push(`L’utilisateur écrit depuis l’écran « ${req.screen} ».`);
-  if (req.preset === 'daily_review') {
+  if (req.preset === 'daily_review' && req.screen === 'nutrition') {
+    lines.push(dayReviewInstructions(req.day ?? today, today));
+  } else if (req.preset === 'daily_review') {
     lines.push(
       'Bilan du jour demandé : lis les objectifs et le journal du jour (et la séance), puis résume en quelques points ce qui va bien et une piste concrète pour la suite de la journée ou demain.',
     );
@@ -245,15 +276,19 @@ export interface CoachSpec {
     userId: string;
     today: string;
     localTime: string | null;
+    /** Journée dont parle l'utilisateur (écran Nutrition), aujourd'hui par défaut. */
+    focusDate: string | null;
     saveProposal(p: NewProposal): Promise<string>;
   }): CoachToolbox;
-  context(today: string, req: Pick<CoachMessageRequest, 'screen' | 'preset'>): string;
+  context(today: string, req: Pick<CoachMessageRequest, 'screen' | 'preset' | 'day'>): string;
   /** Profil du contrôle des chiffres (nutrition par défaut). */
   numberGuard?: NumberGuardProfile;
   /** Outils dont l'appel fait passer le contrôle des chiffres au profil sport. */
   sessionTools?: readonly string[];
   /** Lectures jointes d'office au contexte (voir runCoachTurn). */
   prefetch?: readonly string[];
+  /** Appels au modèle au plus par tour (10 par défaut). */
+  maxModelCalls?: number;
 }
 
 /** Outils du coach alimentaire, plus ceux du programme sportif. */
@@ -269,12 +304,13 @@ export function createNutritionCoachHandler(deps: CoachHandlerDeps) {
     system: NUTRITION_COACH_SYSTEM,
     tools: NUTRITION_WITH_TRAINING_TOOLS,
     // Le coach alimentaire programme aussi les séances (outils du coach sportif).
-    createToolbox: ({ client, userId, today, localTime, saveProposal }) =>
+    createToolbox: ({ client, userId, today, localTime, focusDate, saveProposal }) =>
       combineToolboxes(
         createToolbox({
           data: (deps.createData ?? createSupabaseCoachData)(client, userId),
           today,
           localTime,
+          focusDate,
           saveProposal,
         }),
         () =>
@@ -352,12 +388,16 @@ const PROPOSAL_STATUS_LABELS: Record<ProposalStatus, string> = {
 };
 const OTHER_COACH: Record<CoachKind, { name: string; read: string }> = {
   nutrition: {
-    name: 'coach sportif',
+    name: 'coach sportif ou du coach de l’onglet Coach',
     read: 'Lis le calendrier sportif (get_training_schedule, get_nutrition_plan) et propose d’adapter le plan alimentaire si utile.',
   },
   sport: {
-    name: 'coach alimentaire',
+    name: 'coach alimentaire ou du coach de l’onglet Coach',
     read: 'Tiens-en compte (types de journée, glucides) dans tes séances ; le détail se lit dans get_training_calendar.',
+  },
+  global: {
+    name: 'coach de l’écran Nutrition ou de l’écran Sport',
+    read: 'Tiens-en compte : le détail se lit dans get_training_calendar et get_nutrition_plan.',
   },
 };
 
@@ -493,6 +533,10 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
     const timeZone = (profile as { timezone?: string } | null)?.timezone ?? 'Europe/Paris';
     const today = localDate(at, timeZone);
     const time = localTime(at, timeZone);
+    // Journée affichée (écran Nutrition) : aujourd'hui ou un jour passé (60 jours au plus).
+    if (body.day && (body.day > today || body.day < addDays(today, -60)))
+      return fail(req, 400, 'VALIDATION_ERROR', ['day']);
+    const focusDay = body.day ?? null;
 
     // Bilan automatique de la semaine ou synthèse du jour : demandés par l'app, une
     // conversation par coach et par semaine (par synthèse et par jour). Mêmes lectures (jeton
@@ -578,7 +622,9 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             ? coachBriefTitle(brief, today)
             : autoWeek
               ? autoReviewTitle(autoWeek)
-              : body.message.slice(0, 80),
+              : focusDay
+                ? coachDayTitle(focusDay)
+                : body.message.slice(0, 80),
           ...(autoWeek ? { origin: 'auto_weekly', review_week: autoWeek } : {}),
           ...(brief ? { origin: 'auto_daily', brief, brief_date: today } : {}),
         })
@@ -662,7 +708,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       .from('coach_proposals')
       .select(proposalCols)
       .eq('user_id', userId)
-      .eq('coach', spec.kind === 'sport' ? 'nutrition' : 'sport')
+      .neq('coach', spec.kind)
       .eq('status', 'accepted')
       .gte('decided_at', since.toISOString())
       .order('decided_at', { ascending: false })
@@ -678,6 +724,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       userId,
       today,
       localTime: time,
+      focusDate: focusDay,
       async saveProposal(p: NewProposal) {
         const { data: row, error } = await service
           .from('coach_proposals')
@@ -705,6 +752,8 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       ((e: CoachEnv) => createModel(e.provider, apiKey, e.model, e.fallbackModels))
     )(env);
     const effort: Effort = body.preset === 'weekly_review' && !brief ? 'high' : 'medium';
+    // Bilan d'une journée demandé depuis l'écran Nutrition (analyse des repas jointe d'office).
+    const dayReview = body.preset === 'daily_review' && body.screen === 'nutrition' && !brief;
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
@@ -725,13 +774,17 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             // Coach repas : l'analyse des repas du jour est jointe d'office.
             prefetch: [
               ...(spec.prefetch ?? []),
-              ...(mealConversation && spec.kind === 'nutrition' ? ['get_meal_analysis'] : []),
+              ...((mealConversation || focusDay || dayReview) &&
+              !spec.prefetch?.includes('get_meal_analysis')
+                ? ['get_meal_analysis']
+                : []),
             ],
             history,
             userMessage: body.message,
             context: [
               spec.context(today, body),
-              mealConversation && !brief
+              focusDay && !dayReview ? dayFocusContext(focusDay, today) : '',
+              mealConversation && !brief && !dayReview
                 ? `Question posée sous ton analyse des repas, sur l’écran Nutrition${time ? ` (heure locale : ${time})` : ''}. Réponds en t’appuyant sur get_meal_analysis (déjà lu) et sur le plan : aliments précis avec quantités en grammes, total vérifié par calculate_nutrition_summary. Une carte create_meal_proposal est bienvenue si l’utilisateur veut un repas prêt à ajouter.`
                 : '',
               autoBlock,
@@ -742,6 +795,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
               .join('\n\n'),
             effort,
             emit,
+            ...(spec.maxModelCalls ? { maxModelCalls: spec.maxModelCalls } : {}),
           });
         } catch (e) {
           if (e instanceof ModelError && e.status === 429) upstream = 'DAILY_LIMIT';

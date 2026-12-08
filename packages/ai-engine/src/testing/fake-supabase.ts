@@ -57,6 +57,10 @@ class Query implements PromiseLike<Result> {
     this.filters.push((r) => r[c] === v);
     return this;
   }
+  neq(c: string, v: unknown) {
+    this.filters.push((r) => r[c] !== v);
+    return this;
+  }
   gte(c: string, v: string) {
     this.filters.push((r) => String(r[c]) >= v);
     return this;

@@ -48,6 +48,7 @@ import {
   REVIEW_ALGORITHM,
   suggestDayType,
   totalsByMeal,
+  type MealSplitSlot,
   type NutrientTotals,
   type ReviewDayInput,
 } from '@tandem/nutrition-engine';
@@ -89,6 +90,11 @@ export interface ToolboxOptions {
   today: string;
   /** Heure locale de l'utilisateur (HH:MM), pour situer le prochain repas. */
   localTime?: string | null;
+  /**
+   * Journée dont parle l'utilisateur (écran Nutrition, peut être un jour passé) : jour lu par
+   * défaut par get_meal_analysis. Aujourd'hui si absente.
+   */
+  focusDate?: string | null;
   /** Enregistre une proposition (serveur) et renvoie son identifiant. */
   saveProposal(p: NewProposal): Promise<string>;
 }
@@ -98,6 +104,25 @@ export interface ToolOutcome {
   content: string;
   isError: boolean;
   proposal?: { id: string; kind: ProposalKind };
+}
+
+/** Heure locale (HH:MM) d'un horodatage, dans le fuseau de l'activité (Paris par défaut). */
+export function clockTime(iso: string | null | undefined, timeZone?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const fmt = (tz: string) =>
+    new Intl.DateTimeFormat('fr-FR', {
+      timeZone: tz,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(d);
+  try {
+    return fmt(timeZone || 'Europe/Paris');
+  } catch {
+    return fmt('Europe/Paris');
+  }
 }
 
 const r0 = (v: number | null | undefined) => (v === null || v === undefined ? null : Math.round(v));
@@ -460,8 +485,15 @@ export function createToolbox(opts: ToolboxOptions) {
         algorithm: algorithmTag(DAY_TOTALS_ALGORITHM),
       };
     },
-    async get_meal_analysis() {
-      const date = today;
+    async get_meal_analysis(input: { date?: string | null | undefined }) {
+      const date = input.date ?? opts.focusDate ?? today;
+      if (date > today)
+        return {
+          isError: true,
+          content: 'Date à venir : lis get_nutrition_plan pour les jours qui viennent.',
+        } satisfies ToolOutcome;
+      // Jour passé : journée complète, pas de « prochain repas ».
+      const past = date < today;
       const [types, plans, entries, acts, planned, recent] = await Promise.all([
         dayTypes(),
         data.plan(date, addDays(date, 2)),
@@ -487,7 +519,15 @@ export function createToolbox(opts: ToolboxOptions) {
           slot: x.meal_slot,
           label: x.meal_slot === 'custom' ? (x.meal_label ?? null) : null,
         });
-      const order = ['breakfast', 'pre_workout', 'lunch', 'snack', 'post_workout', 'dinner', 'custom'];
+      const order = [
+        'breakfast',
+        'pre_workout',
+        'lunch',
+        'snack',
+        'post_workout',
+        'dinner',
+        'custom',
+      ];
       const meals = [...keys.entries()].sort(
         ([, a], [, b]) => order.indexOf(a.slot) - order.indexOf(b.slot),
       );
@@ -496,10 +536,10 @@ export function createToolbox(opts: ToolboxOptions) {
       const last = [...entries].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
       const lastIdx = last ? MEAL_SPLIT_SLOTS.indexOf(last.meal_slot as never) : -1;
       const loggedSlots = new Set(entries.map((e) => e.meal_slot));
-      const time = opts.localTime ?? null;
-      let upcoming: MealSlot[] = MEAL_SPLIT_SLOTS.filter(
-        (s, i) => !loggedSlots.has(s) && i > lastIdx,
-      );
+      const time = past ? null : (opts.localTime ?? null);
+      let upcoming: MealSlot[] = past
+        ? []
+        : MEAL_SPLIT_SLOTS.filter((s, i) => !loggedSlots.has(s) && i > lastIdx);
       if (time) {
         const notPassed = upcoming.filter((s) => (MEAL_SLOT_END[s] ?? '23:59') > time);
         upcoming = notPassed.length ? notPassed : upcoming.slice(-1);
@@ -574,7 +614,8 @@ export function createToolbox(opts: ToolboxOptions) {
       // Aliments habituels (21 jours) : identifiants réutilisables dans les propositions.
       const counts = new Map<string, number[]>();
       for (const e of recent)
-        if (e.food_item_id) counts.set(e.food_item_id, [...(counts.get(e.food_item_id) ?? []), Number(e.grams)]);
+        if (e.food_item_id)
+          counts.set(e.food_item_id, [...(counts.get(e.food_item_id) ?? []), Number(e.grams)]);
       const topIds = [...counts.entries()]
         .sort((a, b) => b[1].length - a[1].length)
         .slice(0, USUAL_FOODS_MAX)
@@ -588,17 +629,21 @@ export function createToolbox(opts: ToolboxOptions) {
         const dayActs = acts.filter((a) => a.local_date === d);
         const doneIds = new Set(dayActs.map((a) => a.planned_session_id).filter(Boolean));
         return [
-          ...sessionsOf([], dayActs).map((x) => ({
-            sport: x.sport,
-            duration_min: x.durationMin,
-            rpe: x.rpe,
+          ...dayActs.map((a) => ({
+            sport: a.sport,
+            title: a.title ?? null,
+            session_type: a.running_type ?? a.tennis_type ?? null,
+            duration_min: Math.round(a.duration_s / 60),
+            rpe: a.rpe,
             done: true,
-            start_time: null as string | null,
+            start_time: clockTime(a.started_at, a.timezone),
           })),
           ...dayPlanned
             .filter((p) => p.status === 'planned' && !doneIds.has(p.id))
             .map((p) => ({
               sport: p.sport,
+              title: p.title ?? null,
+              session_type: p.running_type ?? p.strength_format ?? p.tennis_type ?? null,
               duration_min: p.planned_duration_min,
               rpe: p.target_rpe,
               done: false,
@@ -690,8 +735,9 @@ export function createToolbox(opts: ToolboxOptions) {
               meal_slot: nextSlot,
               meal_name: mealName(nextSlot, null),
               targets: remainingMealTargets(targets, dayConsumed, split, upcoming, nextSlot),
-              targets_note:
-                'Reste de l’objectif du jour partagé entre les repas encore à venir, au prorata de leur part.',
+              targets_note: split.macros?.[nextSlot as MealSplitSlot]
+                ? 'Objectifs fixés par l’utilisateur pour ce repas (grammes de protéines, glucides, lipides) : ils priment.'
+                : 'Reste de l’objectif du jour partagé entre les repas encore à venir, au prorata de leur part.',
               plan: nextPlanned,
             }
           : null,
@@ -714,7 +760,7 @@ export function createToolbox(opts: ToolboxOptions) {
             },
           ];
         }),
-        algorithms: [algorithmTag(DAY_TOTALS_ALGORITHM), 'coach.meal_analysis@1.1.0'],
+        algorithms: [algorithmTag(DAY_TOTALS_ALGORITHM), 'coach.meal_analysis@1.2.0'],
       };
     },
     async get_food_diary({ from, to }) {
