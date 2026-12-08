@@ -177,7 +177,11 @@ export function createGeminiModel(
   let current = 0;
   return async (req, onText) => {
     const body = {
-      systemInstruction: { parts: [{ text: req.system }] },
+      // Partie stable d'abord (prompt, outils, profil et mémoire), contexte du tour en dernier :
+      // le cache implicite de Gemini réutilise ce préfixe d'un appel à l'autre.
+      systemInstruction: {
+        parts: [{ text: req.system }, ...(req.stableContext ? [{ text: req.stableContext }] : [])],
+      },
       contents: toGeminiContents(req.messages),
       tools: [
         {
@@ -296,14 +300,17 @@ export function createGeminiModel(
             ? 'max_tokens'
             : 'end_turn';
     const u = data.usageMetadata ?? {};
+    // promptTokenCount inclut les jetons lus dans le cache : on les sépare, comme chez Claude
+    // (input = jetons facturés plein tarif, cacheRead = jetons relus dans le cache).
+    const cached = u.cachedContentTokenCount ?? 0;
     return {
       message: { role: 'assistant', blocks, raw: parts },
       stopReason,
       model: data.modelVersion ?? model,
       usage: {
-        input: u.promptTokenCount ?? 0,
+        input: Math.max(0, (u.promptTokenCount ?? 0) - cached),
         output: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0),
-        cacheRead: u.cachedContentTokenCount ?? 0,
+        cacheRead: cached,
         cacheCreation: 0,
       },
     };

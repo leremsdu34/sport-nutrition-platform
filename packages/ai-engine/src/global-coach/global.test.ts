@@ -82,7 +82,8 @@ describe('coach unique de l’onglet Coach', () => {
     const req = model.requests[0]!;
     expect(req.system).toMatch(/nutritionniste du sport et entraîneur/);
     // Profil lu d'office : préférences alimentaires ET jours disponibles.
-    const ctx = (req.messages.find((m) => m.role === 'system') as { text: string }).text;
+    // Profil dans le préfixe stable mis en cache (PR 47), plus dans le contexte du tour.
+    const ctx = req.stableContext ?? '';
     const profile = JSON.parse(/<get_user_profile>\n(.*)\n<\/get_user_profile>/s.exec(ctx)![1]!);
     expect(profile).toHaveProperty('nutrition');
     expect(profile).toHaveProperty('available_days_iso');

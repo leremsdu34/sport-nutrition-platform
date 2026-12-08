@@ -9,12 +9,18 @@ on:
       cases:
         description: Cas réels à lancer (identifiants séparés par des virgules)
         default: lecture-reste-jour,sport-seance-du-jour
+      usage:
+        description: Mesure de l'usage IA sur 30 jours (agrégats seulement) au lieu du diagnostic
+        type: choice
+        options: [aucune, staging, production]
+        default: aucune
 
 permissions:
   contents: read
 
 jobs:
   diagnostic:
+    if: ${{ (inputs.usage || 'aucune') == 'aucune' }}
     runs-on: ubuntu-latest
     environment: staging
     env:
@@ -60,3 +66,17 @@ jobs:
         run: |
           pnpm --filter @tandem/ai-engine eval || true
           jq '{passed,total,runs:[.runs[]|{id,grade,tools,toolErrors,text}]}' packages/ai-engine/eval-report.json || true
+
+  # Appels, requêtes et jetons par type (synthèses, chat, photos, bilans…) sur 30 jours, pour
+  # estimer le coût d'un fournisseur payant. En production, l'environnement demande l'approbation.
+  usage:
+    if: ${{ inputs.usage == 'staging' || inputs.usage == 'production' }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.usage }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Usage du coach IA (30 jours)
+        run: ./scripts/ai-usage/report.sh

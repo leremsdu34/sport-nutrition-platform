@@ -44,7 +44,13 @@ export type TurnMessage =
     };
 
 export interface ModelRequest {
+  /** Prompt du coach : identique pour tous les tours (début du préfixe mis en cache). */
   system: string;
+  /**
+   * Profil et mémoire de l'utilisateur : stables d'un tour à l'autre, placés juste après le
+   * prompt et avant l'historique pour rester dans le préfixe mis en cache (voir STABLE_PREFETCH).
+   */
+  stableContext?: string;
   messages: TurnMessage[];
   tools: readonly ToolDefinition[];
   effort: Effort;
@@ -133,6 +139,13 @@ const LIMIT_TEXT = 'Je n’ai pas pu terminer cette réponse. Reformule ta quest
 
 const MAX_TOKENS: Record<Effort, number> = { medium: 8000, high: 16000 };
 
+/**
+ * Lectures préalables qui changent rarement (profil, mémoire) : jointes au préfixe stable de la
+ * requête plutôt qu'au contexte du tour, pour que le cache du fournisseur les réutilise d'un tour
+ * et d'une conversation à l'autre. Les lectures du jour (repas, entraînement) restent en fin.
+ */
+export const STABLE_PREFETCH: ReadonlySet<string> = new Set(['get_user_profile', 'get_coach_memory']);
+
 const textMessage = (role: 'user' | 'assistant', text: string): TurnMessage =>
   role === 'user' ? { role, text } : { role, blocks: [{ type: 'text', text }], raw: null };
 
@@ -140,14 +153,18 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
   const maxCalls = input.maxModelCalls ?? 10;
   const toolsUsed: string[] = [];
   const prefetched: string[] = [];
+  const stable: string[] = [];
   const pre = await Promise.all(
     (input.prefetch ?? []).map(async (name) => ({ name, out: await input.toolbox.run(name, {}) })),
   );
   for (const { name, out } of pre) {
     if (out.isError) continue;
     toolsUsed.push(name);
-    prefetched.push(`<${name}>\n${out.content}\n</${name}>`);
+    (STABLE_PREFETCH.has(name) ? stable : prefetched).push(`<${name}>\n${out.content}\n</${name}>`);
   }
+  const stableContext = stable.length
+    ? `Profil et mémoire de l’utilisateur, déjà lus (résultats d’outils, inutile de rappeler ces outils) :\n${stable.join('\n')}`
+    : undefined;
   const context = prefetched.length
     ? `${input.context}\n\nDéjà lu pour ce tour (résultats d’outils, inutile de rappeler ces outils) :\n${prefetched.join('\n')}`
     : input.context;
@@ -156,7 +173,11 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
     { role: 'user', text: input.userMessage },
     { role: 'system', text: context },
   ];
-  const sources: number[] = [...extractNumbers(input.userMessage), ...extractNumbers(context)];
+  const sources: number[] = [
+    ...extractNumbers(input.userMessage),
+    ...extractNumbers(context),
+    ...extractNumbers(stableContext ?? ''),
+  ];
   for (const m of input.history) sources.push(...extractNumbers(m.content));
   const usage = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, requests: 0 };
   const proposals: TurnResult['proposals'] = [];
@@ -168,6 +189,7 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
     const res = await input.model(
       {
         system: input.system ?? NUTRITION_COACH_SYSTEM,
+        ...(stableContext ? { stableContext } : {}),
         messages,
         tools: input.tools ?? NUTRITION_COACH_TOOLS,
         effort: input.effort,
