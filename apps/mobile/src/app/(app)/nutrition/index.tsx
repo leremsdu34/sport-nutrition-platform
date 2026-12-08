@@ -14,10 +14,10 @@ import {
   type MealSplit,
   type MealSplitSlot,
 } from '@tandem/nutrition-engine';
-import { Button, Card, CardHeader, Chip, ChoiceChip, ProvenanceBadge, Text } from '@tandem/ui';
+import { Button, Card, CardHeader, Chip, ChoiceChip, ProvenanceBadge, Text, themeStyle } from '@tandem/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Modal, Pressable, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
 import { MealCoachCard } from '@/features/coach/MealCoachCard';
@@ -53,6 +53,7 @@ import {
   type RecipeBookEntry,
 } from '@/features/nutrition/model';
 import { ErrorText, QueryState, SportScreen } from '@/features/sport/components';
+import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { useSportContext } from '@/features/sport/hooks';
 import { longDate } from '@/features/sport/labels';
 
@@ -130,6 +131,34 @@ export default function NutritionScreen() {
   );
 }
 
+/** Fenêtre d'explication de l'émoticône d'un repas, ouverte en touchant l'émoticône (Remi, 08/12/2026). */
+function ScorePopup({
+  visible,
+  title,
+  onClose,
+  children,
+}: {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const scheme = useThemeScheme();
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      {/* Sur le web, la Modal sort du thème : on y réapplique les variables de couleur. */}
+      <View style={themeStyle(scheme)} className="flex-1 items-center justify-center px-s16">
+        <Pressable accessibilityLabel="Fermer" onPress={onClose} className="absolute inset-0 bg-scrim/40" />
+        <View accessibilityViewIsModal className="w-full max-w-[420px] gap-s12 rounded-card bg-surface p-s16">
+          <Text variant="heading">{title} : l’émoticône</Text>
+          {children}
+          <Button label="Fermer" variant="outline" size={36} onPress={onClose} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 /** Repas dont les objectifs sont fixés à la main (grammes, kcal) dans le type de journée. */
 const fixedMeal = (split: MealSplit, slot: MealSlot) =>
   !!split.macros?.[slot as MealSplitSlot];
@@ -158,6 +187,7 @@ function Day({
   const [choosing, setChoosing] = useState(false);
   const [details, setDetails] = useState(false);
   const [explained, setExplained] = useState<string | null>(null);
+  const [faceOpen, setFaceOpen] = useState<string | null>(null);
   // Repas favori : étoile touchée (nom à saisir), puis nom enregistré, par repas affiché.
   const [starring, setStarring] = useState<string | null>(null);
   const [starred, setStarred] = useState<Record<string, string>>({});
@@ -299,7 +329,12 @@ function Day({
               >
                 <View className="flex-row items-center gap-s8">
                   <Text variant="heading">{title}</Text>
-                  <MealScoreFace score={detail?.score ?? null} size={26} />
+                  {/* L'explication de l'émoticône s'affiche seulement quand on la touche (Remi, 08/12/2026). */}
+                  <MealScoreFace
+                    score={detail?.score ?? null}
+                    size={26}
+                    onPress={() => setFaceOpen(faceOpen === key ? null : key)}
+                  />
                 </View>
                 <Text variant="caption">
                   {kcal.toLocaleString('fr-FR')}
@@ -348,8 +383,16 @@ function Day({
                 ) : items.length ? (
                   <MacroTotals totals={t} compact />
                 ) : null}
-                {detail && mp ? <MealScoreExplanation detail={detail} progress={mp} /> : null}
               </View>
+            ) : null}
+            {detail && mp ? (
+              <ScorePopup
+                visible={faceOpen === key}
+                title={title}
+                onClose={() => setFaceOpen(null)}
+              >
+                <MealScoreExplanation detail={detail} progress={mp} />
+              </ScorePopup>
             ) : null}
             {items.map((e) => (
               <SwipeToDelete key={e.id} label={e.name} onDelete={() => remove.mutate(e.id)}>
