@@ -608,6 +608,19 @@ export function createToolbox(opts: ToolboxOptions) {
       };
       // Stratégie du plan : carb cycling dès que les types de journée ont plusieurs niveaux.
       const levels = new Set(types.map((t) => t.carb_level).filter(Boolean));
+      // Type conseillé par le moteur d'après les séances du jour (peut différer du type posé).
+      const suggestion = types.length
+        ? suggestDayType(
+            sessionsOf(
+              planned.filter((p) => p.scheduled_on === date),
+              acts.filter((a) => a.local_date === date),
+            ),
+            types,
+          ).value
+        : null;
+      const suggestedType = suggestion
+        ? (types.find((t) => t.id === suggestion.dayTypeId) ?? null)
+        : null;
       const comingDays = [1, 2].map((n) => {
         const d = addDays(date, n);
         const t = dayTypeFor(planOf(d)?.day.day_type_id, types).type;
@@ -647,6 +660,14 @@ export function createToolbox(opts: ToolboxOptions) {
             today: t.id === type?.id,
           })),
           today_rules: type ? (CARB_RULES[type.carb_level ?? ''] ?? null) : null,
+          suggested_day_type: suggestion
+            ? {
+                name: suggestedType?.name ?? null,
+                carb_level: suggestion.carbLevel,
+                reasons: suggestion.reasons,
+                differs_from_today: !!type && suggestion.dayTypeId !== type.id,
+              }
+            : null,
           coming_days: comingDays,
         },
         sessions_today: sessions(date),

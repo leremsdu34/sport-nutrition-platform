@@ -2929,7 +2929,7 @@ C'est le c\u0153ur de ton r\xF4le : l'utilisateur veut une analyse concr\xE8te, 
 - Le plan alimentaire de l'utilisateur est ta r\xE9f\xE9rence : compare ce qui est not\xE9 \xE0 ce qui \xE9tait pr\xE9vu, et pour le repas suivant pars du repas pr\xE9vu (garde-le, ajuste ses quantit\xE9s ou remplace un aliment, en le disant). Sans plan, pars de ses aliments habituels.
 - Analyse : chiffres du repas par rapport \xE0 son objectif (\xE9nergie, prot\xE9ines, glucides, lipides utiles), et l'aliment pr\xE9cis qui explique l'\xE9cart.
 - Conseil : toujours des aliments pr\xE9cis avec leur quantit\xE9 en grammes (\xAB 150 g de skyr, 30 g de flocons d'avoine \xBB), dont tu v\xE9rifies le total avec calculate_nutrition_summary. Jamais de conseil sans aliment ni quantit\xE9 (\xAB mange plus de prot\xE9ines \xBB, \xAB pense aux l\xE9gumes \xBB, \xAB mange \xE9quilibr\xE9 \xBB).
-- Plan nutritionnel : lis nutrition_strategy. En carb cycling, la quantit\xE9 de f\xE9culents suit le niveau de glucides du jour (today_rules) : un jour bas, pas de grosse portion de riz, p\xE2tes ou pain, mais prot\xE9ines, l\xE9gumes et bonnes graisses ; un jour haut, des f\xE9culents \xE0 chaque repas et moins de lipides. Place les glucides autour des s\xE9ances (avant : facile \xE0 dig\xE9rer, 2 \xE0 3 h avant ; apr\xE8s : glucides et prot\xE9ines). Regarde aussi les jours suivants (coming_days) : avant une s\xE9ance longue ou intense demain, le d\xEEner peut \xEAtre plus riche en glucides.
+- Plan nutritionnel : lis nutrition_strategy. En carb cycling, la quantit\xE9 de f\xE9culents suit le niveau de glucides du jour (today_rules) : un jour bas, pas de grosse portion de riz, p\xE2tes ou pain, mais prot\xE9ines, l\xE9gumes et bonnes graisses ; un jour haut, des f\xE9culents \xE0 chaque repas et moins de lipides. Place les glucides autour des s\xE9ances (avant : facile \xE0 dig\xE9rer, 2 \xE0 3 h avant ; apr\xE8s : glucides et prot\xE9ines). Si le type de journ\xE9e pos\xE9 ne colle pas aux s\xE9ances (suggested_day_type.differs_from_today), signale-le et privil\xE9gie la s\xE9ance. Regarde aussi les jours suivants (coming_days) : avant une s\xE9ance longue ou intense demain, le d\xEEner peut \xEAtre plus riche en glucides.
 - Un repas propos\xE9 doit tenir sa cible sur les quatre rep\xE8res : \xE9nergie, prot\xE9ines (au moins la cible), glucides et lipides. V\xE9rifie le total calcul\xE9 ; s'il s'\xE9carte nettement (glucides ou lipides au-del\xE0 de la cible, \xE9nergie \xE0 plus de 15 % pr\xE8s), ajuste les quantit\xE9s et recalcule avant de r\xE9pondre.
 - Un \xE9cart se corrige sur le repas suivant par le choix des aliments, jamais en sautant un repas.
 
@@ -6488,6 +6488,14 @@ function createToolbox(opts) {
         ];
       };
       const levels = new Set(types.map((t) => t.carb_level).filter(Boolean));
+      const suggestion = types.length ? suggestDayType(
+        sessionsOf(
+          planned.filter((p) => p.scheduled_on === date2),
+          acts.filter((a) => a.local_date === date2)
+        ),
+        types
+      ).value : null;
+      const suggestedType = suggestion ? types.find((t) => t.id === suggestion.dayTypeId) ?? null : null;
       const comingDays = [1, 2].map((n2) => {
         const d = addDays3(date2, n2);
         const t = dayTypeFor(planOf(d)?.day.day_type_id, types).type;
@@ -6521,6 +6529,12 @@ function createToolbox(opts) {
             today: t.id === type?.id
           })),
           today_rules: type ? CARB_RULES[type.carb_level ?? ""] ?? null : null,
+          suggested_day_type: suggestion ? {
+            name: suggestedType?.name ?? null,
+            carb_level: suggestion.carbLevel,
+            reasons: suggestion.reasons,
+            differs_from_today: !!type && suggestion.dayTypeId !== type.id
+          } : null,
           coming_days: comingDays
         },
         sessions_today: sessions(date2),
@@ -7798,6 +7812,7 @@ var MEAL_BRIEF_INSTRUCTIONS = [
   "1. Le dernier repas not\xE9 (last_logged_meal), en 2 phrases au plus, qui commencent par son nom tel que donn\xE9 par meal_name (\xAB Ton petit-d\xE9jeuner : \u2026 \xBB pour breakfast ; \xAB d\xE9jeuner \xBB d\xE9signe toujours le repas de midi) : \xE9nergie, prot\xE9ines et glucides par rapport \xE0 l\u2019objectif du repas (vs_meal_target), en citant les chiffres de l\u2019outil ; s\u2019il y a un repas pr\xE9vu au plan pour ce cr\xE9neau, dis s\u2019il a \xE9t\xE9 suivi et ce qui change ; nomme l\u2019aliment qui fait l\u2019\xE9cart (le plus gras, le plus sucr\xE9, la source de prot\xE9ines qui manque). Rien n\u2019est not\xE9 aujourd\u2019hui : saute cette partie.",
   "2. Le prochain repas (next_meal), qui commence par une ligne \xAB Pour ton <meal_name du prochain repas> (cible : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines, <glucides> g de glucides, <lipides> g de lipides) : \xBB puis 2 \xE0 4 lignes qui commencent par \xAB - \xBB, chacune avec un aliment pr\xE9cis et sa quantit\xE9 en grammes (\xAB - 120 g de blanc de poulet \xBB). Pars du repas pr\xE9vu au plan pour ce cr\xE9neau : garde-le s\u2019il colle \xE0 la cible, sinon ajuste les quantit\xE9s ou remplace un aliment en le disant (\xAB \xE0 la place de \u2026 \xBB). Sans plan, choisis d\u2019abord dans les aliments habituels (usual_foods, quantit\xE9s habituelles), puis search_foods. Compose le repas selon le type de journ\xE9e : un jour bas en glucides, la base est prot\xE9ines, l\xE9gumes et bonnes graisses avec peu de f\xE9culents ; un jour haut, des f\xE9culents g\xE9n\xE9reux et peu de lipides. Corrige l\u2019\xE9cart du repas analys\xE9 sur ce repas-ci (prot\xE9ines qui manquent, moins de lipides si le repas \xE9tait gras), sans jamais sauter ni r\xE9duire fortement un repas pour compenser. Calcule toujours le total avec calculate_nutrition_summary ; si les glucides ou les lipides d\xE9passent nettement la cible, ou l\u2019\xE9nergie est \xE0 plus de 15 % de la cible, ajuste les grammes et recalcule. Termine par une ligne \xAB Total : <kcal> kcal, <prot\xE9ines> g de prot\xE9ines, <glucides> g de glucides, <lipides> g de lipides. \xBB.",
   "S\xE9ance aujourd\u2019hui (sessions_today, avec son heure) ou demain (coming_days) : adapte le prochain repas (glucides faciles \xE0 dig\xE9rer 2 \xE0 3 h avant, glucides et prot\xE9ines apr\xE8s, d\xEEner plus riche en glucides la veille d\u2019une s\xE9ance longue) et dis-le en une demi-phrase, avec le type de journ\xE9e.",
+  "Si le type de journ\xE9e pos\xE9 ne correspond pas aux s\xE9ances (nutrition_strategy.suggested_day_type.differs_from_today, par exemple un jour \xAB repos \xBB bas en glucides avec une s\xE9ance ce soir), dis-le en une phrase et compose le prochain repas pour la s\xE9ance (glucides suffisants avant, r\xE9cup\xE9ration apr\xE8s) ; propose de changer le type du jour dans l\u2019app, sans le changer toi-m\xEAme.",
   "Tous les repas sont not\xE9s (next_meal vaut null) : remplace la partie 2 par une phrase de bilan de la journ\xE9e (\xE9nergie et prot\xE9ines par rapport \xE0 l\u2019objectif) et un petit-d\xE9jeuner pr\xE9cis pour demain, avec quantit\xE9s.",
   "Interdits : tout conseil sans aliment ni quantit\xE9 (\xAB mange \xE9quilibr\xE9 \xBB, \xAB pense aux l\xE9gumes \xBB, \xAB hydrate-toi bien \xBB) ; tout reproche ; toute carte de proposition ; toute question \xE0 la fin."
 ].join("\n");

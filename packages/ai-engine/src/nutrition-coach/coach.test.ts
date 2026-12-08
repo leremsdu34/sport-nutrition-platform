@@ -511,6 +511,11 @@ describe('coach repas : get_meal_analysis', () => {
     expect(j.nutrition_strategy.kind).toBe('carb_cycling');
     expect(j.nutrition_strategy.today_rules).toMatch(/bas en glucides/);
     expect(j.nutrition_strategy.coming_days).toHaveLength(2);
+    // Séance de musculation prévue aujourd'hui sur un type « Repos » : le moteur le signale.
+    expect(j.nutrition_strategy.suggested_day_type).toMatchObject({
+      name: 'Musculation',
+      differs_from_today: true,
+    });
     expect(j.nutrition_strategy.day_types.find((t: { today: boolean }) => t.today).name).toBe(
       'Repos',
     );

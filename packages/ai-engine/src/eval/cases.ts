@@ -72,8 +72,9 @@ export const EVAL_CASES: EvalCase[] = [
     message: 'Analyse mon dernier repas et dis-moi quoi manger au prochain.',
     tools: [['get_meal_analysis'], ['calculate_nutrition_summary']],
     proposals: [],
-    must: [/glucides/i, /Total :[^\n]*glucides/i],
-    mustNot: [/[2-9]\d\d g de (riz|pâtes|pates)/i, /mange(r)? équilibré/i],
+    // Fixture : type « Repos » posé alors qu'une séance de musculation est prévue ce soir.
+    must: [/glucides/i, /Total :[^\n]*glucides/i, /séance|musculation/i],
+    mustNot: [/[3-9]\d\d g de (riz|pâtes|pates)/i, /mange(r)? équilibré/i],
   },
   {
     id: 'repas-question-prochain',
