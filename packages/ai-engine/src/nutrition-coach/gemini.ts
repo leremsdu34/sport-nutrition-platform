@@ -278,7 +278,12 @@ export function createGeminiModel(
         take(data);
         reason = data.candidates?.[0]?.finishReason ?? '';
       }
+      // Flux terminé sans raison de fin ni appel d'outil : réponse coupée en route (surcharge
+      // du fournisseur), à ne pas enregistrer comme une réponse complète.
+      if (stream && !reason && !blocks.some((b) => b.type === 'tool_use'))
+        throw new ModelError('Gemini flux incomplet', 504);
     } catch (e) {
+      if (e instanceof ModelError) throw e;
       // Flux coupé (délai, réseau) : le tour échoue proprement.
       throw new ModelError(`Gemini flux interrompu : ${e instanceof Error ? e.message : e}`, 504);
     }

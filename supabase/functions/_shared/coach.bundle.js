@@ -3297,6 +3297,20 @@ ${prefetched.join("\n")}` : input.context;
       messages.push({ role: "tool_results", results });
       continue;
     }
+    if (res.stopReason === "max_tokens" && !retried) {
+      retried = true;
+      messages.pop();
+      const note = "Ta r\xE9ponse a \xE9t\xE9 coup\xE9e par la limite de longueur : r\xE9\xE9cris-la en entier, plus courte, sans rappeler d\u2019outil inutile.";
+      const last = messages[messages.length - 1];
+      if (last?.role === "system")
+        messages[messages.length - 1] = { role: "system", text: `${last.text}
+
+${note}` };
+      else messages.push({ role: "system", text: note });
+      text2 = "";
+      input.emit({ type: "reset" });
+      continue;
+    }
     const answer = text2.trim() || LIMIT_TEXT;
     const guard = toolsUsed.some((t) => input.sessionTools?.includes(t)) ? "sport" : input.numberGuard ?? "nutrition";
     const check = checkNumbers(answer, sources, guard);
@@ -3601,7 +3615,10 @@ function createGeminiModel(apiKey, opts = {}) {
         take(data);
         reason = data.candidates?.[0]?.finishReason ?? "";
       }
+      if (stream && !reason && !blocks.some((b) => b.type === "tool_use"))
+        throw new ModelError("Gemini flux incomplet", 504);
     } catch (e) {
+      if (e instanceof ModelError) throw e;
       throw new ModelError(`Gemini flux interrompu : ${e instanceof Error ? e.message : e}`, 504);
     }
     const stopReason = data.promptFeedback?.blockReason || REFUSALS.has(reason) ? "refusal" : blocks.some((b) => b.type === "tool_use") ? "tool_use" : reason === "MAX_TOKENS" ? "max_tokens" : "end_turn";
