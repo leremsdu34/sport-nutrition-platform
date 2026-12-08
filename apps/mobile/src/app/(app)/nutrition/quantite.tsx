@@ -17,12 +17,14 @@ import {
   useLibrary,
   useNutritionMutation,
   usePortions,
+  useRecentFoods,
 } from '@/features/nutrition/hooks';
 import { IconButton, StarButton } from '@/features/nutrition/journal';
 import { unitLabels } from '@/features/nutrition/labels';
 import {
   entryInput,
   entryUpdate,
+  lastQuantityFor,
   lineInput,
   resolveLine,
   sourceName,
@@ -49,6 +51,8 @@ export default function QuantityScreen() {
   const foods = useFoods(foodId ? [foodId] : []);
   const portions = usePortions(foodId ? [foodId] : []);
   const library = useLibrary();
+  // Dernière quantité notée de l'aliment, reprise par défaut (demande de Remi du 08/12/2026).
+  const recents = useRecentFoods();
 
   const source = useMemo<LineSource | null>(() => {
     if (foodId) {
@@ -62,7 +66,8 @@ export default function QuantityScreen() {
   const query = {
     isPending:
       (p.entryId ? entries.isPending : false) ||
-      (foodId ? foods.isPending || portions.isPending : library.isPending),
+      (foodId ? foods.isPending || portions.isPending : library.isPending) ||
+      (!p.entryId && foodId ? recents.isPending && !recents.isError : false),
     isError: entries.isError || foods.isError || library.isError,
     data: p.entryId && !entries.isPending && !entry ? undefined : { source, entry: entry ?? null },
     refetch: () => {
@@ -76,7 +81,16 @@ export default function QuantityScreen() {
       <QueryState query={query} label="cet aliment">
         {(d) =>
           d.source ? (
-            <Editor source={d.source} entry={d.entry} params={p} date={date} />
+            <Editor
+              source={d.source}
+              entry={d.entry}
+              params={p}
+              date={date}
+              last={lastQuantityFor(
+                d.source,
+                recents.data?.find((r) => r.foodItemId === foodId),
+              )}
+            />
           ) : d.entry ? (
             <OrphanEntry entry={d.entry} />
           ) : (
@@ -104,17 +118,20 @@ function Editor({
   entry,
   params,
   date,
+  last,
 }: {
   source: LineSource;
   entry: FoodEntryRow | null;
   params: Params;
   date: string;
+  /** Dernière quantité notée de cet aliment, à reprendre pour une nouvelle saisie. */
+  last: ReturnType<typeof lastQuantityFor>;
 }) {
   const router = useRouter();
   const mode = params.mode ?? 'journal';
   const init = entry
     ? { quantity: Number(entry.quantity), unit: entry.unit, portion: entry.portion_label }
-    : defaultQuantity(source);
+    : (last ?? defaultQuantity(source));
   const [qText, setQText] = useState(toInput(init.quantity));
   const [unit, setUnit] = useState<QuantityUnit>(init.unit);
   const [portion, setPortion] = useState<string | null>(init.portion);

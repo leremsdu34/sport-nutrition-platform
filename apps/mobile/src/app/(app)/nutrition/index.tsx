@@ -39,7 +39,7 @@ import {
   useNutritionMutation,
   usePlan,
 } from '@/features/nutrition/hooks';
-import { DaySummary, IconButton, StarButton, SwipeToDelete, ThinBar } from '@/features/nutrition/journal';
+import { DaySummary, DayTargetsDetail, IconButton, StarButton, SwipeToDelete, ThinBar } from '@/features/nutrition/journal';
 import { carbLevelLabels, carbLevelShort, DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
 import {
   dayTypeFor,
@@ -205,7 +205,9 @@ function Day({
           <Text variant="caption">
             {type ? (fromPlan ? 'Type choisi pour ce jour' : 'Type par défaut') : 'Type de journée'}
           </Text>
-          <Text variant="heading" numberOfLines={1}>
+          {/* Police réduite et deux lignes permises : le nom n'est plus coupé à côté du badge
+              MODERATE (demande de Remi du 08/12/2026). */}
+          <Text variant="heading" className="text-[14px] leading-[18px]" numberOfLines={2}>
             {type ? type.name : 'Crée un type de journée'}
           </Text>
         </View>
@@ -240,6 +242,7 @@ function Day({
         onToggle={() => setDetails(!details)}
         header={typeHeader}
       >
+        <DayTargetsDetail progress={progress} targets={targets} split={split} rationale={type?.rationale ?? null} />
         {comparison && comparison.hasPlan ? (
           <View className="gap-s4">
             <Text variant="label">Prévu et réel</Text>

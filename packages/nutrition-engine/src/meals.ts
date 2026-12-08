@@ -124,3 +124,50 @@ export function remainingMealTargets(
     fiber_g: rest('fiber_g', 1),
   };
 }
+
+/**
+ * Zone visée de chaque objectif du jour, en part de l'objectif (demande de Remi du 08/12/2026 :
+ * détail des objectifs par macro dans la zone dépliable). Énergie et glucides à ±10 %, lipides
+ * à ±15 %, protéines de 90 à 130 % (en manger plus n'est pas un écart), fibres : au moins
+ * l'objectif. Repère d'affichage, sans jugement : rien n'est à « rattraper ».
+ */
+export const DAY_TARGET_ZONES: Record<TargetProgress['key'], { min: number; max: number | null }> = {
+  energy_kcal: { min: 0.9, max: 1.1 },
+  protein_g: { min: 0.9, max: 1.3 },
+  carbs_g: { min: 0.9, max: 1.1 },
+  fat_g: { min: 0.85, max: 1.15 },
+  fiber_g: { min: 1, max: null },
+};
+
+export interface TargetZone {
+  key: TargetProgress['key'];
+  target: number;
+  consumed: number | null;
+  /** Bornes de la zone, dans l'unité de l'objectif (kcal ou g), arrondies. */
+  low: number;
+  high: number | null;
+  /** Où en est la journée : sous la zone, dedans, au-delà ; null si la valeur manque. */
+  status: 'below' | 'in' | 'above' | null;
+}
+
+const roundTo = (v: number, kcal: boolean) => (kcal ? Math.round(v) : Math.round(v * 10) / 10);
+
+/** Zone de chaque objectif défini (les objectifs absents sont omis). */
+export function targetZones(progress: readonly TargetProgress[]): TargetZone[] {
+  return progress.flatMap((p) => {
+    if (p.target === null || p.target <= 0) return [];
+    const z = DAY_TARGET_ZONES[p.key];
+    const kcal = p.key === 'energy_kcal';
+    const low = roundTo(p.target * z.min, kcal);
+    const high = z.max === null ? null : roundTo(p.target * z.max, kcal);
+    const status =
+      p.consumed === null || p.incomplete
+        ? null
+        : p.consumed < low
+          ? 'below'
+          : high !== null && p.consumed > high
+            ? 'above'
+            : 'in';
+    return [{ key: p.key, target: p.target, consumed: p.consumed, low, high, status }];
+  });
+}

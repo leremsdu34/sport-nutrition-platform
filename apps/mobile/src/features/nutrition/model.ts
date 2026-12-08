@@ -3,6 +3,7 @@ import type {
   FoodEntryRow,
   FoodItemRow,
   FoodPortionRow,
+  RecentFood,
   RecipeDetail,
 } from '@tandem/api-client';
 import {
@@ -101,6 +102,23 @@ export function unitsFor(s: LineSource): QuantityUnit[] {
   if (s.kind === 'recipe') return ['serving', 'g'];
   const base: QuantityUnit[] = s.food.basis === 'ml' ? ['ml', 'g'] : ['g', 'ml'];
   return s.portions.length ? ['portion', ...base] : base;
+}
+
+/**
+ * Dernière quantité notée d'un aliment, si elle s'applique encore (unité proposée, portion
+ * toujours définie) : elle préremplit la saisie et l'ajout direct depuis les récents.
+ */
+export function lastQuantityFor(
+  s: LineSource,
+  recent: RecentFood | undefined,
+): { quantity: number; unit: QuantityUnit; portion: string | null } | null {
+  if (!recent || s.kind !== 'food' || recent.foodItemId !== s.food.id || !(recent.quantity > 0)) return null;
+  if (!unitsFor(s).includes(recent.unit)) return null;
+  if (recent.unit === 'portion') {
+    const p = s.portions.find((x) => x.label === recent.portionLabel);
+    return p ? { quantity: recent.quantity, unit: 'portion', portion: p.label } : null;
+  }
+  return { quantity: recent.quantity, unit: recent.unit, portion: null };
 }
 
 export interface ResolvedLine {

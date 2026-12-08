@@ -9,6 +9,7 @@ import {
   mealTargets,
   progressAgainstTargets,
   remainingMealTargets,
+  targetZones,
   type DayTargets,
 } from './index';
 
@@ -81,5 +82,24 @@ describe('cible des repas restants', () => {
     expect(remainingMealTargets(day, eaten, DEFAULT_MEAL_SPLIT, ['dinner'], 'lunch')).toBeNull();
     expect(remainingMealTargets(null, eaten, DEFAULT_MEAL_SPLIT, ['dinner'], 'dinner')).toBeNull();
     expect(remainingMealTargets(day, eaten, DEFAULT_MEAL_SPLIT, ['pre_workout'], 'pre_workout')).toBeNull();
+  });
+});
+
+describe('zones des objectifs du jour', () => {
+  it('bornes par macro et position de la journée', () => {
+    const totals = { ...dayTotals([]), count: 1, energy_kcal: 2000, protein_g: 200, carbs_g: 280, fat_g: 90, fiber_g: 25 };
+    const zones = targetZones(progressAgainstTargets(totals, day));
+    const by = Object.fromEntries(zones.map((z) => [z.key, z]));
+    expect(by.energy_kcal).toMatchObject({ low: 2160, high: 2640, status: 'below' });
+    expect(by.protein_g).toMatchObject({ low: 135, high: 195, status: 'above' });
+    expect(by.carbs_g).toMatchObject({ low: 252, high: 308, status: 'in' });
+    expect(by.fat_g).toMatchObject({ low: 63.8, high: 86.3, status: 'above' });
+    expect(by.fiber_g).toMatchObject({ low: 30, high: null, status: 'below' });
+  });
+
+  it('objectif absent : pas de zone', () => {
+    const zones = targetZones(progressAgainstTargets(dayTotals([]), { ...day, fiber_g: null }));
+    expect(zones.map((z) => z.key)).not.toContain('fiber_g');
+    expect(zones.find((z) => z.key === 'energy_kcal')?.status).toBe('below');
   });
 });

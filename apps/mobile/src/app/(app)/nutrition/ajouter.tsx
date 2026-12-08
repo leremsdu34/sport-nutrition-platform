@@ -1,4 +1,4 @@
-import type { FoodItemRow } from '@tandem/api-client';
+import type { FoodItemRow, RecentFood } from '@tandem/api-client';
 import type { OffSuggestion } from '@tandem/integrations';
 import { Button, Card, EmptyState, Icon, semantic, Text, type IconName } from '@tandem/ui';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
@@ -17,12 +17,22 @@ import {
   useOffSearch,
   useNutritionMutation,
   useOwnFoods,
-  useRecentIds,
+  usePortions,
+  useRecentFoods,
   useTemplates,
 } from '@/features/nutrition/hooks';
-import { ThinBar } from '@/features/nutrition/journal';
+import { IconButton, ThinBar } from '@/features/nutrition/journal';
 import { mealSlotLabels } from '@/features/nutrition/labels';
-import { lineName, storedLineNutrients, storedLinesToEntries } from '@/features/nutrition/model';
+import {
+  entryInput,
+  lastQuantityFor,
+  lineName,
+  quantityText,
+  resolveLine,
+  storedLineNutrients,
+  storedLinesToEntries,
+  type LineSource,
+} from '@/features/nutrition/model';
 import { addParams, type AddParams } from '@/features/nutrition/params';
 import { useMealProgress } from '@/features/nutrition/use-meal-progress';
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
@@ -45,8 +55,8 @@ const tabs: Record<Tab, { label: string; icon: IconName }> = {
 
 /**
  * Fenêtre d'ajout (cahier § 7.1), ouverte par le « + » d'un repas : en-tête du repas (kcal notées
- * / objectif), puis une rangée de modes — code-barres, recherche, photo, ajout IA — suivie de
- * « mes aliments » : repas favoris, favoris, recettes, aliments personnels.
+ * / objectif), puis une rangée de modes — code-barres, recherche, favoris, ajout IA — suivie de
+ * repas favoris, photo, recettes, aliments personnels.
  */
 export default function AddFoodScreen() {
   const params = useLocalSearchParams<AddParams>();
@@ -57,13 +67,14 @@ export default function AddFoodScreen() {
   const shared = addParams(params);
   const journal = params.mode !== 'pick' && params.mode !== 'plan';
   const progress = useMealProgress(params.date ?? ctx.today, journal ? slot : null, params.label ?? null);
+  // Favoris en 3e position, photo à sa place d'avant (demande de Remi du 08/12/2026).
   const shown: Tab[] = [
     'barcode',
     'search',
-    ...(journal ? (['photo'] as const) : []),
+    'favorites',
     'ai',
     ...(journal ? (['meals'] as const) : []),
-    'favorites',
+    ...(journal ? (['photo'] as const) : []),
     ...(params.noRecipes ? [] : (['recipes'] as const)),
     'mine',
   ];
@@ -110,7 +121,15 @@ export default function AddFoodScreen() {
         ))}
       </ScrollView>
       {tab === 'search' ? (
-        <SearchPane shared={shared} onPick={openFood} />
+        <SearchPane
+          shared={shared}
+          onPick={openFood}
+          quickAdd={
+            journal && slot
+              ? { date: params.date ?? ctx.today, slot, label: params.label ?? (slot === 'custom' ? 'Autre prise' : null) }
+              : null
+          }
+        />
       ) : tab === 'ai' ? (
         <AiPane
           shared={shared}
@@ -155,7 +174,15 @@ function ModeTile({ tab, selected, onPress }: { tab: Tab; selected: boolean; onP
 }
 
 /** Recherche : base, aliments personnels, puis Open Food Facts ; récents tant que rien n'est tapé. */
-function SearchPane({ shared, onPick }: { shared: Record<string, string>; onPick: (f: FoodItemRow) => void }) {
+function SearchPane({
+  shared,
+  onPick,
+  quickAdd,
+}: {
+  shared: Record<string, string>;
+  onPick: (f: FoodItemRow) => void;
+  quickAdd: QuickAdd | null;
+}) {
   const router = useRouter();
   const [q, setQ] = useState('');
   const search = useFoodSearch(q);
@@ -200,7 +227,7 @@ function SearchPane({ shared, onPick }: { shared: Record<string, string>; onPick
       ) : (
         <>
           <Text variant="label">Récents</Text>
-          <FoodList tab="recents" onPick={onPick} />
+          <RecentList onPick={onPick} quickAdd={quickAdd} />
         </>
       )}
       <Button
@@ -396,14 +423,90 @@ function MealFavorites({ date, slot, label }: { date: string | null; slot: MealS
   );
 }
 
-function FoodList({ tab, onPick }: { tab: 'recents' | 'favorites' | 'mine'; onPick: (f: FoodItemRow) => void }) {
-  const recents = useRecentIds();
+type QuickAdd = { date: string; slot: MealSlot; label: string | null };
+
+/**
+ * Récents avec leur dernière quantité : « + » les note tout de suite dans le repas ouvert, un
+ * appui sur la ligne ouvre la quantité déjà préremplie (demande de Remi du 08/12/2026).
+ */
+function RecentList({ onPick, quickAdd }: { onPick: (f: FoodItemRow) => void; quickAdd: QuickAdd | null }) {
+  const recents = useRecentFoods();
+  const ids = useMemo(() => (recents.data ?? []).map((r) => r.foodItemId), [recents.data]);
+  const foods = useFoods(ids);
+  const portions = usePortions(ids);
+  const add = useNutritionMutation((s, input: Parameters<typeof s.addEntries>[0]) => s.addEntries(input));
+  const [added, setAdded] = useState<Record<string, boolean>>({});
+  if (recents.isPending || (ids.length && (foods.isPending || portions.isPending)))
+    return <ActivityIndicator accessibilityLabel="Chargement des récents" />;
+  const byId = new Map((foods.data ?? []).map((f) => [f.id, f]));
+  const rows = (recents.data ?? []).flatMap((r) => {
+    const food = byId.get(r.foodItemId);
+    if (!food) return [];
+    const source: LineSource = {
+      kind: 'food',
+      food,
+      portions: (portions.data ?? []).filter((p) => p.food_item_id === food.id),
+    };
+    const last = lastQuantityFor(source, r);
+    const resolved = last ? resolveLine(source, last.quantity, last.unit, last.portion) : null;
+    return [{ r, food, source, last, resolved }];
+  });
+  if (!rows.length)
+    return <EmptyState title="Pas encore de saisie" body="Les aliments que tu notes apparaîtront ici." />;
+  return (
+    <View className="gap-s8">
+      {rows.map(({ r, food, source, last, resolved }) => {
+        const qty = last && resolved ? recentQuantity(r, resolved.grams) : null;
+        const kcal = resolved?.nutrients?.energy_kcal;
+        return (
+          <FoodRow
+            key={food.id}
+            title={food.name}
+            detail={
+              qty
+                ? [`Dernière fois : ${qty}`, kcal != null ? `${Math.round(kcal)} kcal` : null].filter(Boolean).join(' · ')
+                : [food.brand, `pour 100 ${food.basis}`, macroLine(food)].filter(Boolean).join(' · ')
+            }
+            badge={<FoodSourceBadge source={food.source_code} />}
+            onPress={() => onPick(food)}
+            right={
+              quickAdd && last && resolved ? (
+                <IconButton
+                  icon={added[food.id] ? 'check' : 'plus'}
+                  tone={added[food.id] ? 'soft' : 'ink'}
+                  size={40}
+                  label={`Ajouter ${qty} de ${food.name}`}
+                  onPress={() =>
+                    add.mutate(
+                      [
+                        entryInput(
+                          source,
+                          { quantity: last.quantity, unit: last.unit, portionLabel: last.portion, resolved },
+                          quickAdd,
+                        ),
+                      ],
+                      { onSuccess: () => setAdded((a) => ({ ...a, [food.id]: true })) },
+                    )
+                  }
+                />
+              ) : null
+            }
+          />
+        );
+      })}
+      <ErrorText message={add.isError ? 'L’ajout a échoué. Réessaie.' : null} />
+    </View>
+  );
+}
+
+function recentQuantity(r: RecentFood, grams: number) {
+  return quantityText({ quantity: r.quantity, unit: r.unit, portion_label: r.portionLabel, grams });
+}
+
+function FoodList({ tab, onPick }: { tab: 'favorites' | 'mine'; onPick: (f: FoodItemRow) => void }) {
   const favorites = useFavoriteIds();
   const own = useOwnFoods();
-  const ids = useMemo(
-    () => (tab === 'recents' ? (recents.data ?? []) : tab === 'favorites' ? (favorites.data ?? []) : []),
-    [tab, recents.data, favorites.data],
-  );
+  const ids = useMemo(() => (tab === 'favorites' ? (favorites.data ?? []) : []), [tab, favorites.data]);
   const foods = useFoods(ids);
   if (tab === 'mine') {
     if (own.isPending) return <ActivityIndicator accessibilityLabel="Chargement de tes aliments" />;
@@ -417,21 +520,11 @@ function FoodList({ tab, onPick }: { tab: 'recents' | 'favorites' | 'mine'; onPi
       <EmptyState title="Aucun aliment personnel" body="Crée un aliment ou scanne un produit : il apparaîtra ici." />
     );
   }
-  if (foods.isPending || recents.isPending || favorites.isPending)
-    return <ActivityIndicator accessibilityLabel="Chargement" />;
+  if (foods.isPending || favorites.isPending) return <ActivityIndicator accessibilityLabel="Chargement" />;
   const byId = new Map((foods.data ?? []).map((f) => [f.id, f]));
   const list = ids.flatMap((id) => (byId.get(id) ? [byId.get(id) as FoodItemRow] : []));
   if (!list.length)
-    return (
-      <EmptyState
-        title={tab === 'recents' ? 'Pas encore de saisie' : 'Aucun favori'}
-        body={
-          tab === 'recents'
-            ? 'Les aliments que tu notes apparaîtront ici.'
-            : 'Ajoute une étoile à un aliment pour le retrouver ici.'
-        }
-      />
-    );
+    return <EmptyState title="Aucun favori" body="Ajoute une étoile à un aliment pour le retrouver ici." />;
   return (
     <View className="gap-s8">
       {list.map((f) => (
