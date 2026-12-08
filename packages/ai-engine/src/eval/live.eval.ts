@@ -17,6 +17,7 @@ import { runCase, type CaseRun } from './run';
  */
 const { provider, apiKey: key } = resolveProvider((k) => process.env[k]);
 const batch = Number(process.env.EVAL_BATCH) || 4;
+const pause = Number(process.env.EVAL_PAUSE_MS ?? (batch === 1 ? 20_000 : 0));
 const only = process.env.EVAL_ONLY?.split(',').filter(Boolean);
 const which = process.env.EVAL_COACH;
 
@@ -39,9 +40,26 @@ describe.skipIf(!key)('évaluation réelle des coachs', () => {
       const group = cases.slice(i, i + batch);
       runs.push(
         ...(await Promise.all(
-          group.map(async ({ c, coach }) => ({ id: c.id, ...(await runCase(c, model, coach)) })),
+          group.map(async ({ c, coach }) => {
+            // Limite du fournisseur sur un cas : noté en échec, les autres cas continuent.
+            try {
+              return { id: c.id, ...(await runCase(c, model, coach)) };
+            } catch (e) {
+              const msg = e instanceof Error ? e.message.slice(0, 120) : 'erreur';
+              return {
+                id: c.id,
+                grade: { id: c.id, pass: false, failures: [`erreur du fournisseur : ${msg}`] },
+                text: '',
+                toolsUsed: [],
+                proposals: [],
+                usage: { input: 0, output: 0, cacheRead: 0 },
+              };
+            }
+          }),
         )),
       );
+      // Offre gratuite Gemini : pause entre deux lots (EVAL_PAUSE_MS, 20 s par défaut avec EVAL_BATCH=1).
+      if (i + batch < cases.length) await new Promise((r) => setTimeout(r, pause));
     }
     const grades: Grade[] = runs.map((r) => r.grade);
     const s = score(grades);
