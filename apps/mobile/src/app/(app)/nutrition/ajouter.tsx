@@ -354,7 +354,7 @@ function MealFavorites({ date, slot, label }: { date: string | null; slot: MealS
     return (
       <EmptyState
         title="Aucun repas favori"
-        body="Dans ton journal, note un repas puis appuie sur « Enregistrer en repas favori »."
+        body="Dans ton journal, note un repas puis touche son étoile."
       />
     );
   const lib = library.data;

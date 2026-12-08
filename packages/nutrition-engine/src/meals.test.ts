@@ -37,7 +37,7 @@ describe('objectifs par repas', () => {
     expect(mealTargets(day, DEFAULT_MEAL_SPLIT, 'pre_workout')).toBeNull();
     expect(mealTargets(null, DEFAULT_MEAL_SPLIT, 'lunch')).toBeNull();
   });
-  it('émoticône : vert, jaune, orange, rouge selon l’écart', () => {
+  it('émoticône : vert, jaune, orange, rouge selon le dépassement et les protéines', () => {
     const t = mealTargets(day, DEFAULT_MEAL_SPLIT, 'lunch'); // 840 kcal, 52,5 g de protéines
     const at = (kcal: number, protein: number) => {
       const totals = dayTotals([
@@ -48,8 +48,10 @@ describe('objectifs par repas', () => {
     expect(at(840, 52.5)).toBe('green');
     expect(at(760, 80)).toBe('green'); // −10 %, plus de protéines : pas un écart
     expect(at(980, 52.5)).toBe('yellow'); // +17 %
-    expect(at(640, 28)).toBe('yellow'); // −24 % d'énergie, −47 % de protéines (compté pour moitié)
-    expect(at(500, 52.5)).toBe('orange'); // −40 %
+    expect(at(640, 28)).toBe('yellow'); // −24 % d'énergie (non compté), −47 % de protéines (compté pour moitié)
+    expect(at(500, 52.5)).toBe('green'); // −40 % d'énergie : sous l'objectif, pas pénalisé
+    expect(at(200, 52.5)).toBe('green'); // repas léger mais protéines atteintes
+    expect(at(1200, 52.5)).toBe('orange'); // +43 %
     expect(at(1300, 52.5)).toBe('red'); // +55 %
     expect(at(840, 0)).toBe('orange'); // aucune protéine : 100 % × 0,5
     expect(mealScore([], false)).toBeNull();
@@ -60,7 +62,7 @@ describe('objectifs par repas', () => {
       { ...emptyNutrients(), energy_kcal: 557, protein_g: 28, local_date: '2026-12-05', meal_slot: 'lunch' },
     ] as never);
     const d = mealScoreDetail(progressAgainstTargets(totals, t), true);
-    expect(d).toMatchObject({ score: 'yellow', energyGap: -0.242 });
+    expect(d).toMatchObject({ score: 'yellow', energyGap: -0.242 }); // jaune par les protéines seules
     expect(d?.proteinShortfall).toBeCloseTo(0.472, 2);
   });
 });

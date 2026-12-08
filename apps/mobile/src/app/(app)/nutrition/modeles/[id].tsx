@@ -1,7 +1,7 @@
 import type { TemplateDetail } from '@tandem/api-client';
 import { DAY_CATEGORIES, MEAL_SLOT_ORDER, MEAL_SLOTS, type DayCategory, type MealSlot, type QuantityUnit, type TemplateKind } from '@tandem/domain';
 import { sumNutrients } from '@tandem/nutrition-engine';
-import { Button, Card, CardHeader, ChoiceChip, Text, Toggle } from '@tandem/ui';
+import { Button, Card, CardHeader, ChoiceChip, Text } from '@tandem/ui';
 import { templateInputSchema } from '@tandem/validation';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -16,6 +16,7 @@ import {
   useNutritionMutation,
   useTemplates,
 } from '@/features/nutrition/hooks';
+import { StarButton } from '@/features/nutrition/journal';
 import { dayCategoryLabels, mealSlotLabels } from '@/features/nutrition/labels';
 import { lineName, quantityText, storedLineNutrients } from '@/features/nutrition/model';
 import { usePick } from '@/features/nutrition/pick';
@@ -192,7 +193,10 @@ function Editor({
             </View>
           </>
         )}
-        <Toggle label="Favori" value={favorite} onValueChange={setFavorite} />
+        <View className="flex-row items-center justify-between gap-s8">
+          <Text variant="body">{favorite ? 'Dans tes favoris' : 'Favori'}</Text>
+          <StarButton on={favorite} label="ce modèle" onPress={() => setFavorite(!favorite)} />
+        </View>
       </Card>
 
       {slots.map((s) => {
