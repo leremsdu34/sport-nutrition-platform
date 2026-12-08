@@ -10,6 +10,8 @@ const paths = {
   coach: ['M4 5h16v11H9l-5 4z', 'M8 10h.01M12 10h.01M16 10h.01'],
   profil: ['M4 21c1-4 4.5-6 8-6s7 2 8 6'],
   plus: ['M12 5v14M5 12h14'],
+  check: ['M5 12.5l4.5 4.5L19 7.5'],
+  trash: ['M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5'],
   close: ['M6 6l12 12M18 6 6 18'],
   chevron: ['M9 6l6 6-6 6'],
   /** Roue crantée (paramètres). */
@@ -51,12 +53,15 @@ export function Icon({
   size = 22,
   color,
   strokeWidth = 1.9,
+  fill = 'none',
 }: {
   name: IconName;
   size?: number;
   /** Couleur résolue depuis les jetons (semantic.x[schéma]). */
   color: string;
   strokeWidth?: number;
+  /** Remplissage (ex. étoile des favoris pleine) ; aucun par défaut. */
+  fill?: string;
 }) {
   const c = circles[name];
   return (
@@ -64,7 +69,7 @@ export function Icon({
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
+      fill={fill}
       stroke={color}
       strokeWidth={strokeWidth}
       strokeLinecap="round"

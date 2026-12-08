@@ -54,7 +54,7 @@ export const MEAL_SCORE_PROTEIN_WEIGHT = 0.5;
 
 export interface MealScoreDetail {
   score: MealScore;
-  /** Écart d'énergie signé (−0,24 = 24 % sous l'objectif). */
+  /** Écart d'énergie signé (−0,24 = 24 % sous l'objectif) ; seul un écart positif compte. */
   energyGap: number;
   /** Manque de protéines (0,47 = 47 % sous l'objectif ; 0 si atteint), null sans objectif. */
   proteinShortfall: number | null;
@@ -63,8 +63,9 @@ export interface MealScoreDetail {
 }
 
 /**
- * Émoticône d'un repas noté : écart d'énergie (au-dessus ou en dessous), et manque de protéines
- * compté pour moitié (en manger plus n'est pas un écart). Vert jusqu'à 15 %, jaune jusqu'à 30 %,
+ * Émoticône d'un repas noté : dépassement d'énergie, et manque de protéines compté pour moitié
+ * (en manger plus n'est pas un écart). Être sous l'objectif d'énergie ne pénalise pas (demande de
+ * Remi du 08/12/2026) : seul le dépassement compte. Vert jusqu'à 15 %, jaune jusqu'à 30 %,
  * orange jusqu'à 50 %, rouge au-delà. Sans objectif d'énergie ou sans saisie : pas d'émoticône.
  */
 export function mealScoreDetail(progress: readonly TargetProgress[], hasEntries: boolean): MealScoreDetail | null {
@@ -75,7 +76,7 @@ export function mealScoreDetail(progress: readonly TargetProgress[], hasEntries:
   const protein = progress.find((p) => p.key === 'protein_g');
   const proteinShortfall =
     protein && protein.ratio !== null ? Math.round(Math.max(0, 1 - protein.ratio) * 1000) / 1000 : null;
-  const gap = Math.max(Math.abs(energyGap), (proteinShortfall ?? 0) * MEAL_SCORE_PROTEIN_WEIGHT);
+  const gap = Math.max(Math.max(0, energyGap), (proteinShortfall ?? 0) * MEAL_SCORE_PROTEIN_WEIGHT);
   const score: MealScore =
     gap <= MEAL_SCORE_THRESHOLDS.green
       ? 'green'

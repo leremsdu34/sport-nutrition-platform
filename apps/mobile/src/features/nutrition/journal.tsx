@@ -1,7 +1,7 @@
 import type { TargetProgress } from '@tandem/nutrition-engine';
 import { Card, Icon, semantic, Text, type IconName } from '@tandem/ui';
-import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, PanResponder, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
@@ -42,6 +42,126 @@ export function IconButton({
         color={tone === 'ink' ? semantic.bg[scheme] : semantic.ink[scheme]}
       />
     </Pressable>
+  );
+}
+
+/**
+ * Étoile des favoris (demande de Remi du 08/12/2026) : partout dans l'appli, un favori se met
+ * ou s'enlève d'une étoile, pleine quand c'est un favori, sans bouton ni case à cocher.
+ */
+export function StarButton({
+  on,
+  label,
+  onPress,
+  disabled,
+}: {
+  on: boolean;
+  /** Nom de l'élément, pour le lecteur d'écran (« Ajouter X aux favoris »). */
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  const scheme = useThemeScheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={on ? `Retirer ${label} des favoris` : `Ajouter ${label} aux favoris`}
+      accessibilityState={{ selected: on, disabled: !!disabled }}
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={8}
+      className="h-[40px] w-[40px] items-center justify-center rounded-pill active:opacity-70"
+    >
+      <Icon
+        name="star"
+        size={26}
+        color={on ? semantic.nutrition[scheme] : semantic['ink-2'][scheme]}
+        fill={on ? semantic.nutrition[scheme] : 'none'}
+      />
+    </Pressable>
+  );
+}
+
+const SWIPE_DELETE_AT = 96;
+
+/**
+ * Ligne qu'on fait glisser vers la gauche pour la supprimer (demande de Remi du 08/12/2026) :
+ * le fond « Supprimer » apparaît ; relâchée au-delà du seuil, la ligne part et l'action s'exécute,
+ * sinon elle revient. Le lecteur d'écran propose l'action « Supprimer ».
+ */
+export function SwipeToDelete({
+  label,
+  onDelete,
+  children,
+}: {
+  /** Nom de l'élément supprimé, pour le lecteur d'écran. */
+  label: string;
+  onDelete: () => void;
+  children: ReactNode;
+}) {
+  const scheme = useThemeScheme();
+  const [x] = useState(() => new Animated.Value(0));
+  // Valeurs lues par le geste (hors rendu) : action à jour et largeur de la ligne.
+  const live = useRef({ del: onDelete, w: 360 });
+  useEffect(() => {
+    live.current.del = onDelete;
+  }, [onDelete]);
+  // Les refs ne sont lues que dans les rappels du geste, jamais pendant le rendu.
+  // eslint-disable-next-line react-hooks/refs
+  const [pan] = useState(() =>
+    PanResponder.create({
+      // Geste nettement horizontal vers la gauche : le défilement vertical reste libre.
+      onMoveShouldSetPanResponder: (_, g) => g.dx < -8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onPanResponderMove: (_, g) => x.setValue(Math.min(0, g.dx)),
+      onPanResponderRelease: (_, g) => {
+        if (g.dx < -SWIPE_DELETE_AT || g.vx < -0.8) {
+          Animated.timing(x, {
+            toValue: -live.current.w,
+            duration: 160,
+            useNativeDriver: false,
+          }).start(() => {
+            live.current.del();
+            x.setValue(0);
+          });
+        } else {
+          Animated.spring(x, { toValue: 0, useNativeDriver: false }).start();
+        }
+      },
+      onPanResponderTerminate: () =>
+        Animated.spring(x, { toValue: 0, useNativeDriver: false }).start(),
+    }),
+  );
+  return (
+    <View
+      onLayout={(e) => {
+        live.current.w = e.nativeEvent.layout.width;
+      }}
+      accessibilityActions={[{ name: 'delete', label: `Supprimer ${label}` }]}
+      onAccessibilityAction={(e) =>
+        e.nativeEvent.actionName === 'delete' ? onDelete() : undefined
+      }
+      className="overflow-hidden rounded-control"
+    >
+      {/* Fond visible seulement pendant le geste : pas de liseré rouge autour des coins arrondis au repos. */}
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          { opacity: x.interpolate({ inputRange: [-2, 0], outputRange: [1, 0], extrapolate: 'clamp' }) },
+        ]}
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+      >
+        <View className="flex-1 flex-row items-center justify-end gap-s8 bg-error px-s16">
+          <Icon name="trash" size={20} color={semantic.surface[scheme]} />
+          <Text variant="label" className="text-surface">
+            Supprimer
+          </Text>
+        </View>
+      </Animated.View>
+      <Animated.View style={{ transform: [{ translateX: x }] }} {...pan.panHandlers}>
+        {children}
+      </Animated.View>
+    </View>
   );
 }
 

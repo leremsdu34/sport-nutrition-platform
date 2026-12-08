@@ -14,6 +14,7 @@ import {
   useNutritionMutation,
   useTemplates,
 } from '@/features/nutrition/hooks';
+import { StarButton } from '@/features/nutrition/journal';
 import { mealSlotLabels } from '@/features/nutrition/labels';
 import { lineName, storedLineNutrients, type RecipeBookEntry } from '@/features/nutrition/model';
 import { ErrorText, QueryState, SportScreen } from '@/features/sport/components';
@@ -72,7 +73,7 @@ export default function FavoritesScreen() {
           ) : (
             <EmptyState
               title="Aucun repas favori"
-              body="Crée-en un ici, ou note un repas dans ton journal, touche son nom puis « Enregistrer en repas favori »."
+              body="Crée-en un ici, ou note un repas dans ton journal puis touche son étoile."
             />
           )
         }
@@ -184,11 +185,10 @@ function FoodFavorites() {
                 {[f.brand, `pour 100 ${f.basis}`, macroLine(f)].filter(Boolean).join(' · ')}
               </Text>
             </View>
-            <Button
-              label="Retirer"
-              variant="outline"
-              size={36}
-              accessibilityLabel={`Retirer ${f.name} des favoris`}
+            <StarButton
+              on
+              label={f.name}
+              disabled={unstar.isPending}
               onPress={() => unstar.mutate(f.id)}
             />
           </View>

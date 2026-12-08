@@ -461,7 +461,9 @@ export function MealScoreExplanation({
   const energy =
     Math.abs(detail.energyGap) < 0.005
       ? 'pile sur l’objectif'
-      : `${pct(detail.energyGap)} ${detail.energyGap < 0 ? 'en dessous' : 'au-dessus'}`;
+      : detail.energyGap < 0
+        ? `${pct(detail.energyGap)} en dessous, non compté`
+        : `${pct(detail.energyGap)} au-dessus`;
   const protein =
     detail.proteinShortfall === null
       ? null
@@ -483,8 +485,8 @@ export function MealScoreExplanation({
         </Text>
       ) : null}
       <Text variant="caption">
-        Vert jusqu’à {pct(t.green)}, jaune jusqu’à {pct(t.yellow)}, orange jusqu’à {pct(t.orange)}, rouge au-delà. Un
-        repas pas encore fini remonte en ajoutant les aliments.
+        Vert jusqu’à {pct(t.green)}, jaune jusqu’à {pct(t.yellow)}, orange jusqu’à {pct(t.orange)}, rouge au-delà. Seul
+        un dépassement des calories compte : être en dessous ne pénalise pas.
       </Text>
     </View>
   );

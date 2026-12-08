@@ -39,7 +39,7 @@ import {
   useNutritionMutation,
   usePlan,
 } from '@/features/nutrition/hooks';
-import { DaySummary, IconButton, ThinBar } from '@/features/nutrition/journal';
+import { DaySummary, IconButton, StarButton, SwipeToDelete, ThinBar } from '@/features/nutrition/journal';
 import { carbLevelLabels, carbLevelShort, DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
 import {
   dayTypeFor,
@@ -153,6 +153,10 @@ function Day({
   const [choosing, setChoosing] = useState(false);
   const [details, setDetails] = useState(false);
   const [explained, setExplained] = useState<string | null>(null);
+  // Repas favori : étoile touchée (nom à saisir), puis nom enregistré, par repas affiché.
+  const [starring, setStarring] = useState<string | null>(null);
+  const [starred, setStarred] = useState<Record<string, string>>({});
+  const remove = useNutritionMutation((s, id: string) => s.deleteEntry(id));
   const setType = useNutritionMutation((s, id: string | null) => s.setPlanDayType(date, id));
   const log = useNutritionMutation((s, inputs: Parameters<typeof s.addEntries>[0]) => s.addEntries(inputs));
 
@@ -295,6 +299,13 @@ function Day({
                 </Text>
                 {kcalTarget ? <ThinBar ratio={kcal / kcalTarget} /> : null}
               </Pressable>
+              {items.length && favoriteLinesFromEntries(items).length ? (
+                <StarButton
+                  on={!!starred[key] || starring === key}
+                  label={`le ${title.toLowerCase()}`}
+                  onPress={() => setStarring(starring === key ? null : key)}
+                />
+              ) : null}
               <IconButton
                 icon="plus"
                 label={`Ajouter au ${title.toLowerCase()}`}
@@ -313,22 +324,23 @@ function Day({
               </View>
             ) : null}
             {items.map((e) => (
-              <FoodRow
-                key={e.id}
-                title={e.name}
-                detail={
-                  open
-                    ? [e.brand, quantityText(e), macroLine(e)].filter(Boolean).join(' · ')
-                    : [quantityText(e), e.energy_kcal === null ? null : `${Math.round(e.energy_kcal)} kcal`]
-                        .filter(Boolean)
-                        .join(' · ')
-                }
-                badge={open ? <FoodSourceBadge source={e.source_code} isRecipe={!!e.recipe_id} /> : undefined}
-                onPress={() =>
-                  router.push({ pathname: '/nutrition/quantite', params: { entryId: e.id, date } })
-                }
-                a11yHint="Modifier ou retirer"
-              />
+              <SwipeToDelete key={e.id} label={e.name} onDelete={() => remove.mutate(e.id)}>
+                <FoodRow
+                  title={e.name}
+                  detail={
+                    open
+                      ? [e.brand, quantityText(e), macroLine(e)].filter(Boolean).join(' · ')
+                      : [quantityText(e), e.energy_kcal === null ? null : `${Math.round(e.energy_kcal)} kcal`]
+                          .filter(Boolean)
+                          .join(' · ')
+                  }
+                  badge={open ? <FoodSourceBadge source={e.source_code} isRecipe={!!e.recipe_id} /> : undefined}
+                  onPress={() =>
+                    router.push({ pathname: '/nutrition/quantite', params: { entryId: e.id, date } })
+                  }
+                  a11yHint="Modifier la quantité ; glisser vers la gauche pour supprimer"
+                />
+              </SwipeToDelete>
             ))}
             {todo.map((i) => (
               <FoodRow
@@ -342,7 +354,15 @@ function Day({
             {todo.length > 1 ? (
               <Button label="Noter tout le repas prévu" variant="secondary" size={36} onPress={() => logPlanned(todo)} />
             ) : null}
-            {open && items.length ? <SaveMealFavorite entries={items} slot={m.slot} title={title} /> : null}
+            {starring === key && items.length ? (
+              <SaveMealFavorite
+                entries={items}
+                slot={m.slot}
+                title={title}
+                onClose={() => setStarring(null)}
+                onSaved={(n) => setStarred((x) => ({ ...x, [key]: n }))}
+              />
+            ) : null}
           </Card>
         );
       })}
@@ -353,15 +373,34 @@ function Day({
         onPress={() => router.push({ pathname: '/nutrition/ajouter', params: { date, slot: 'custom' } })}
       />
       {coach}
-      <ErrorText message={log.isError || setType.isError ? 'L’enregistrement a échoué. Réessaie.' : null} />
+      <ErrorText
+        message={
+          log.isError || setType.isError
+            ? 'L’enregistrement a échoué. Réessaie.'
+            : remove.isError
+              ? nutritionErrorMessage(remove.error)
+              : null
+        }
+      />
       <Hydration date={date} targetMl={type?.water_ml ?? null} />
     </>
   );
 }
 
-/** Enregistre le repas noté comme repas favori, pour le noter ensuite en une fois. */
-function SaveMealFavorite({ entries, slot, title }: { entries: FoodEntryRow[]; slot: MealSlot; title: string }) {
-  const [open, setOpen] = useState(false);
+/** Étoile d'un repas touchée : nom du repas favori, puis enregistrement pour le noter ensuite en une fois. */
+function SaveMealFavorite({
+  entries,
+  slot,
+  title,
+  onClose,
+  onSaved,
+}: {
+  entries: FoodEntryRow[];
+  slot: MealSlot;
+  title: string;
+  onClose: () => void;
+  onSaved: (name: string) => void;
+}) {
   const [name, setName] = useState(title);
   const [saved, setSaved] = useState<string | null>(null);
   const lines = favoriteLinesFromEntries(entries);
@@ -376,11 +415,9 @@ function SaveMealFavorite({ entries, slot, title }: { entries: FoodEntryRow[]; s
   if (saved)
     return (
       <Text variant="caption" accessibilityLiveRegion="polite">
-        « {saved} » est dans tes repas favoris : retrouve-le avec le « + » d’un repas, onglet Repas, ou dans les paramètres.
+        « {saved} » est dans tes repas favoris : retrouve-le avec le « + » d’un repas, onglet Mes repas, ou dans les paramètres.
       </Text>
     );
-  if (!open)
-    return <Button label="Enregistrer en repas favori" variant="secondary" size={36} onPress={() => setOpen(true)} />;
   const skipped = entries.length - lines.length;
   return (
     <View className="gap-s8">
@@ -398,9 +435,16 @@ function SaveMealFavorite({ entries, slot, title }: { entries: FoodEntryRow[]; s
           size={36}
           loading={save.isPending}
           disabled={!name.trim()}
-          onPress={() => save.mutate(name.trim(), { onSuccess: () => setSaved(name.trim()) })}
+          onPress={() =>
+            save.mutate(name.trim(), {
+              onSuccess: () => {
+                setSaved(name.trim());
+                onSaved(name.trim());
+              },
+            })
+          }
         />
-        <Button label="Annuler" variant="outline" size={36} onPress={() => setOpen(false)} />
+        <Button label="Annuler" variant="outline" size={36} onPress={onClose} />
       </View>
       <ErrorText message={save.isError ? nutritionErrorMessage(save.error) : null} />
     </View>
