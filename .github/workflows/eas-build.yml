@@ -16,6 +16,10 @@ on:
         # iOS demande un compte Apple Developer (pas encore) : Android par défaut.
         options: [android, ios, all]
         default: android
+      local:
+        description: "Construire sur GitHub (Android) plutôt que sur les serveurs Expo : gratuit, sans quota mensuel ; l'APK est un artefact du run"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -51,5 +55,20 @@ jobs:
             eas env:create --scope project --environment "$EAS_ENV" --name "${kv%%=*}" --value "${kv#*=}" \
               --visibility plaintext --type string --force --non-interactive
           done
-      - working-directory: apps/mobile
+      - if: ${{ !(inputs.local && inputs.platform == 'android') }}
+        working-directory: apps/mobile
         run: eas build --profile ${{ inputs.profile }} --platform ${{ inputs.platform }} --non-interactive --no-wait
+      # Build local sur le runner (SDK Android et Java déjà présents) : ne consomme pas le quota
+      # Expo (offre gratuite épuisée le 08/12/2026). Identifiants de signature lus sur Expo.
+      - if: ${{ inputs.local && inputs.platform == 'android' }}
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - if: ${{ inputs.local && inputs.platform == 'android' }}
+        working-directory: apps/mobile
+        run: eas build --local --profile ${{ inputs.profile }} --platform android --non-interactive --output "$RUNNER_TEMP/tandem-${{ inputs.profile }}.apk"
+      - if: ${{ inputs.local && inputs.platform == 'android' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tandem-${{ inputs.profile }}-android
+          path: ${{ runner.temp }}/tandem-${{ inputs.profile }}.apk
+          retention-days: 30
