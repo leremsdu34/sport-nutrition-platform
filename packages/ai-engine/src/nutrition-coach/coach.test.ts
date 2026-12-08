@@ -407,6 +407,28 @@ describe('boucle du coach', () => {
     expect(model.requests[0]?.messages.at(-1)).toMatchObject({ role: 'system' });
   });
 
+  it('cache : profil et mémoire dans le préfixe stable, lectures du jour en fin de requête', async () => {
+    const s = setup();
+    const model = scriptedModel([{ text: 'Bonjour !' }]);
+    await runCoachTurn({
+      model,
+      toolbox: s.toolbox,
+      history: [],
+      userMessage: 'Salut',
+      context: turnContext(FIX.today, {}),
+      prefetch: ['get_user_profile', 'get_coach_memory', 'get_nutrition_library'],
+      effort: 'medium',
+      emit: () => undefined,
+    });
+    const req = model.requests[0]!;
+    expect(req.stableContext).toContain('<get_user_profile>');
+    expect(req.stableContext).toContain('<get_coach_memory>');
+    expect(req.stableContext).not.toContain('get_nutrition_library');
+    const tail = req.messages.at(-1);
+    expect(tail?.role === 'system' && tail.text).toContain('<get_nutrition_library>');
+    expect(tail?.role === 'system' && tail.text).not.toContain('<get_user_profile>');
+  });
+
   it('un chiffre inventé déclenche une reformulation', async () => {
     const { r, events, model } = await run([
       { text: 'Il te reste environ 1 350 kcal.' },

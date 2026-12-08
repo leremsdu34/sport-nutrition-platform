@@ -58,7 +58,12 @@ describe('adaptateur Gemini', () => {
             finishReason: 'STOP',
           },
         ],
-        usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 10, thoughtsTokenCount: 40 },
+        usageMetadata: {
+          promptTokenCount: 900,
+          cachedContentTokenCount: 600,
+          candidatesTokenCount: 10,
+          thoughtsTokenCount: 40,
+        },
         modelVersion: 'gemini-x',
       },
       {
@@ -92,7 +97,8 @@ describe('adaptateur Gemini', () => {
     };
     const r1 = await m(req, () => undefined);
     expect(r1.stopReason).toBe('tool_use');
-    expect(r1.usage).toMatchObject({ input: 900, output: 50 });
+    // Jetons relus dans le cache séparés des jetons plein tarif.
+    expect(r1.usage).toMatchObject({ input: 300, cacheRead: 600, output: 50 });
     expect((bodies[0] as { systemInstruction: unknown }).systemInstruction).toEqual({
       parts: [{ text: 'S' }],
     });
@@ -100,6 +106,11 @@ describe('adaptateur Gemini', () => {
     const r2 = await m(req, (d) => (streamed += d));
     expect(r2.stopReason).toBe('end_turn');
     expect(streamed).toBe('Bonjour !');
+    // Profil et mémoire : deuxième partie de l'instruction système (préfixe stable).
+    await m({ ...req, stableContext: 'P' }, () => undefined).catch(() => undefined);
+    expect((bodies[2] as { systemInstruction: unknown }).systemInstruction).toEqual({
+      parts: [{ text: 'S' }, { text: 'P' }],
+    });
 
     const limited = createGeminiModel('k', {
       fetch: (async () =>

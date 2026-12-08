@@ -60,7 +60,14 @@ export function createAnthropicModel(
       const stream = client.beta.messages.stream({
         model: opts.model ?? CLAUDE_COACH_MODEL,
         max_tokens: req.maxTokens,
-        system: req.system,
+        // Deux points de cache explicites : le prompt du coach (avec les outils, rendus avant lui),
+        // puis le profil et la mémoire ; le cache automatique couvre la suite du tour.
+        system: [
+          { type: 'text', text: req.system, cache_control: { type: 'ephemeral' } },
+          ...(req.stableContext
+            ? [{ type: 'text' as const, text: req.stableContext, cache_control: { type: 'ephemeral' as const } }]
+            : []),
+        ],
         messages: toAnthropic(req.messages),
         tools: req.tools as unknown as BetaToolUnion[],
         thinking: { type: 'adaptive' },

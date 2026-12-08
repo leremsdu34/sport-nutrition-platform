@@ -3190,21 +3190,25 @@ var ModelError = class extends Error {
 var REFUSAL_TEXT = "Je ne peux pas t\u2019aider sur ce point. Si c\u2019est une question de sant\xE9, un professionnel (m\xE9decin, di\xE9t\xE9ticien) sera de meilleur conseil.";
 var LIMIT_TEXT = "Je n\u2019ai pas pu terminer cette r\xE9ponse. Reformule ta question plus simplement ?";
 var MAX_TOKENS = { medium: 8e3, high: 16e3 };
+var STABLE_PREFETCH = /* @__PURE__ */ new Set(["get_user_profile", "get_coach_memory"]);
 var textMessage = (role, text2) => role === "user" ? { role, text: text2 } : { role, blocks: [{ type: "text", text: text2 }], raw: null };
 async function runCoachTurn(input) {
   const maxCalls = input.maxModelCalls ?? 10;
   const toolsUsed = [];
   const prefetched = [];
+  const stable = [];
   const pre = await Promise.all(
     (input.prefetch ?? []).map(async (name) => ({ name, out: await input.toolbox.run(name, {}) }))
   );
   for (const { name, out } of pre) {
     if (out.isError) continue;
     toolsUsed.push(name);
-    prefetched.push(`<${name}>
+    (STABLE_PREFETCH.has(name) ? stable : prefetched).push(`<${name}>
 ${out.content}
 </${name}>`);
   }
+  const stableContext = stable.length ? `Profil et m\xE9moire de l\u2019utilisateur, d\xE9j\xE0 lus (r\xE9sultats d\u2019outils, inutile de rappeler ces outils) :
+${stable.join("\n")}` : void 0;
   const context = prefetched.length ? `${input.context}
 
 D\xE9j\xE0 lu pour ce tour (r\xE9sultats d\u2019outils, inutile de rappeler ces outils) :
@@ -3214,7 +3218,11 @@ ${prefetched.join("\n")}` : input.context;
     { role: "user", text: input.userMessage },
     { role: "system", text: context }
   ];
-  const sources = [...extractNumbers(input.userMessage), ...extractNumbers(context)];
+  const sources = [
+    ...extractNumbers(input.userMessage),
+    ...extractNumbers(context),
+    ...extractNumbers(stableContext ?? "")
+  ];
   for (const m of input.history) sources.push(...extractNumbers(m.content));
   const usage = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, requests: 0 };
   const proposals = [];
@@ -3225,6 +3233,7 @@ ${prefetched.join("\n")}` : input.context;
     const res = await input.model(
       {
         system: input.system ?? NUTRITION_COACH_SYSTEM,
+        ...stableContext ? { stableContext } : {},
         messages,
         tools: input.tools ?? NUTRITION_COACH_TOOLS,
         effort: input.effort,
@@ -3379,7 +3388,12 @@ function createAnthropicModel(apiKey, opts = {}) {
       const stream = client.beta.messages.stream({
         model: opts.model ?? CLAUDE_COACH_MODEL,
         max_tokens: req.maxTokens,
-        system: req.system,
+        // Deux points de cache explicites : le prompt du coach (avec les outils, rendus avant lui),
+        // puis le profil et la mémoire ; le cache automatique couvre la suite du tour.
+        system: [
+          { type: "text", text: req.system, cache_control: { type: "ephemeral" } },
+          ...req.stableContext ? [{ type: "text", text: req.stableContext, cache_control: { type: "ephemeral" } }] : []
+        ],
         messages: toAnthropic(req.messages),
         tools: req.tools,
         thinking: { type: "adaptive" },
@@ -3520,7 +3534,11 @@ function createGeminiModel(apiKey, opts = {}) {
   let current = 0;
   return async (req, onText) => {
     const body = {
-      systemInstruction: { parts: [{ text: req.system }] },
+      // Partie stable d'abord (prompt, outils, profil et mémoire), contexte du tour en dernier :
+      // le cache implicite de Gemini réutilise ce préfixe d'un appel à l'autre.
+      systemInstruction: {
+        parts: [{ text: req.system }, ...req.stableContext ? [{ text: req.stableContext }] : []]
+      },
       contents: toGeminiContents(req.messages),
       tools: [
         {
@@ -3623,14 +3641,15 @@ function createGeminiModel(apiKey, opts = {}) {
     }
     const stopReason = data.promptFeedback?.blockReason || REFUSALS.has(reason) ? "refusal" : blocks.some((b) => b.type === "tool_use") ? "tool_use" : reason === "MAX_TOKENS" ? "max_tokens" : "end_turn";
     const u = data.usageMetadata ?? {};
+    const cached = u.cachedContentTokenCount ?? 0;
     return {
       message: { role: "assistant", blocks, raw: parts },
       stopReason,
       model: data.modelVersion ?? model,
       usage: {
-        input: u.promptTokenCount ?? 0,
+        input: Math.max(0, (u.promptTokenCount ?? 0) - cached),
         output: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0),
-        cacheRead: u.cachedContentTokenCount ?? 0,
+        cacheRead: cached,
         cacheCreation: 0
       }
     };
