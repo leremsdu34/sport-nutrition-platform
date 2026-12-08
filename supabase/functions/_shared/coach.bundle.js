@@ -2682,7 +2682,7 @@ function mealScoreDetail(progress, hasEntries) {
   const energyGap = Math.round((energy.ratio - 1) * 1e3) / 1e3;
   const protein = progress.find((p) => p.key === "protein_g");
   const proteinShortfall = protein && protein.ratio !== null ? Math.round(Math.max(0, 1 - protein.ratio) * 1e3) / 1e3 : null;
-  const gap = Math.max(Math.abs(energyGap), (proteinShortfall ?? 0) * MEAL_SCORE_PROTEIN_WEIGHT);
+  const gap = Math.max(Math.max(0, energyGap), (proteinShortfall ?? 0) * MEAL_SCORE_PROTEIN_WEIGHT);
   const score = gap <= MEAL_SCORE_THRESHOLDS.green ? "green" : gap <= MEAL_SCORE_THRESHOLDS.yellow ? "yellow" : gap <= MEAL_SCORE_THRESHOLDS.orange ? "orange" : "red";
   return { score, energyGap, proteinShortfall, gap };
 }
