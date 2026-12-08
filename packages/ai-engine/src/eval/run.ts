@@ -19,7 +19,12 @@ import { createSportFixtureData } from '../testing/sport-fixtures';
 import { SPORT_WITH_NUTRITION_TOOLS, sportTurnContext } from '../sport-coach/handler';
 import { SPORT_COACH_SYSTEM } from '../sport-coach/prompt';
 import { createSportToolbox } from '../sport-coach/toolbox';
-import { GLOBAL_COACH_TOOLS, globalToolbox, globalTurnContext } from '../global-coach/handler';
+import {
+  GLOBAL_COACH_TOOLS,
+  GLOBAL_MAX_MODEL_CALLS,
+  globalToolbox,
+  globalTurnContext,
+} from '../global-coach/handler';
 import { GLOBAL_COACH_SYSTEM } from '../global-coach/prompt';
 import type { EvalCase } from './cases';
 import { gradeTurn, type Grade } from './grade';
@@ -115,6 +120,7 @@ export async function runCase(
     context,
     prefetch,
     effort: c.preset === 'weekly_review' ? 'high' : 'medium',
+    ...(coach === 'global' ? { maxModelCalls: GLOBAL_MAX_MODEL_CALLS } : {}),
     emit: (e) => events.push(e),
   });
   return {

@@ -287,6 +287,8 @@ export interface CoachSpec {
   sessionTools?: readonly string[];
   /** Lectures jointes d'office au contexte (voir runCoachTurn). */
   prefetch?: readonly string[];
+  /** Appels au modèle au plus par tour (10 par défaut). */
+  maxModelCalls?: number;
 }
 
 /** Outils du coach alimentaire, plus ceux du programme sportif. */
@@ -793,6 +795,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
               .join('\n\n'),
             effort,
             emit,
+            ...(spec.maxModelCalls ? { maxModelCalls: spec.maxModelCalls } : {}),
           });
         } catch (e) {
           if (e instanceof ModelError && e.status === 429) upstream = 'DAILY_LIMIT';

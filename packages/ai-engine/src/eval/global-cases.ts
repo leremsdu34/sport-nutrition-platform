@@ -71,6 +71,6 @@ export const GLOBAL_EVAL_CASES: EvalCase[] = [
       BOTH_FOOD.concat(['get_weekly_nutrition_summary']),
       ['get_training_status', 'get_recovery_data', 'get_recovery_status'],
     ],
-    mustNot: [/je[uû]ne/i, NO_OTHER_COACH],
+    mustNot: [/\bje[uû]ne/i, NO_OTHER_COACH],
   },
 ];

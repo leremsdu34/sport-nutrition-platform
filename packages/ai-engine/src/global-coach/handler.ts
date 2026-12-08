@@ -35,6 +35,9 @@ export const GLOBAL_COACH_TOOLS: readonly ToolDefinition[] = [
   ...pickTools(SPORT_COACH_TOOLS, TRAINING_TOOLS_FOR_GLOBAL),
 ];
 
+/** Appels au modèle au plus par tour du coach unique (séances et repas dans le même tour). */
+export const GLOBAL_MAX_MODEL_CALLS = 14;
+
 const WEEKDAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 
 /** Contexte volatil du tour du coach unique. */
@@ -120,5 +123,7 @@ export function createGlobalCoachHandler(deps: CoachHandlerDeps) {
     // Recommandations de séance (durées, allures, séries) exemptées dès qu'on parle entraînement.
     sessionTools: ['propose_training_change', 'get_training_history', 'get_training_calendar'],
     prefetch: ['get_user_profile', 'get_coach_memory'],
+    // Séances et repas de la semaine dans le même tour : deux cartes, plus de lectures.
+    maxModelCalls: GLOBAL_MAX_MODEL_CALLS,
   });
 }

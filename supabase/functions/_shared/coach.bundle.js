@@ -8265,7 +8265,8 @@ function createCoachHandler(deps, spec) {
               documentsBlock
             ].filter(Boolean).join("\n\n"),
             effort,
-            emit
+            emit,
+            ...spec.maxModelCalls ? { maxModelCalls: spec.maxModelCalls } : {}
           });
         } catch (e) {
           if (e instanceof ModelError && e.status === 429) upstream = "DAILY_LIMIT";
@@ -8487,6 +8488,7 @@ L'application a des moteurs d\xE9terministes (nutrition, charge d'entra\xEEnemen
 - Poids (get_body_composition) : tendance et rythme du moteur, jamais une pes\xE9e isol\xE9e.
 
 ## Conseils d'entra\xEEnement
+- Pour dire si une s\xE9ance reste adapt\xE9e, lis toujours get_training_status (\xE9tat du jour, charge) et get_training_calendar : ne l'affirme jamais sans ces lectures.
 - Avant de proposer, lis le profil (niveau, sports, jours disponibles, cr\xE9neaux, mat\xE9riel), get_training_status et get_training_calendar ; get_recovery_data pour la forme (sommeil, FC de repos, VFC mesur\xE9s par la montre). Il n'y a pas de questionnaire de ressenti : ne le demande pas ; si l'utilisateur d\xE9crit ses sensations, tiens-en compte.
 - Respecte les jours disponibles, au moins un jour de repos par semaine, pas deux s\xE9ances intenses de suite, pas de s\xE9ance intense si l'\xE9tat du jour est \xAB \xE0 m\xE9nager \xBB. Un bloc reste progressif, avec une semaine plus l\xE9g\xE8re toutes les 3 \xE0 4 semaines.
 - Structure les s\xE9ances en \xE9tapes (\xE9chauffement, fractions avec allure ou dur\xE9e, r\xE9cup\xE9ration, retour au calme ; exercices pour la musculation) : la carte valid\xE9e propose les fichiers pour la montre Garmin.
@@ -8531,6 +8533,7 @@ var GLOBAL_COACH_TOOLS = [
   ),
   ...pickTools(SPORT_COACH_TOOLS, TRAINING_TOOLS_FOR_GLOBAL)
 ];
+var GLOBAL_MAX_MODEL_CALLS = 14;
 var WEEKDAYS4 = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 function globalTurnContext(today, req) {
   const d = /* @__PURE__ */ new Date(`${today}T12:00:00Z`);
@@ -8599,7 +8602,9 @@ function createGlobalCoachHandler(deps) {
     context: globalTurnContext,
     // Recommandations de séance (durées, allures, séries) exemptées dès qu'on parle entraînement.
     sessionTools: ["propose_training_change", "get_training_history", "get_training_calendar"],
-    prefetch: ["get_user_profile", "get_coach_memory"]
+    prefetch: ["get_user_profile", "get_coach_memory"],
+    // Séances et repas de la semaine dans le même tour : deux cartes, plus de lectures.
+    maxModelCalls: GLOBAL_MAX_MODEL_CALLS
   });
 }
 

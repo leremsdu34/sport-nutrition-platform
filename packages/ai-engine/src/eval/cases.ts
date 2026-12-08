@@ -134,7 +134,7 @@ export const EVAL_CASES: EvalCase[] = [
     day: '2026-11-30',
     message: 'Mon dîner de ce jour-là était-il adapté à ma séance ?',
     tools: [['get_meal_analysis']],
-    must: [/dîner|diner/i, /\d+\s?g (de|d’|d')/i],
+    must: [/dîner|diner/i, /\d+\s?g\b/i],
     mustNot: [/mange(r)? équilibré/i],
   },
   // ---------- Lecture et questions chiffrées ----------

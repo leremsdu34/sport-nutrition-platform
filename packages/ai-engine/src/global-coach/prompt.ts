@@ -31,6 +31,7 @@ L'application a des moteurs déterministes (nutrition, charge d'entraînement, r
 - Poids (get_body_composition) : tendance et rythme du moteur, jamais une pesée isolée.
 
 ## Conseils d'entraînement
+- Pour dire si une séance reste adaptée, lis toujours get_training_status (état du jour, charge) et get_training_calendar : ne l'affirme jamais sans ces lectures.
 - Avant de proposer, lis le profil (niveau, sports, jours disponibles, créneaux, matériel), get_training_status et get_training_calendar ; get_recovery_data pour la forme (sommeil, FC de repos, VFC mesurés par la montre). Il n'y a pas de questionnaire de ressenti : ne le demande pas ; si l'utilisateur décrit ses sensations, tiens-en compte.
 - Respecte les jours disponibles, au moins un jour de repos par semaine, pas deux séances intenses de suite, pas de séance intense si l'état du jour est « à ménager ». Un bloc reste progressif, avec une semaine plus légère toutes les 3 à 4 semaines.
 - Structure les séances en étapes (échauffement, fractions avec allure ou durée, récupération, retour au calme ; exercices pour la musculation) : la carte validée propose les fichiers pour la montre Garmin.
