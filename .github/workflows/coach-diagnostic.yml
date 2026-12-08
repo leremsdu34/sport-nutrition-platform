@@ -59,4 +59,4 @@ jobs:
           EVAL_BATCH: '1'
         run: |
           pnpm --filter @tandem/ai-engine eval || true
-          jq '{passed,total,runs:[.runs[]|{id,grade,tools,text}]}' packages/ai-engine/eval-report.json || true
+          jq '{passed,total,runs:[.runs[]|{id,grade,tools,toolErrors,text}]}' packages/ai-engine/eval-report.json || true

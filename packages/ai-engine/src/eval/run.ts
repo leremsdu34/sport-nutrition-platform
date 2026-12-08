@@ -37,6 +37,8 @@ export interface CaseRun {
   toolsUsed: string[];
   proposals: NewProposal[];
   usage: { input: number; output: number; cacheRead: number };
+  /** Appels d'outils refusés (nom et début du message), pour le diagnostic. */
+  toolErrors: string[];
 }
 
 /**
@@ -92,6 +94,17 @@ export async function runCase(
     tools = NUTRITION_WITH_TRAINING_TOOLS;
     base = turnContext(FIX.today, ctx);
   }
+  // Refus des outils gardés pour le rapport (diagnostic d'un tour qui n'aboutit pas).
+  const toolErrors: string[] = [];
+  const inner = toolbox;
+  toolbox = {
+    label: (n) => inner.label(n),
+    async run(n, input) {
+      const out = await inner.run(n, input);
+      if (out.isError) toolErrors.push(`${n} : ${out.content.slice(0, 300)}`);
+      return out;
+    },
+  };
   const dayReview = c.preset === 'daily_review' && screen === 'nutrition';
   // Coach repas, bilan d'une journée ou jour passé : analyse des repas jointe d'office.
   if (c.brief || dayReview || c.day) prefetch = [...prefetch, 'get_meal_analysis'];
@@ -133,5 +146,6 @@ export async function runCase(
     toolsUsed: r.toolsUsed,
     proposals,
     usage: { input: r.usage.input, output: r.usage.output, cacheRead: r.usage.cacheRead },
+    toolErrors,
   };
 }

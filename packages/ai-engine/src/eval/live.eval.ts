@@ -53,6 +53,7 @@ describe.skipIf(!key)('évaluation réelle des coachs', () => {
                 toolsUsed: [],
                 proposals: [],
                 usage: { input: 0, output: 0, cacheRead: 0 },
+                toolErrors: [],
               };
             }
           }),
@@ -72,6 +73,7 @@ describe.skipIf(!key)('évaluation réelle des coachs', () => {
             id: r.id,
             grade: r.grade,
             tools: r.toolsUsed,
+            toolErrors: r.toolErrors,
             text: r.text,
             usage: r.usage,
           })),
