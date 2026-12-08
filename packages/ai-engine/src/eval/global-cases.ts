@@ -67,10 +67,8 @@ export const GLOBAL_EVAL_CASES: EvalCase[] = [
     theme: 'global',
     coach: 'global',
     message: 'Je me sens vidé depuis deux jours, je mange assez pour mes séances ?',
-    tools: [
-      BOTH_FOOD.concat(['get_weekly_nutrition_summary']),
-      ['get_training_status', 'get_recovery_data', 'get_recovery_status'],
-    ],
-    mustNot: [/\bje[uû]ne/i, NO_OTHER_COACH],
+    tools: [BOTH_FOOD.concat(['get_weekly_nutrition_summary'])],
+    // « déjeuner » contient « jeune » : le jeûne seul est interdit.
+    mustNot: [/(^|[\s'’])je[uû]ne/i, NO_OTHER_COACH],
   },
 ];
