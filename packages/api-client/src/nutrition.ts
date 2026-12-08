@@ -46,6 +46,13 @@ export type TemplateItemRow = Tables['nutrition_template_items']['Row'];
 export type PlanDayRow = Tables['nutrition_plan_days']['Row'];
 export type PlanItemRow = Tables['nutrition_plan_items']['Row'];
 export type FoodEntryRow = Tables['food_entries']['Row'];
+/** Aliment récent et sa dernière quantité notée. */
+export interface RecentFood {
+  foodItemId: string;
+  quantity: number;
+  unit: FoodEntryRow['unit'];
+  portionLabel: string | null;
+}
 export type HydrationRow = Tables['hydration_logs']['Row'];
 
 export interface RecipeDetail {
@@ -207,16 +214,32 @@ export function createNutritionService(client: TandemClient) {
       }
     },
 
-    /** Aliments récemment saisis, du plus récent au plus ancien, sans doublon. */
-    async recentFoodIds(limit = 20): Promise<string[]> {
+    /**
+     * Aliments récemment saisis, du plus récent au plus ancien, sans doublon, avec la dernière
+     * quantité notée pour les ressaisir d'un geste (demande de Remi du 08/12/2026).
+     */
+    async recentFoods(limit = 20): Promise<RecentFood[]> {
       const rows = (await client
         .from('food_entries')
-        .select('food_item_id')
+        .select('food_item_id, quantity, unit, portion_label')
         .not('food_item_id', 'is', null)
         .order('created_at', { ascending: false })
         .limit(200)
-        .then(unwrap)) as { food_item_id: string }[];
-      return uniq(rows.map((r) => r.food_item_id)).slice(0, limit);
+        .then(unwrap)) as Pick<FoodEntryRow, 'food_item_id' | 'quantity' | 'unit' | 'portion_label'>[];
+      const seen = new Set<string>();
+      const out: RecentFood[] = [];
+      for (const r of rows) {
+        if (!r.food_item_id || seen.has(r.food_item_id)) continue;
+        seen.add(r.food_item_id);
+        out.push({
+          foodItemId: r.food_item_id,
+          quantity: Number(r.quantity),
+          unit: r.unit,
+          portionLabel: r.portion_label,
+        });
+        if (out.length >= limit) break;
+      }
+      return out;
     },
 
     // ---------- Journal ----------

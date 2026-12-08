@@ -859,6 +859,11 @@ var hydrationInputSchema = z4.object({
   local_date: isoDate2,
   volume_ml: z4.number().int().min(10).max(5e3)
 });
+var grams = (max) => z4.number().min(0).max(max);
+var mealMacrosSchema = z4.union([
+  z4.tuple([grams(300), grams(600), grams(200)]),
+  z4.tuple([grams(300), grams(600), grams(200), z4.number().int().min(1).max(5e3)])
+]);
 var dayTypeInputSchema = z4.object({
   name: z4.string().trim().min(1, "Donne un nom").max(40),
   category: z4.enum(DAY_CATEGORIES),
@@ -878,7 +883,14 @@ var dayTypeInputSchema = z4.object({
     breakfast: z4.number().int().min(0).max(100),
     lunch: z4.number().int().min(0).max(100),
     snack: z4.number().int().min(0).max(100),
-    dinner: z4.number().int().min(0).max(100)
+    dinner: z4.number().int().min(0).max(100),
+    /** Objectifs fixés par repas (grammes, kcal facultatives), facultatifs. */
+    macros: z4.object({
+      breakfast: mealMacrosSchema.optional(),
+      lunch: mealMacrosSchema.optional(),
+      snack: mealMacrosSchema.optional(),
+      dinner: mealMacrosSchema.optional()
+    }).optional()
   }).refine((m) => m.breakfast + m.lunch + m.snack + m.dinner === 100, {
     message: "La r\xE9partition entre les repas doit faire 100 %"
   }).optional()
@@ -1665,10 +1677,26 @@ function createNutritionService(client) {
         await client.from("food_favorites").delete().eq("food_item_id", foodItemId).then(unwrap4);
       }
     },
-    /** Aliments récemment saisis, du plus récent au plus ancien, sans doublon. */
-    async recentFoodIds(limit = 20) {
-      const rows = await client.from("food_entries").select("food_item_id").not("food_item_id", "is", null).order("created_at", { ascending: false }).limit(200).then(unwrap4);
-      return uniq(rows.map((r) => r.food_item_id)).slice(0, limit);
+    /**
+     * Aliments récemment saisis, du plus récent au plus ancien, sans doublon, avec la dernière
+     * quantité notée pour les ressaisir d'un geste (demande de Remi du 08/12/2026).
+     */
+    async recentFoods(limit = 20) {
+      const rows = await client.from("food_entries").select("food_item_id, quantity, unit, portion_label").not("food_item_id", "is", null).order("created_at", { ascending: false }).limit(200).then(unwrap4);
+      const seen = /* @__PURE__ */ new Set();
+      const out = [];
+      for (const r of rows) {
+        if (!r.food_item_id || seen.has(r.food_item_id)) continue;
+        seen.add(r.food_item_id);
+        out.push({
+          foodItemId: r.food_item_id,
+          quantity: Number(r.quantity),
+          unit: r.unit,
+          portionLabel: r.portion_label
+        });
+        if (out.length >= limit) break;
+      }
+      return out;
     },
     // ---------- Journal ----------
     async listEntries(from, to) {
@@ -2064,22 +2092,22 @@ var round = (v, d) => {
   const f = 10 ** d;
   return Math.round((v + Number.EPSILON) * f) / f;
 };
-function scaleNutrients(per1003, grams) {
-  if (!Number.isFinite(grams) || grams < 0) throw new RangeError("quantit\xE9 invalide");
+function scaleNutrients(per1003, grams2) {
+  if (!Number.isFinite(grams2) || grams2 < 0) throw new RangeError("quantit\xE9 invalide");
   const out = emptyNutrients();
   for (const k of CORE_NUTRIENTS) {
     const v = per1003[k];
-    out[k] = v === null ? null : round(v * grams / 100, DECIMALS[k]);
+    out[k] = v === null ? null : round(v * grams2 / 100, DECIMALS[k]);
   }
   for (const k of MICRONUTRIENTS) {
     const v = per1003.micros[k];
-    if (v !== void 0) out.micros[k] = round(v * grams / 100, MICRO_DECIMALS);
+    if (v !== void 0) out.micros[k] = round(v * grams2 / 100, MICRO_DECIMALS);
   }
   return out;
 }
-function per100From(total, grams) {
-  if (!(grams > 0)) throw new RangeError("poids nul");
-  return scaleNutrients(total, 100 * 100 / grams);
+function per100From(total, grams2) {
+  if (!(grams2 > 0)) throw new RangeError("poids nul");
+  return scaleNutrients(total, 100 * 100 / grams2);
 }
 function emptyTotals() {
   return { ...emptyNutrients(), incomplete: [], count: 0 };
@@ -2344,12 +2372,12 @@ function recipeAsFood(nutrition) {
 }
 
 // packages/nutrition-engine/src/lines.ts
-function foodLineNutrients(food, grams) {
-  return scaleNutrients(nutrientsOf(food), grams);
+function foodLineNutrients(food, grams2) {
+  return scaleNutrients(nutrientsOf(food), grams2);
 }
-function recipeLineNutrients(recipe, grams) {
+function recipeLineNutrients(recipe, grams2) {
   const per1003 = recipeAsFood(recipe);
-  return per1003 ? foodLineNutrients(per1003, grams) : null;
+  return per1003 ? foodLineNutrients(per1003, grams2) : null;
 }
 
 // packages/nutrition-engine/src/aggregate.ts
@@ -2648,16 +2676,32 @@ function nutritionReview(days, entries) {
 // packages/nutrition-engine/src/meals.ts
 var MEAL_SPLIT_SLOTS = ["breakfast", "lunch", "snack", "dinner"];
 var DEFAULT_MEAL_SPLIT = { breakfast: 25, lunch: 35, snack: 10, dinner: 30 };
+var macrosKcal = (m) => Math.round(4 * m.p + 4 * m.c + 9 * m.f);
+var mealMacrosKcal = (m) => m.k != null && m.k > 0 ? Math.round(m.k) : macrosKcal(m);
+var okGrams = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1e3;
+var okKcal = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 5e3;
+function mealMacrosOf(raw) {
+  const out = {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;
+  for (const s of MEAL_SPLIT_SLOTS) {
+    const m = raw[s];
+    const [p, c, f, k] = Array.isArray(m) ? m : typeof m === "object" && m !== null ? [m.p, m.c, m.f, m.k] : [];
+    if (okGrams(p) && okGrams(c) && okGrams(f)) out[s] = { p, c, f, k: okKcal(k) ? k : null };
+  }
+  return out;
+}
 function mealSplitOf(raw) {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return DEFAULT_MEAL_SPLIT;
   const r = raw;
+  const macros = mealMacrosOf(r.macros);
+  const withMacros = (base) => Object.keys(macros).length ? { ...base, macros } : base;
   const out = {};
   for (const s of MEAL_SPLIT_SLOTS) {
     const v = r[s];
-    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 100) return DEFAULT_MEAL_SPLIT;
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 100) return withMacros(DEFAULT_MEAL_SPLIT);
     out[s] = v;
   }
-  return isCompleteSplit(out) ? out : DEFAULT_MEAL_SPLIT;
+  return withMacros(isCompleteSplit(out) ? out : DEFAULT_MEAL_SPLIT);
 }
 var splitTotal = (s) => MEAL_SPLIT_SLOTS.reduce((a, k) => a + s[k], 0);
 var isCompleteSplit = (s) => Math.abs(splitTotal(s) - 100) <= 1;
@@ -2665,6 +2709,8 @@ var share = (v, pct) => v === null ? null : Math.round(v * pct / 10) / 10;
 function mealTargets(day, split, slot) {
   if (!day || !MEAL_SPLIT_SLOTS.includes(slot)) return null;
   const pct = split[slot];
+  const fixed = split.macros?.[slot];
+  if (fixed) return fixedMealTargets(fixed, share(day.fiber_g, pct));
   return {
     energy_kcal: day.energy_kcal === null ? null : Math.round(day.energy_kcal * pct / 100),
     protein_g: share(day.protein_g, pct),
@@ -2672,6 +2718,9 @@ function mealTargets(day, split, slot) {
     fat_g: share(day.fat_g, pct),
     fiber_g: share(day.fiber_g, pct)
   };
+}
+function fixedMealTargets(m, fiber) {
+  return { energy_kcal: mealMacrosKcal(m), protein_g: m.p, carbs_g: m.c, fat_g: m.f, fiber_g: fiber };
 }
 var MEAL_SCORE_THRESHOLDS = { green: 0.15, yellow: 0.3, orange: 0.5 };
 var MEAL_SCORE_PROTEIN_WEIGHT = 0.5;
@@ -2689,6 +2738,8 @@ function mealScoreDetail(progress, hasEntries) {
 function remainingMealTargets(day, consumed, split, remaining, slot) {
   const left = remaining.filter((s) => MEAL_SPLIT_SLOTS.includes(s));
   if (!day || !left.includes(slot)) return null;
+  const fixed = split.macros?.[slot];
+  if (fixed) return fixedMealTargets(fixed, share(day.fiber_g, split[slot]));
   const shares = left.reduce((a, s) => a + split[s], 0);
   if (shares <= 0) return null;
   const part = split[slot] / shares;
@@ -6571,7 +6622,7 @@ function createToolbox(opts) {
           meal_slot: nextSlot,
           meal_name: mealName(nextSlot, null),
           targets: remainingMealTargets(targets, dayConsumed, split, upcoming, nextSlot),
-          targets_note: "Reste de l\u2019objectif du jour partag\xE9 entre les repas encore \xE0 venir, au prorata de leur part.",
+          targets_note: split.macros?.[nextSlot] ? "Objectifs fix\xE9s par l\u2019utilisateur pour ce repas (grammes de prot\xE9ines, glucides, lipides) : ils priment." : "Reste de l\u2019objectif du jour partag\xE9 entre les repas encore \xE0 venir, au prorata de leur part.",
           plan: nextPlanned
         } : null,
         upcoming_meals: upcoming.map((s) => ({

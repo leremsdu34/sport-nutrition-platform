@@ -11,18 +11,19 @@ import {
   progressAgainstTargets,
   sumNutrients,
   DAY_TOTALS_ALGORITHM,
+  type MealSplit,
+  type MealSplitSlot,
 } from '@tandem/nutrition-engine';
-import { Button, Card, CardHeader, Chip, ChoiceChip, ProvenanceBadge, Text } from '@tandem/ui';
+import { Button, Card, CardHeader, Chip, ChoiceChip, ProvenanceBadge, Text, themeStyle } from '@tandem/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Modal, Pressable, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
 import { MealCoachCard } from '@/features/coach/MealCoachCard';
 import {
   FoodRow,
   FoodSourceBadge,
-  MealGauges,
   MealScoreExplanation,
   MealScoreFace,
   missingValues,
@@ -39,7 +40,7 @@ import {
   useNutritionMutation,
   usePlan,
 } from '@/features/nutrition/hooks';
-import { DaySummary, IconButton, StarButton, SwipeToDelete, ThinBar } from '@/features/nutrition/journal';
+import { Chevron, DaySummary, DayTargetsDetail, IconButton, StarButton, SwipeToDelete, TargetZoneList, ThinBar } from '@/features/nutrition/journal';
 import { carbLevelLabels, carbLevelShort, DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
 import {
   dayTypeFor,
@@ -52,6 +53,7 @@ import {
   type RecipeBookEntry,
 } from '@/features/nutrition/model';
 import { ErrorText, QueryState, SportScreen } from '@/features/sport/components';
+import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { useSportContext } from '@/features/sport/hooks';
 import { longDate } from '@/features/sport/labels';
 
@@ -129,6 +131,43 @@ export default function NutritionScreen() {
   );
 }
 
+/** Fenêtre d'explication de l'émoticône d'un repas, ouverte en touchant l'émoticône (Remi, 08/12/2026). */
+function ScorePopup({
+  visible,
+  title,
+  score,
+  onClose,
+  children,
+}: {
+  visible: boolean;
+  title: string;
+  score: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const scheme = useThemeScheme();
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      {/* Sur le web, la Modal sort du thème : on y réapplique les variables de couleur. */}
+      <View style={themeStyle(scheme)} className="flex-1 items-center justify-center px-s16">
+        <Pressable accessibilityLabel="Fermer" onPress={onClose} className="absolute inset-0 bg-scrim/40" />
+        <View accessibilityViewIsModal className="w-full max-w-[420px] gap-s12 rounded-card bg-surface p-s16">
+          <View className="flex-row items-center gap-s8">
+            <Text variant="heading">{title}</Text>
+            {score}
+          </View>
+          {children}
+          <Button label="Fermer" variant="outline" size={36} onPress={onClose} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** Repas dont les objectifs sont fixés à la main (grammes, kcal) dans le type de journée. */
+const fixedMeal = (split: MealSplit, slot: MealSlot) =>
+  !!split.macros?.[slot as MealSplitSlot];
+
 function Day({
   date,
   entries,
@@ -153,6 +192,7 @@ function Day({
   const [choosing, setChoosing] = useState(false);
   const [details, setDetails] = useState(false);
   const [explained, setExplained] = useState<string | null>(null);
+  const [faceOpen, setFaceOpen] = useState<string | null>(null);
   // Repas favori : étoile touchée (nom à saisir), puis nom enregistré, par repas affiché.
   const [starring, setStarring] = useState<string | null>(null);
   const [starred, setStarred] = useState<Record<string, string>>({});
@@ -205,7 +245,9 @@ function Day({
           <Text variant="caption">
             {type ? (fromPlan ? 'Type choisi pour ce jour' : 'Type par défaut') : 'Type de journée'}
           </Text>
-          <Text variant="heading" numberOfLines={1}>
+          {/* Police réduite et deux lignes permises : le nom n'est plus coupé à côté du badge
+              MODERATE (demande de Remi du 08/12/2026). */}
+          <Text variant="heading" className="text-[14px] leading-[18px]" numberOfLines={2}>
             {type ? type.name : 'Crée un type de journée'}
           </Text>
         </View>
@@ -240,6 +282,7 @@ function Day({
         onToggle={() => setDetails(!details)}
         header={typeHeader}
       >
+        <DayTargetsDetail progress={progress} rationale={type?.rationale ?? null} />
         {comparison && comparison.hasPlan ? (
           <View className="gap-s4">
             <Text variant="label">Prévu et réel</Text>
@@ -291,7 +334,12 @@ function Day({
               >
                 <View className="flex-row items-center gap-s8">
                   <Text variant="heading">{title}</Text>
-                  <MealScoreFace score={detail?.score ?? null} size={26} />
+                  {/* L'explication de l'émoticône s'affiche seulement quand on la touche (Remi, 08/12/2026). */}
+                  <MealScoreFace
+                    score={detail?.score ?? null}
+                    size={26}
+                    onPress={() => setFaceOpen(faceOpen === key ? null : key)}
+                  />
                 </View>
                 <Text variant="caption">
                   {kcal.toLocaleString('fr-FR')}
@@ -317,11 +365,40 @@ function Day({
                 }
               />
             </View>
+            {mt || items.length ? (
+              <Chevron
+                expanded={open}
+                label={open ? `Masquer les objectifs du ${title.toLowerCase()}` : `Afficher les objectifs du ${title.toLowerCase()}`}
+                onPress={() => setExplained(open ? null : key)}
+              />
+            ) : null}
             {open ? (
-              <View className="gap-s8">
-                {detail && mp ? <MealScoreExplanation detail={detail} progress={mp} /> : null}
-                {mp ? <MealGauges progress={mp} /> : items.length ? <MacroTotals totals={t} compact /> : null}
+              // Objectifs détaillés du repas avec leurs zones (demande de Remi du 08/12/2026).
+              <View className="gap-s12">
+                {mp && mt ? (
+                  <>
+                    <Text variant="label">
+                      Objectifs du repas{' '}
+                      {fixedMeal(split, m.slot)
+                        ? '(fixés par toi)'
+                        : `(${split[m.slot as keyof typeof split] as number} % du jour)`}
+                    </Text>
+                    <TargetZoneList progress={mp} />
+                  </>
+                ) : items.length ? (
+                  <MacroTotals totals={t} compact />
+                ) : null}
               </View>
+            ) : null}
+            {detail && mp ? (
+              <ScorePopup
+                visible={faceOpen === key}
+                title={title}
+                score={<MealScoreFace score={detail.score} size={32} />}
+                onClose={() => setFaceOpen(null)}
+              >
+                <MealScoreExplanation detail={detail} progress={mp} />
+              </ScorePopup>
             ) : null}
             {items.map((e) => (
               <SwipeToDelete key={e.id} label={e.name} onDelete={() => remove.mutate(e.id)}>
