@@ -36,12 +36,20 @@ export interface SportCoachData {
   metrics(from: string, to: string): Promise<RecoveryMetricRow[]>;
   /** Nuits mesurées par un appareil (Health Connect) ; facultatif. */
   sleep?(from: string, to: string): Promise<SleepRecordRow[]>;
+  /** FC moyenne et max des séances (visibles avec le consentement santé) ; facultatif. */
+  activityHeart?(ids: readonly string[]): Promise<ActivityHeartRow[]>;
   /** Aliments notés au journal ; facultatif. */
   entries?(from: string, to: string): Promise<FoodEntryRow[]>;
   /** Types de journée déjà planifiés côté nutrition (coordination), par date. */
   nutritionDays?(from: string, to: string): Promise<NutritionDayInfo[]>;
   /** Types de journée de l'utilisateur (HIGH / MODERATE / LOW), à programmer avec les séances. */
   dayTypes?(): Promise<DayTypeInfo[]>;
+}
+
+export interface ActivityHeartRow {
+  activity_id: string;
+  avg_hr: number | null;
+  max_hr: number | null;
 }
 
 export interface NutritionDayInfo {
@@ -85,6 +93,15 @@ export function createSupabaseSportData(client: TandemClient, userId: string): S
     metrics: (from, to) => recovery.listMetrics(from, to),
     sleep: (from, to) => integrations.listSleep(from, to),
     entries: (from, to) => nutrition.listEntries(from, to),
+    async activityHeart(ids) {
+      if (!ids.length) return [];
+      const { data, error } = await client
+        .from('activity_health')
+        .select('activity_id, avg_hr, max_hr')
+        .in('activity_id', [...ids]);
+      if (error) throw error;
+      return (data ?? []) as ActivityHeartRow[];
+    },
     async nutritionDays(from, to) {
       const [plan, types] = await Promise.all([
         nutrition.listPlan(from, to),

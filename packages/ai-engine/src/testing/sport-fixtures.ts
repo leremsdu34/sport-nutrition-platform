@@ -299,6 +299,7 @@ export function createSportFixtureData(
           preferred_slots: ['evening'],
           equipment: ['dumbbells', 'gym_access'],
           load_sensitivity: 'standard',
+          level_description: null,
           created_at: T,
           updated_at: T,
         },

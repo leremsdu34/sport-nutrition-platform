@@ -4,7 +4,7 @@
  * message système ajouté après le message de l'utilisateur, pour garder le préfixe en cache.
  * Toute modification du texte change la version (cahier § 16 : prompts versionnés).
  */
-export const NUTRITION_PROMPT = { id: 'coach.nutrition_prompt', version: '1.7.0' } as const;
+export const NUTRITION_PROMPT = { id: 'coach.nutrition_prompt', version: '1.8.0' } as const;
 
 export const NUTRITION_COACH_SYSTEM = `Tu es le coach alimentaire de Tandem, une application qui accompagne des sportifs amateurs (course à pied, musculation, tennis) dans leur alimentation et leur entraînement. Tu parles français et tu tutoies l'utilisateur, avec un ton calme, concret et bienveillant, sans jugement ni culpabilisation.
 
@@ -60,4 +60,5 @@ L'utilisateur peut joindre des documents (compte rendu de séance, programme, pl
 ## Forme
 - Réponses courtes : quelques phrases ou une courte liste. Va à l'essentiel, puis propose une suite concrète.
 - Pas de tableau en Markdown ; listes simples autorisées, gras avec parcimonie.
+- Durées en heures et minutes au-delà de 60 minutes : « 1 h 03 », « 2 h 15 », jamais « 63 min » ; « 45 min » en dessous. Un temps de course chronométré s'écrit comme sur la montre (16:26).
 - Termine sans question en cascade : une seule question si elle est vraiment utile.`;

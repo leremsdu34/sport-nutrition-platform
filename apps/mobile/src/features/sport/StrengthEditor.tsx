@@ -9,6 +9,7 @@ import { Button, ChoiceChip, Text } from '@tandem/ui';
 import { useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 
+import { useRevealFocusedInput } from '@/components/keyboard';
 import { TextField } from '@/components/TextField';
 
 import { muscleLabels } from './labels';
@@ -105,11 +106,13 @@ function Cell({
   width?: string;
   keyboard?: 'decimal-pad' | 'number-pad' | 'default';
 }) {
+  const reveal = useRevealFocusedInput();
   return (
     <View className="gap-s4">
       <Text variant="label">{label}</Text>
       <TextInput
         accessibilityLabel={label}
+        onFocus={reveal}
         value={value}
         onChangeText={onChange}
         keyboardType={keyboard}

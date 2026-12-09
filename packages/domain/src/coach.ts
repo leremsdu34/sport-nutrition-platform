@@ -304,6 +304,7 @@ export const COACH_TOOL_LABELS: Record<string, string> = {
   get_training_status: 'ta charge et ta récupération',
   get_recovery_data: 'ton sommeil, ta récupération et ton alimentation',
   get_training_history: 'ton historique d’entraînement',
+  get_session_analysis: 'l’analyse de ta séance',
   get_exercise_library: 'la bibliothèque d’exercices',
   get_training_calendar: 'ton calendrier sportif',
   propose_training_change: 'une proposition de programme',

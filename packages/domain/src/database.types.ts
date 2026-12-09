@@ -73,9 +73,9 @@ export interface Database {
         Relationships: [];
       };
       user_training_preferences: {
-        Row: { user_id: string; available_days: number[]; preferred_slots: string[]; equipment: string[]; load_sensitivity: LoadSensitivity; created_at: string; updated_at: string };
+        Row: { user_id: string; available_days: number[]; preferred_slots: string[]; equipment: string[]; load_sensitivity: LoadSensitivity; level_description: string | null; created_at: string; updated_at: string };
         Insert: never;
-        Update: { available_days?: number[]; preferred_slots?: string[]; equipment?: string[]; load_sensitivity?: LoadSensitivity };
+        Update: { available_days?: number[]; preferred_slots?: string[]; equipment?: string[]; load_sensitivity?: LoadSensitivity; level_description?: string | null };
         Relationships: [];
       };
       user_nutrition_preferences: {

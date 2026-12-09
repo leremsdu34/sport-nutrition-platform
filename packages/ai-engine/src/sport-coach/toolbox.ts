@@ -10,6 +10,8 @@ import {
 import {
   addDays,
   COACH_TOOL_LABELS,
+  formatDuration,
+  formatHoursMinutes,
   type LoadSensitivity,
   type MuscleGroup,
   type ProposalKind,
@@ -35,6 +37,12 @@ import {
 import { sportToolInputSchemas, type SportToolInput, type SportToolName } from '@tandem/validation';
 import { isOutcome, type NewProposal, type ToolOutcome } from '../nutrition-coach/toolbox';
 import { plannedInfo, type SportCoachData } from './data';
+import {
+  analyzeSessions,
+  SESSION_ANALYSIS_ALGORITHM,
+  SIMILAR_WINDOW_DAYS,
+  type ActivityHeart,
+} from './session-analysis';
 
 /**
  * Outils du coach sportif. Les chiffres sortent des moteurs d'entraînement et de récupération
@@ -48,7 +56,7 @@ export interface SportToolboxOptions {
 
 const tag = (a: { id: string; version: string }) => `${a.id}@${a.version}`;
 const km = (m: number | null | undefined) => (m == null ? null : Math.round(m / 100) / 10);
-const minutes = (s: number) => Math.round(s / 60);
+const hm = (m: number | null) => (m == null ? null : formatHoursMinutes(m));
 const pace = (sPerKm: number | null) =>
   sPerKm == null
     ? null
@@ -151,6 +159,7 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         sex: p.profile.biological_sex,
         birth_date: p.profile.birth_date,
         sport_level: p.profile.sport_level,
+        level_description: p.training.level_description ?? null,
         goals: p.goals.map((g) => g.goal_type),
         sports: p.sports.map((s) => ({
           sport: s.sport,
@@ -336,6 +345,7 @@ export function createSportToolbox(opts: SportToolboxOptions) {
             status: p.status,
             type: p.running_type ?? p.strength_format ?? p.tennis_type,
             duration_min: p.planned_duration_min,
+            duration: hm(p.planned_duration_min),
             distance_km: km(p.planned_distance_m),
             target_rpe: p.target_rpe,
             structure: structureSummary(p.structure, names),
@@ -347,7 +357,7 @@ export function createSportToolbox(opts: SportToolboxOptions) {
           sport: a.sport,
           title: a.title,
           type: a.running_type ?? a.strength_format ?? a.tennis_type,
-          duration_min: minutes(a.duration_s),
+          duration: formatHoursMinutes(a.duration_s / 60),
           distance_km: km(a.distance_m),
           rpe: a.rpe,
           fatigue_after: a.fatigue_after,
@@ -386,14 +396,14 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         to,
         sessions: sum.sessions,
         active_days: sum.activeDays,
-        duration_min: minutes(sum.durationS),
+        duration: formatHoursMinutes(sum.durationS / 60),
         srpe_load: sum.srpeLoad,
         sessions_missing_rpe: sum.missingRpe,
         avg_rpe: sum.avgRpe,
         by_sport: Object.entries(sum.bySport).map(([sport, v]) => ({
           sport,
           sessions: v.sessions,
-          duration_min: minutes(v.durationS),
+          duration: formatHoursMinutes(v.durationS / 60),
           distance_km: km(v.distanceM),
         })),
         running: {
@@ -406,7 +416,7 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         running_records_12_months: records.distances.map((r) => ({
           distance: r.key,
           date: r.date,
-          time_min: Math.round((r.durationS / 60) * 10) / 10,
+          time: formatDuration(r.durationS),
           pace: pace(r.durationS / (r.distanceM / 1000)),
         })),
         strength_volume: muscleGroupVolume(sets, groups, dates, from, to).map((v) => ({
@@ -415,6 +425,66 @@ export function createSportToolbox(opts: SportToolboxOptions) {
           volume_kg: v.volumeKg,
         })),
         algorithms: [tag(PROGRESSION_ALGORITHM), tag(PERSONAL_RECORDS_ALGORITHM)],
+      };
+    },
+    async get_session_analysis({ date }) {
+      const [acts, sets, ex, p] = await Promise.all([
+        data.activities(addDays(date, -SIMILAR_WINDOW_DAYS), date),
+        data.sets(),
+        exercises(),
+        profile(),
+      ]);
+      if (!acts.some((a) => a.local_date === date))
+        return {
+          date,
+          sessions: [],
+          note: 'Aucune séance réalisée ce jour-là dans l’application. Si l’utilisateur a joint un document (export des intervalles), analyse-le ; sinon propose-lui d’importer la séance depuis sa montre ou de la noter.',
+        };
+      const heartRows = p.healthConsent
+        ? await Promise.resolve(data.activityHeart?.(acts.map((a) => a.id)) ?? []).catch(() => [])
+        : [];
+      const heart = new Map<string, ActivityHeart>(heartRows.map((h) => [h.activity_id, h]));
+      const sessions = analyzeSessions({
+        date,
+        activities: acts,
+        heart,
+        sets,
+        exerciseNames: new Map(ex.map((e) => [e.id, e.name])),
+      });
+      // Séance prévue liée : ce qui était demandé, pour juger l'exécution.
+      const plannedIds = new Set(sessions.flatMap((s) => s.planned_session_id ?? []));
+      const planned = plannedIds.size
+        ? (await data.planned(addDays(date, -1), addDays(date, 1))).filter((x) =>
+            plannedIds.has(x.id),
+          )
+        : [];
+      const names = new Map<string, ExerciseInfo>(
+        ex.map((e) => [e.id, { id: e.id, name: e.name, measure: e.measure }]),
+      );
+      return {
+        date,
+        sessions: sessions.map(({ planned_session_id, ...s }) => {
+          const row = planned.find((x) => x.id === planned_session_id);
+          const pi = row ? plannedInfo(row) : null;
+          return {
+            ...s,
+            planned: pi
+              ? {
+                  title: pi.title,
+                  duration: pi.planned_duration_min
+                    ? formatHoursMinutes(pi.planned_duration_min)
+                    : null,
+                  distance_km: km(pi.planned_distance_m),
+                  target_rpe: pi.target_rpe,
+                  structure: structureSummary(pi.structure, names),
+                  notes: pi.notes,
+                }
+              : null,
+          };
+        }),
+        heart_rate_available: p.healthConsent,
+        note: 'Écarts déjà calculés (séance du jour moins séance précédente) : allure en s/km (négatif = plus rapide), m_per_beat = mètres par battement (plus haut = plus économique). Le détail par bloc (FC, allure, foulée) vient de l’export des intervalles que l’utilisateur peut joindre.',
+        algorithms: [tag(SESSION_ANALYSIS_ALGORITHM)],
       };
     },
     async get_exercise_library() {

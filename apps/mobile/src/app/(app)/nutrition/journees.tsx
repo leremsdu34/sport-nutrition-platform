@@ -47,6 +47,7 @@ import { dayTypeInputSchema, type DayTypeInput } from '@tandem/validation';
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 
+import { useRevealFocusedInput } from '@/components/keyboard';
 import { TextField } from '@/components/TextField';
 import { LevelChip } from '@/features/nutrition/components';
 import {
@@ -260,6 +261,7 @@ function DayTypeForm({
   hasDefault: boolean;
   onDone: () => void;
 }) {
+  const reveal = useRevealFocusedInput();
   const [name, setName] = useState(init.name ?? '');
   const [category, setCategory] = useState<DayCategory>(init.category ?? 'custom');
   const [level, setLevel] = useState<CarbLevel | null>(init.carb_level ?? null);
@@ -452,6 +454,7 @@ function DayTypeForm({
                       value={macroText[slot][c.k]}
                       onChangeText={(v) => setMacroText({ ...macroText, [slot]: { ...macroText[slot], [c.k]: v } })}
                       keyboardType={c.k === 'k' ? 'number-pad' : 'decimal-pad'}
+                      onFocus={reveal}
                       maxLength={c.k === 'k' ? 4 : 5}
                       placeholder={c.k === 'k' && m ? String(macrosKcal(m)) : '—'}
                       className="min-h-touch rounded-control border border-line bg-surface px-s4 text-center font-sans text-body text-ink"

@@ -21,6 +21,7 @@ export const TRAINING_TOOLS_FOR_GLOBAL = [
   'get_recovery_data',
   'get_training_calendar',
   'get_training_history',
+  'get_session_analysis',
   'get_exercise_library',
   'propose_training_change',
 ] as const;
@@ -121,7 +122,12 @@ export function createGlobalCoachHandler(deps: CoachHandlerDeps) {
       ),
     context: globalTurnContext,
     // Recommandations de séance (durées, allures, séries) exemptées dès qu'on parle entraînement.
-    sessionTools: ['propose_training_change', 'get_training_history', 'get_training_calendar'],
+    sessionTools: [
+      'propose_training_change',
+      'get_training_history',
+      'get_training_calendar',
+      'get_session_analysis',
+    ],
     prefetch: ['get_user_profile', 'get_coach_memory'],
     // Séances et repas de la semaine dans le même tour : deux cartes, plus de lectures.
     maxModelCalls: GLOBAL_MAX_MODEL_CALLS,
