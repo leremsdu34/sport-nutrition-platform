@@ -83,8 +83,8 @@ export function TabBar({
     );
   }
 
-  // Mobile : barre flottante blanche, pictogrammes seuls, point bleu ciel sous l'onglet actif
-  // (direction « Immersif », 09/12/2026). Le nom reste lu par les lecteurs d'écran.
+  // Mobile : barre flottante blanche, pictogramme et nom, onglet actif en bleu ciel
+  // (direction « Immersif », noms gardés à la demande de Remi le 09/12/2026).
   return (
     <View className="bg-bg px-s16 pt-s4" style={{ paddingBottom: Math.max(insets.bottom, 14) }}>
       <View
@@ -103,10 +103,15 @@ export function TabBar({
               accessibilityState={{ selected: focused }}
               accessibilityLabel={section.title}
               onPress={() => press(route.key, focused)}
-              className="h-full flex-1 items-center justify-center gap-[5px] active:opacity-70"
+              className="h-full flex-1 items-center justify-center gap-[3px] active:opacity-70"
             >
-              <Icon name={section.icon} size={24} color={color} strokeWidth={focused ? 2.2 : 1.8} />
-              <View className={`h-[5px] w-[5px] rounded-pill ${focused ? 'bg-energy' : ''}`} />
+              <Icon name={section.icon} color={color} strokeWidth={focused ? 2.2 : 1.8} />
+              <Text
+                className={`text-label ${focused ? 'font-bold text-energy' : 'font-semibold text-ink-2'}`}
+                numberOfLines={1}
+              >
+                {section.short}
+              </Text>
             </Pressable>
           );
         })}
