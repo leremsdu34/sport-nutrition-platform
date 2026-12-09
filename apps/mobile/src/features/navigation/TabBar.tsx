@@ -10,7 +10,7 @@ import { mobileTabs, sections, type Section } from './routes';
 type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 /** Hauteur de la barre d'onglets mobile hors zone de sécurité (pour placer le bouton Coach). */
-export const TAB_BAR_HEIGHT = 58;
+export const TAB_BAR_HEIGHT = 60;
 
 /**
  * Navigation des maquettes Phase 1 : barre de 4 onglets en bas sur mobile, barre latérale
@@ -42,7 +42,7 @@ export function TabBar({
     return (
       <View
         role="tablist"
-        className="h-full gap-s4 border-r-2 border-line bg-surface px-s12 pb-s16"
+        className="h-full gap-s4 border-r border-line bg-surface px-s12 pb-s16"
         style={{
           width: Math.round(Math.min(228, Math.max(76, width * 0.22))),
           paddingTop: 18 + insets.top,
@@ -50,7 +50,7 @@ export function TabBar({
       >
         <View className="flex-row items-center gap-s8 px-s8 pb-[14px]">
           <TandemMark width={30} left={semantic.sport[scheme]} right={semantic.nutrition[scheme]} />
-          <Text className="font-display uppercase text-[20px] leading-[24px]">Tandem</Text>
+          <Text className="font-display text-[20px] leading-[24px]">Tandem</Text>
         </View>
         {items.map(({ section, route }) => {
           const focused = focusedName === section.name;
@@ -62,16 +62,16 @@ export function TabBar({
               accessibilityState={{ selected: focused }}
               accessibilityLabel={descriptors[route.key]?.options.title ?? section.title}
               onPress={() => press(route.key, focused)}
-              className={`min-h-touch flex-row items-center gap-s12 rounded-control border-2 px-s12 py-[10px] ${
-                focused ? 'border-line bg-accent' : 'border-transparent active:bg-surface-2'
+              className={`min-h-touch flex-row items-center gap-s12 rounded-control px-s12 py-[10px] ${
+                focused ? 'bg-energy/10' : 'active:bg-surface-2'
               }`}
             >
               <Icon
                 name={section.icon}
-                color={focused ? semantic['on-accent'][scheme] : semantic['ink-2'][scheme]}
+                color={focused ? semantic.energy[scheme] : semantic['ink-2'][scheme]}
               />
               <Text
-                className={`font-bold uppercase tracking-[0.6px] text-[14px] ${focused ? 'text-on-accent' : 'text-ink-2'}`}
+                className={`text-body ${focused ? 'font-bold text-energy' : 'font-semibold text-ink-2'}`}
                 numberOfLines={1}
               >
                 {section.title}
@@ -83,16 +83,16 @@ export function TabBar({
     );
   }
 
-  // Mobile : bandeau encre pleine largeur, onglet actif sur fond citron (style « dossard »).
+  // Mobile : barre blanche à filet fin, onglet actif en bleu ciel (refonte du 09/12/2026).
   return (
     <View
       role="tablist"
-      className="flex-row gap-s4 bg-ink px-s8 pt-s8"
+      className="flex-row border-t border-line bg-surface px-s4 pt-[6px]"
       style={{ paddingBottom: Math.max(insets.bottom, 10) }}
     >
       {items.map(({ section, route }) => {
         const focused = focusedName === section.name;
-        const color = focused ? semantic['on-accent'][scheme] : semantic.bg[scheme];
+        const color = focused ? semantic.energy[scheme] : semantic['ink-2'][scheme];
         return (
           <Pressable
             key={route.key}
@@ -101,15 +101,12 @@ export function TabBar({
             accessibilityState={{ selected: focused }}
             accessibilityLabel={section.title}
             onPress={() => press(route.key, focused)}
-            className={`min-h-[50px] flex-1 items-center justify-center gap-[2px] rounded-control py-s4 ${
-              focused ? 'bg-accent' : 'active:opacity-70'
-            }`}
+            className="min-h-[48px] flex-1 items-center justify-center gap-[2px] py-s4 active:opacity-70"
           >
-            <Icon name={section.icon} color={color} />
+            <View className={`h-[3px] w-[28px] rounded-pill ${focused ? 'bg-energy' : ''}`} />
+            <Icon name={section.icon} color={color} strokeWidth={focused ? 2.3 : 1.8} />
             <Text
-              className={`font-extrabold uppercase tracking-[0.6px] text-label ${
-                focused ? 'text-on-accent' : 'text-bg/70'
-              }`}
+              className={`text-label ${focused ? 'font-bold text-energy' : 'font-semibold text-ink-2'}`}
               numberOfLines={1}
             >
               {section.short}

@@ -26,7 +26,7 @@ export function ProvenanceBadge({ kind, source }: { kind: Provenance; source?: s
   return (
     <View
       accessibilityLabel={`Provenance : ${text}`}
-      className="flex-row items-center gap-[5px] self-start rounded-badge border border-line px-[7px] py-[2px]"
+      className="flex-row items-center gap-[5px] self-start rounded-[6px] border border-line px-[7px] py-[2px]"
     >
       <View className={`h-[7px] w-[7px] rounded-[2px] ${tone.dot}`} />
       <Text variant="caption" className={`font-semibold text-[12px] ${tone.text}`}>

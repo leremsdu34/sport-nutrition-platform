@@ -1,10 +1,11 @@
-import { Card, Chip, Text } from '@tandem/ui';
+import { Card, Icon, Text, semantic } from '@tandem/ui';
 import { Link } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
 import { Screen } from '@/components/Screen';
 import { BriefCard } from '@/features/coach/dailyBriefs';
 import { CoordinationCard } from '@/features/coordination/AlertCard';
+import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { TodayNutritionCard } from '@/features/nutrition/TodayCard';
 import { FormMeasures } from '@/features/recovery/components';
 import { sessionTypeLabel } from '@/features/sport/components';
@@ -48,40 +49,54 @@ function TodaySportCard() {
   const done = useActivities({ from: ctx.today, to: ctx.today });
   const open = (planned.data ?? []).filter((p) => p.status === 'planned');
   const first = open[0];
+  const scheme = useThemeScheme();
   return (
     <Link href="/sport" asChild>
       <Pressable accessibilityRole="button" className="active:opacity-80 md:flex-1">
-        <Card variant="hero" className="gap-s8 md:flex-1">
-          <View className="flex-row flex-wrap items-center justify-between gap-s8">
-            <Text variant="card-title" accessibilityRole="header" className="text-bg/70">
-              Séance prévue
-            </Text>
-            {first?.start_time ? (
-              <Chip label={first.start_time.slice(0, 5)} variant="accent" />
-            ) : null}
+        <Card variant="hero" className="gap-s12 md:flex-1">
+          {/* Carte façon fil d'activités : pictogramme, titre, puis les chiffres clés en grand. */}
+          <View className="flex-row items-center gap-s12">
+            <View className="h-[40px] w-[40px] items-center justify-center rounded-pill bg-energy/15">
+              <Icon name="sport" size={20} color={semantic.energy[scheme]} />
+            </View>
+            <View className="flex-1">
+              <Text variant="caption" accessibilityRole="header">
+                Séance prévue · aujourd’hui
+              </Text>
+              <Text className="font-extrabold text-[20px] leading-[25px]" numberOfLines={2}>
+                {planned.isPending
+                  ? '…'
+                  : first
+                    ? (first.title ?? sessionTypeLabel(first) ?? sportLabels[first.sport])
+                    : 'Rien au programme'}
+              </Text>
+            </View>
           </View>
-          {planned.isPending ? (
-            <Text className="text-bg">…</Text>
-          ) : first ? (
-            <>
-              <Text className="font-display uppercase text-[30px] leading-[32px] text-bg">
-                {first.title ?? sessionTypeLabel(first) ?? sportLabels[first.sport]}
-              </Text>
-              <Text className="text-[14px] text-bg/70">
-                {[
-                  sportLabels[first.sport],
-                  first.planned_duration_min ? `${first.planned_duration_min} min` : null,
-                  open.length > 1 ? `+${open.length - 1} autre${open.length > 2 ? 's' : ''}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
-            </>
-          ) : (
-            <Text className="text-bg/70">Rien au programme aujourd’hui.</Text>
-          )}
+          {first ? (
+            <View className="flex-row gap-s24">
+              <Stat label="Sport" value={sportLabels[first.sport]} />
+              {first.planned_duration_min ? (
+                <Stat label="Durée" value={`${first.planned_duration_min} min`} />
+              ) : null}
+              {first.planned_distance_m ? (
+                <Stat
+                  label="Distance"
+                  value={`${(first.planned_distance_m / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km`}
+                />
+              ) : null}
+              {first.start_time ? (
+                <Stat label="Heure" value={first.start_time.slice(0, 5)} />
+              ) : null}
+            </View>
+          ) : null}
+          {open.length > 1 ? (
+            <Text variant="caption">
+              +{open.length - 1} autre{open.length > 2 ? 's' : ''} séance
+              {open.length > 2 ? 's' : ''} aujourd’hui
+            </Text>
+          ) : null}
           {done.data?.length ? (
-            <Text variant="caption" className="text-bg/70">
+            <Text variant="caption">
               {done.data.length} activité{done.data.length > 1 ? 's' : ''} enregistrée
               {done.data.length > 1 ? 's' : ''} aujourd’hui.
             </Text>
@@ -89,5 +104,17 @@ function TodaySportCard() {
         </Card>
       </Pressable>
     </Link>
+  );
+}
+
+/** Chiffre clé d'une carte d'activité : petite étiquette grise, valeur en gras. */
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <View className="gap-[2px]">
+      <Text variant="label">{label}</Text>
+      <Text className="font-bold text-[18px] leading-[22px]" numberOfLines={1}>
+        {value}
+      </Text>
+    </View>
   );
 }

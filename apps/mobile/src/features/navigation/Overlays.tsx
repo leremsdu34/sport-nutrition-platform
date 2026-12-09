@@ -13,6 +13,7 @@ import { TAB_BAR_HEIGHT } from './TabBar';
 export function CoachButton() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const scheme = useThemeScheme();
   const root = useRootSection();
   if (!root || root.name === 'coach') return null;
   return (
@@ -26,16 +27,18 @@ export function CoachButton() {
           ? router.push({ pathname: '/coach', params: { coach: root.name, screen: root.name } })
           : router.push('/coach')
       }
-      className="absolute right-s16 h-[52px] flex-row items-center gap-s8 rounded-control border-2 border-line bg-accent pl-[14px] pr-[18px] active:opacity-90"
+      className="absolute right-s16 h-[52px] flex-row items-center gap-s8 rounded-pill bg-energy pl-[14px] pr-[18px] active:opacity-90"
       style={{
         bottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, 12) + 16,
         boxShadow: shadows.floating,
       }}
     >
-      <TandemMark width={22} left={semantic.sport.light} right={semantic.nutrition.light} />
-      <Text className="font-extrabold uppercase tracking-[0.8px] text-body text-on-accent">
-        Coach
-      </Text>
+      <TandemMark
+        width={22}
+        left={semantic['on-energy'][scheme]}
+        right={semantic['on-energy'][scheme]}
+      />
+      <Text className="font-bold text-body text-on-energy">Coach</Text>
     </Pressable>
   );
 }

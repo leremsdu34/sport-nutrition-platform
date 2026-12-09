@@ -3,13 +3,13 @@ import { StyleSheet, View, type ViewProps } from 'react-native';
 import { shadows } from '../tokens';
 import { Text } from './Text';
 
-/** Carte style « dossard » (09/12/2026) : surface papier, bord encre 2 px, ombre décalée nette. */
+/** Carte façon fil d'activités (09/12/2026) : surface blanche à plat, sans bord, rayon 14. */
 const variants = {
-  standard: 'bg-surface border-2 border-line',
+  standard: 'bg-surface',
   featured: 'bg-surface border-2 border-sport',
-  recovery: 'bg-recovery/15 border-2 border-line',
-  /** Carte phare de l'Accueil : fond encre plein, texte couleur fond. */
-  hero: 'bg-ink border-2 border-line',
+  recovery: 'bg-recovery/10',
+  /** Carte phare de l'Accueil : liseré bleu ciel à gauche. */
+  hero: 'bg-surface border-l-4 border-energy',
 } as const;
 
 export function Card({

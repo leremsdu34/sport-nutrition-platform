@@ -9,16 +9,18 @@ export const brand = {
   potager: { light: '#0D7A5F', dark: '#3CC79D' },
   lavande: { light: '#6A4CE2', dark: '#A897F5' },
   balle: { light: '#D4F23A', dark: '#D4F23A' },
+  /** Bleu ciel, accent d'action de l'interface (refonte visuelle du 09/12/2026, choix de Remi). */
+  ciel: { light: '#1C8FE3', dark: '#5CC2FF' },
 } as const;
 
 /** Couleurs sémantiques. Volontairement pas de « danger » nutritionnel. */
 export const semantic = {
-  bg: { light: '#EFEBE1', dark: '#0C0C0B' },
-  surface: { light: '#FBF9F4', dark: '#171715' },
-  'surface-2': { light: '#E6E1D4', dark: '#23231F' },
-  ink: { light: '#111110', dark: '#F2EFE6' },
-  'ink-2': { light: '#55524A', dark: '#A9A597' },
-  line: { light: '#111110', dark: '#4A4840' },
+  bg: { light: '#EDEDF0', dark: '#000000' },
+  surface: { light: '#FFFFFF', dark: '#141416' },
+  'surface-2': { light: '#F4F4F6', dark: '#202024' },
+  ink: { light: '#17171C', dark: '#F2F2F4' },
+  'ink-2': { light: '#5F5F6B', dark: '#A2A2AC' },
+  line: { light: '#E3E3E8', dark: '#2A2A2F' },
   sport: brand.piste,
   nutrition: brand.potager,
   recovery: brand.lavande,
@@ -26,6 +28,10 @@ export const semantic = {
   accent: brand.balle,
   /** Texte posé sur la Balle : encre foncée dans les deux schémas. */
   'on-accent': { light: '#0E1116', dark: '#0E1116' },
+  /** Accent d'action : saisie rapide, Coach, onglet actif (fond ou texte gras). */
+  energy: brand.ciel,
+  /** Texte et pictogrammes posés sur l'accent d'action. */
+  'on-energy': { light: '#FFFFFF', dark: '#141416' },
   ok: { light: '#1E7B34', dark: '#4CC26A' },
   warn: { light: '#9A6400', dark: '#E0A93A' },
   /** Voile derrière une feuille modale (utilisé avec opacité). */
@@ -63,7 +69,7 @@ export const layout = {
   minTouchTarget: 44,
 } as const;
 
-export const radii = { badge: 4, control: 8, card: 12, sheet: 18, pill: 999 } as const;
+export const radii = { badge: 6, control: 10, card: 14, sheet: 20, pill: 999 } as const;
 
 /** Points de rupture sur la largeur de la zone de contenu. */
 export const breakpoints = { twoColumns: 560, sidebar: 720, threeColumns: 860 } as const;
@@ -76,11 +82,11 @@ export const typography = {
   display: { size: 40, lineHeight: 1.05, weight: '800' },
   /** Grand chiffre d'une carte (kcal restantes, poids moyen…). */
   figure: { size: 34, lineHeight: 1, weight: '800' },
-  title: { size: 24, lineHeight: 1.1, weight: '800' },
+  title: { size: 26, lineHeight: 1.15, weight: '800' },
   /** Titre d'écran dans la barre du haut à partir de 720 px. */
   'title-wide': { size: 30, lineHeight: 1.1, weight: '800' },
   /** Titre d'une carte (« Séance prévue »). */
-  'card-title': { size: 13, lineHeight: 1.3, weight: '800' },
+  'card-title': { size: 16, lineHeight: 1.3, weight: '800' },
   heading: { size: 16, lineHeight: 1.3, weight: '700' },
   body: { size: 16, lineHeight: 1.5, weight: '400' },
   caption: { size: 13, lineHeight: 1.4, weight: '500' },
@@ -89,13 +95,10 @@ export const typography = {
 
 export const motion = { state: 150, sheet: 250 } as const;
 
-/**
- * Ombres (style boxShadow, iOS, Android et web). Style « dossard » (09/12/2026) : ombre
- * décalée nette, couleur encre, aucune couleur de marque.
- */
+/** Ombres (style boxShadow, iOS, Android et web). Neutres : aucune couleur de marque. */
 export const shadows = {
-  card: '4px 4px 0px rgba(17, 17, 16, 1)',
-  floating: '3px 3px 0px rgba(17, 17, 16, 1)',
+  card: '0px 1px 2px rgba(0, 0, 0, 0.04)',
+  floating: '0px 6px 18px rgba(0, 0, 0, 0.18)',
 } as const;
 
 /**

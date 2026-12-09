@@ -3,20 +3,15 @@
 const variants = {
   display: { font: 'font-display', size: 'text-display', color: 'text-ink' },
   figure: { font: 'font-display', size: 'text-figure', color: 'text-ink' },
-  title: { font: 'font-display', size: 'text-title', color: 'text-ink', extra: 'uppercase' },
+  /** Titre d'écran : Archivo gras, sans l'étendu (refonte du 09/12/2026). */
+  title: { font: 'font-extrabold', size: 'text-title', color: 'text-ink' },
   heading: { font: 'font-bold', size: 'text-heading', color: 'text-ink' },
-  /** Titre de carte en surtitre capitales espacées (style « dossard », 09/12/2026). */
-  'card-title': {
-    font: 'font-extrabold',
-    size: 'text-card-title',
-    color: 'text-ink',
-    extra: 'uppercase tracking-[1.2px]',
-  },
+  'card-title': { font: 'font-extrabold', size: 'text-card-title', color: 'text-ink' },
   body: { font: 'font-sans', size: 'text-body', color: 'text-ink' },
   secondary: { font: 'font-sans', size: 'text-body', color: 'text-ink-2' },
   caption: { font: 'font-medium', size: 'text-caption', color: 'text-ink-2' },
   label: { font: 'font-semibold', size: 'text-label', color: 'text-ink-2' },
-} as const satisfies Record<string, { font: string; size: string; color: string; extra?: string }>;
+} as const;
 
 export type TextVariant = keyof typeof variants;
 
@@ -25,17 +20,16 @@ export type TextVariant = keyof typeof variants;
 // passée par l'appelant remplace donc celle de la variante au lieu de s'y ajouter.
 const FONT = /(^|\s)font-(sans|medium|semibold|bold|extrabold|display)(\s|$)/;
 const COLOR =
-  /(^|\s)text-(ink|ink-2|bg|surface|sport|nutrition|recovery|accent|on-accent|ok|warn|error)(\/\d+)?(\s|$)/;
+  /(^|\s)text-(ink|ink-2|bg|surface|sport|nutrition|recovery|accent|on-accent|ok|warn|error|energy|on-energy)(\/\d+)?(\s|$)/;
 const SIZE =
   /(^|\s)text-(\[\d+(\.\d+)?px\]|display|figure|title|heading|card-title|body|caption|label)(\s|$)/;
 
 export function textClasses(variant: TextVariant, className = ''): string {
-  const v: { font: string; size: string; color: string; extra?: string } = variants[variant];
+  const v = variants[variant];
   return [
     FONT.test(className) ? '' : v.font,
     SIZE.test(className) ? '' : v.size,
     COLOR.test(className) ? '' : v.color,
-    v.extra ?? '',
     className,
   ]
     .filter(Boolean)
