@@ -25,6 +25,7 @@ import {
   COACH_DOCUMENT_SYSTEM,
   COACH_DOCUMENT_USER_TEXT,
 } from './prompt';
+import { withIntervalAnalysis } from './intervals';
 
 /**
  * Import d'un document pour le coach (Edge Function coach-document), testable sous Node :
@@ -261,7 +262,8 @@ export function createCoachDocumentHandler(deps: CoachDocumentDeps) {
         model: result.model.slice(0, 64),
       };
     }
-    const { content, truncated } = boundText(reading.text);
+    // Tableau des intervalles d'une séance : calculs exacts de l'application joints au texte.
+    const { content, truncated } = boundText(withIntervalAnalysis(reading.text));
     if (!content) return fail(req, 422, 'UNREADABLE');
 
     // 3. Texte seul, en attente d'envoi.

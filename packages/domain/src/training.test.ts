@@ -13,6 +13,7 @@ import {
   addDays,
   expandRecurrence,
   formatDuration,
+  formatHoursMinutes,
   formatPace,
   isoWeekday,
   monthGrid,
@@ -113,6 +114,12 @@ describe('durées et allures', () => {
     expect(formatDuration(3930)).toBe('1:05:30');
     expect(formatDuration(2730)).toBe('45:30');
     expect(formatPace(312.4)).toBe('5:12');
+  });
+  it('formatHoursMinutes : heures et minutes, jamais « 63 min »', () => {
+    expect(formatHoursMinutes(63)).toBe('1 h 03');
+    expect(formatHoursMinutes(120)).toBe('2 h');
+    expect(formatHoursMinutes(45)).toBe('45 min');
+    expect(formatHoursMinutes(59.6)).toBe('1 h');
   });
 });
 

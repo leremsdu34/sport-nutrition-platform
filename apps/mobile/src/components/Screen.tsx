@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { KeyboardRevealProvider, useKeyboardAwareScroll } from '@/components/keyboard';
+
 import { openQuickAdd } from '@/features/navigation/quick-add';
 import { useRootSection } from '@/features/navigation/routes';
 import { useProfile } from '@/features/profile/hooks';
@@ -13,19 +15,28 @@ import { useSessionStore } from '@/lib/session';
 /**
  * Conteneur d'écran : marges 16 px (mobile) / 28 px (≥ 720 px), contenu limité à 1 240 px.
  * Sur l'écran racine d'une rubrique, barre du haut des maquettes : titre, « + », avatar.
+ * Le champ en cours de saisie reste visible au-dessus du clavier (voir keyboard.tsx).
  */
 export function Screen({ children }: { children: ReactNode }) {
   const root = useRootSection();
+  const { frameRef, scrollRef, inset, onScroll, reveal } = useKeyboardAwareScroll();
   return (
     <SafeAreaView className="flex-1 bg-bg" edges={['top', 'left', 'right']}>
       {root ? <TopBar title={root.title} showAvatar={root.name !== 'profil'} /> : null}
-      <ScrollView
-        contentContainerClassName={`w-full max-w-[1240px] self-center gap-s12 p-s16 md:px-[28px] ${
-          root ? 'pt-s4 pb-[110px] md:pb-s40' : 'md:py-[28px]'
-        }`}
-      >
-        {children}
-      </ScrollView>
+      <View ref={frameRef} className="flex-1" collapsable={false}>
+        <ScrollView
+          ref={scrollRef}
+          onScroll={onScroll}
+          scrollEventThrottle={32}
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName={`w-full max-w-[1240px] self-center gap-s12 p-s16 md:px-[28px] ${
+            root ? 'pt-s4 pb-[110px] md:pb-s40' : 'md:py-[28px]'
+          }`}
+        >
+          <KeyboardRevealProvider value={reveal}>{children}</KeyboardRevealProvider>
+          {inset ? <View style={{ height: inset }} /> : null}
+        </ScrollView>
+      </View>
     </SafeAreaView>
   );
 }

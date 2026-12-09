@@ -122,6 +122,11 @@ export const SPORT_COACH_TOOLS: readonly ToolDefinition[] = [
     range(92),
   ),
   tool(
+    'get_session_analysis',
+    'Analyse des séances réalisées un jour donné, calculée par le moteur : durée, distance, allure, vitesse, FC moyenne et max, mètres par battement, cadence, dénivelé, kcal, effort noté, exercices et charges (musculation), séance prévue liée, et les 3 séances semblables précédentes (même sport et même type) avec les écarts déjà calculés. À lire pour tout avis sur une séance réalisée.',
+    obj({ date: date('Date de la séance (AAAA-MM-JJ).') }),
+  ),
+  tool(
     'get_exercise_library',
     'Exercices disponibles (référentiel Tandem et exercices personnels) : id, nom, groupe musculaire, matériel, niveau. Seuls ces id sont acceptés dans une séance.',
     obj({}),

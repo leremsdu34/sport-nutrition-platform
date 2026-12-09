@@ -6,6 +6,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, TextInput, View } from 'react-native';
 
+import { useRevealFocusedInput } from '@/components/keyboard';
 import { TextField } from '@/components/TextField';
 import { macroLine, NutrientTable } from '@/features/nutrition/components';
 import {
@@ -127,6 +128,7 @@ function Editor({
   /** Dernière quantité notée de cet aliment, à reprendre pour une nouvelle saisie. */
   last: ReturnType<typeof lastQuantityFor>;
 }) {
+  const reveal = useRevealFocusedInput();
   const router = useRouter();
   const mode = params.mode ?? 'journal';
   const init = entry
@@ -227,6 +229,7 @@ function Editor({
               keyboardType="decimal-pad"
               returnKeyType="done"
               onSubmitEditing={save}
+              onFocus={reveal}
               selectTextOnFocus
               className="min-h-touch w-[84px] rounded-control border border-line bg-surface px-s8 text-center font-sans text-body text-ink"
             />

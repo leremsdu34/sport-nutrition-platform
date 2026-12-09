@@ -75,6 +75,7 @@ function SportEditor({ bundle: b }: { bundle: ProfileBundle }) {
   const [days, setDays] = useState<IsoWeekday[]>(b.training.available_days as IsoWeekday[]);
   const [slots, setSlots] = useState<TimeSlot[]>(b.training.preferred_slots as TimeSlot[]);
   const [equipment, setEquipment] = useState<Equipment[]>(b.training.equipment as Equipment[]);
+  const [levelText, setLevelText] = useState(b.training.level_description ?? '');
   const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
 
@@ -87,6 +88,7 @@ function SportEditor({ bundle: b }: { bundle: ProfileBundle }) {
         available_days: [...days].sort((x, y) => x - y),
         preferred_slots: slots,
         equipment,
+        level_description: levelText,
       });
     },
   );
@@ -174,6 +176,25 @@ function SportEditor({ bundle: b }: { bundle: ProfileBundle }) {
           </Section>
         );
       })}
+
+      <Section
+        title="Ton niveau, en quelques phrases"
+        hint="Ce que tu fais aujourd’hui (séances repères, chronos, durée courue en continu, charges), ton historique et ce que tu vises. Les coachs s’en servent comme point de départ pour juger ta progression et la suite."
+      >
+        <TextField
+          label="Mon niveau"
+          value={levelText}
+          onChangeText={(t) => {
+            setStatus('idle');
+            setLevelText(t);
+          }}
+          multiline
+          maxLength={1000}
+          placeholder="Ex. : je reprends la course depuis 3 mois, 15 min en continu au plus ; 10 km en 1 h 05 il y a 2 ans ; objectif : 10 km en 1 h."
+          textAlignVertical="top"
+          className="min-h-[110px] rounded-control border border-line bg-surface px-s12 py-s8 font-sans text-body text-ink"
+        />
+      </Section>
 
       <Section
         title="Disponibilités"

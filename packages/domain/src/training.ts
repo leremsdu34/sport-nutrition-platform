@@ -188,6 +188,18 @@ export function formatDuration(seconds: number): string {
   return `${h > 0 ? `${h}:` : ''}${mm}:${String(r).padStart(2, '0')}`;
 }
 
+/**
+ * Minutes → durée lisible en heures et minutes pour le coach : « 1 h 03 », « 2 h », « 45 min »
+ * (demande de Remi du 09/12/2026 : jamais « 63 min »).
+ */
+export function formatHoursMinutes(minutes: number): string {
+  const total = Math.round(minutes);
+  if (total < 60) return `${total} min`;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return m ? `${h} h ${String(m).padStart(2, '0')}` : `${h} h`;
+}
+
 /** Secondes par km → « 5:12 ». */
 export function formatPace(secondsPerUnit: number): string {
   const s = Math.round(secondsPerUnit);

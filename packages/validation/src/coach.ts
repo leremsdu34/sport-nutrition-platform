@@ -305,6 +305,7 @@ export const sportToolInputSchemas = {
   get_recovery_data: z.object({}).strict(),
   get_training_calendar: dayRange(62),
   get_training_history: dayRange(92),
+  get_session_analysis: z.object({ date: isoDate }).strict(),
   propose_training_change: trainingChangeInputSchema,
   propose_memory_update: coachToolInputSchemas.propose_memory_update,
 } as const;

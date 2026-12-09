@@ -24,6 +24,7 @@ import {
   CHECKIN_SCALE_MAX,
   CHECKIN_SCALE_MIN,
   COACH_TOOL_LABELS,
+  formatHoursMinutes,
   type LoadSensitivity,
   type ProposalComputed,
   type ProposalKind,
@@ -68,6 +69,9 @@ import {
   targetsOf,
   type CoachData,
 } from './data';
+
+/** Durée lisible pour le coach : « 1 h 03 », « 45 min » (jamais « 63 min »). */
+const hm = (m: number | null) => (m == null ? null : formatHoursMinutes(m));
 
 /**
  * Exécution des outils du coach. Chaque résultat est un JSON compact dont les chiffres sortent
@@ -346,6 +350,7 @@ export function createToolbox(opts: ToolboxOptions) {
         sex: p.profile.biological_sex,
         birth_date: p.profile.birth_date,
         sport_level: p.profile.sport_level,
+        level_description: p.training.level_description ?? null,
         goals: p.goals.map((g) => g.goal_type),
         sports: p.sports.map((s) => ({
           sport: s.sport,
@@ -423,7 +428,7 @@ export function createToolbox(opts: ToolboxOptions) {
           date: a.local_date,
           sport: a.sport,
           title: a.title,
-          duration_min: Math.round(a.duration_s / 60),
+          duration: formatHoursMinutes(a.duration_s / 60),
           distance_km: a.distance_m === null ? null : Math.round(a.distance_m / 100) / 10,
           rpe: a.rpe,
           energy_kcal: a.energy_kcal,
@@ -435,7 +440,7 @@ export function createToolbox(opts: ToolboxOptions) {
             date: p.scheduled_on,
             sport: p.sport,
             title: p.title,
-            duration_min: p.planned_duration_min,
+            duration: hm(p.planned_duration_min),
             target_rpe: p.target_rpe,
             start_time: p.start_time,
           })),
@@ -633,7 +638,7 @@ export function createToolbox(opts: ToolboxOptions) {
             sport: a.sport,
             title: a.title ?? null,
             session_type: a.running_type ?? a.tennis_type ?? null,
-            duration_min: Math.round(a.duration_s / 60),
+            duration: formatHoursMinutes(a.duration_s / 60),
             rpe: a.rpe,
             done: true,
             start_time: clockTime(a.started_at, a.timezone),
@@ -644,7 +649,7 @@ export function createToolbox(opts: ToolboxOptions) {
               sport: p.sport,
               title: p.title ?? null,
               session_type: p.running_type ?? p.strength_format ?? p.tennis_type ?? null,
-              duration_min: p.planned_duration_min,
+              duration: hm(p.planned_duration_min),
               rpe: p.target_rpe,
               done: false,
               start_time: p.start_time ? p.start_time.slice(0, 5) : null,
@@ -1102,7 +1107,7 @@ export function createToolbox(opts: ToolboxOptions) {
               : null,
             sessions: sessions.map((x) => ({
               sport: x.sport,
-              duration_min: x.durationMin,
+              duration: hm(x.durationMin),
               rpe: x.rpe,
               done: x.done,
             })),

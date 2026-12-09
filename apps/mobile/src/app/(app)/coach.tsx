@@ -19,6 +19,7 @@ import {
 } from '@/features/coach/hooks';
 import { COACH_AI_PROVIDER, coachIntros, SUGGESTED_PROMPTS } from '@/features/coach/labels';
 import { SportScreen } from '@/features/sport/components';
+import { useRevealFocusedInput } from '@/components/keyboard';
 
 /**
  * Onglet Coach : un seul coach pour l'alimentation et l'entraînement (demande de Remi du
@@ -110,6 +111,7 @@ function Chat({
   const documents = useConversationDocuments(chat.conversationId);
   const attachments = useAttachments(coach);
   const [draft, setDraft] = useState(initialDraft);
+  const reveal = useRevealFocusedInput();
 
   const submit = (typed = draft) => {
     const docs = attachments.ready;
@@ -247,6 +249,8 @@ function Chat({
             placeholderTextColor="#8A919C"
             value={draft}
             onChangeText={setDraft}
+            onFocus={reveal}
+            onContentSizeChange={reveal}
             multiline
             maxLength={2000}
             returnKeyType="send"

@@ -1,7 +1,7 @@
 -- Phase 3 : profil, objectifs, préférences, contraintes, données de santé sous consentement.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(33);
+select plan(35);
 
 insert into auth.users (id, email) values
   ('44444444-4444-4444-4444-444444444444', 'a@test.local'),
@@ -54,6 +54,13 @@ select lives_ok(
   'A renseigne disponibilités et matériel');
 select throws_ok($$ update public.user_training_preferences set available_days = '{8}' $$, '23514', null,
   'jour de disponibilité invalide refusé');
+select lives_ok(
+  $$ update public.user_training_preferences
+     set level_description = 'Run/walk 10 × 2 min, 16 min en continu au plus' $$,
+  'A décrit son niveau (lu par les coachs)');
+select throws_ok(
+  $$ update public.user_training_preferences set level_description = repeat('x', 1001) $$, '23514', null,
+  'niveau décrit borné à 1000 caractères');
 select lives_ok(
   $$ update public.user_nutrition_preferences
      set diet = 'vegetarian', meals_per_day = 4, meal_times = '{07:30,12:30,16:30,20:00}',

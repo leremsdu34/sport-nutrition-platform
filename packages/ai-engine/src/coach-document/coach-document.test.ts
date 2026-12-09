@@ -137,7 +137,7 @@ describe('Edge Function coach-document', () => {
       kind: 'training_report',
       title: 'Fractionné du mardi',
       model: 'gemini-3.5-flash-lite',
-      prompt_version: '1.0.0',
+      prompt_version: '1.1.0',
     });
     expect(db.rows('ai_usage')[0]).toMatchObject({ input_tokens: 1200, requests: 1 });
   });

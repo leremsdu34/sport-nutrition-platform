@@ -134,6 +134,13 @@ export const trainingPreferencesUpdateSchema = z
     preferred_slots: uniqueList(z.enum(TIME_SLOTS), TIME_SLOTS.length),
     equipment: uniqueList(z.enum(EQUIPMENT), EQUIPMENT.length),
     load_sensitivity: z.enum(LOAD_SENSITIVITIES),
+    /** Niveau décrit librement (Profil > Sport), lu par les coachs ; vide = null. */
+    level_description: z
+      .string()
+      .trim()
+      .max(1000)
+      .transform((v) => v || null)
+      .nullable(),
   })
   .partial();
 export type TrainingPreferencesUpdate = z.infer<typeof trainingPreferencesUpdateSchema>;
