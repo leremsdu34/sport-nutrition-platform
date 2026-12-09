@@ -3,11 +3,11 @@ import { StyleSheet, View, type ViewProps } from 'react-native';
 import { shadows } from '../tokens';
 import { Text } from './Text';
 
-/** Carte (maquettes Phase 1) : surface, bord fin, ombre douce, rayon 16. */
+/** Carte « Immersif » (09/12/2026) : surface blanche sans bord, ombre bleutée douce, rayon 22. */
 const variants = {
-  standard: 'bg-surface border border-line',
+  standard: 'bg-surface',
   featured: 'bg-surface border-2 border-sport',
-  recovery: 'bg-recovery/10 border border-line',
+  recovery: 'bg-recovery/10',
 } as const;
 
 export function Card({
@@ -19,7 +19,7 @@ export function Card({
   return (
     <View
       {...props}
-      className={`rounded-card p-s16 ${variants[variant]} ${className}`}
+      className={`rounded-card p-s20 ${variants[variant]} ${className}`}
       // Objet aplati, jamais un tableau : voir la note de Text.tsx.
       style={StyleSheet.flatten([{ boxShadow: shadows.card }, style])}
     />

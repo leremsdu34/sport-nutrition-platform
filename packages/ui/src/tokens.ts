@@ -9,16 +9,18 @@ export const brand = {
   potager: { light: '#0D7A5F', dark: '#3CC79D' },
   lavande: { light: '#6A4CE2', dark: '#A897F5' },
   balle: { light: '#D4F23A', dark: '#D4F23A' },
+  /** Bleu ciel, accent d'action de l'interface (refonte visuelle du 09/12/2026, choix de Remi). */
+  ciel: { light: '#1C8FE3', dark: '#5CC2FF' },
 } as const;
 
 /** Couleurs sémantiques. Volontairement pas de « danger » nutritionnel. */
 export const semantic = {
-  bg: { light: '#F4F5F2', dark: '#0B0D12' },
-  surface: { light: '#FFFFFF', dark: '#151922' },
-  'surface-2': { light: '#EEF0EC', dark: '#1D222D' },
-  ink: { light: '#0E1116', dark: '#ECEEF2' },
-  'ink-2': { light: '#4A515C', dark: '#A3AAB6' },
-  line: { light: '#E2E5E0', dark: '#2A303C' },
+  bg: { light: '#F3F6FA', dark: '#0B0F14' },
+  surface: { light: '#FFFFFF', dark: '#141A22' },
+  'surface-2': { light: '#F1F4F8', dark: '#1C232D' },
+  ink: { light: '#14171C', dark: '#EEF2F7' },
+  'ink-2': { light: '#5D6675', dark: '#9AA4B2' },
+  line: { light: '#E6EBF1', dark: '#26303C' },
   sport: brand.piste,
   nutrition: brand.potager,
   recovery: brand.lavande,
@@ -26,6 +28,10 @@ export const semantic = {
   accent: brand.balle,
   /** Texte posé sur la Balle : encre foncée dans les deux schémas. */
   'on-accent': { light: '#0E1116', dark: '#0E1116' },
+  /** Accent d'action : saisie rapide, Coach, onglet actif (fond ou texte gras). */
+  energy: brand.ciel,
+  /** Texte et pictogrammes posés sur l'accent d'action. */
+  'on-energy': { light: '#FFFFFF', dark: '#0B0F14' },
   ok: { light: '#1E7B34', dark: '#4CC26A' },
   warn: { light: '#9A6400', dark: '#E0A93A' },
   /** Voile derrière une feuille modale (utilisé avec opacité). */
@@ -63,7 +69,7 @@ export const layout = {
   minTouchTarget: 44,
 } as const;
 
-export const radii = { badge: 8, control: 12, card: 16, sheet: 24, pill: 999 } as const;
+export const radii = { badge: 8, control: 12, card: 22, sheet: 28, pill: 999 } as const;
 
 /** Points de rupture sur la largeur de la zone de contenu. */
 export const breakpoints = { twoColumns: 560, sidebar: 720, threeColumns: 860 } as const;
@@ -76,23 +82,35 @@ export const typography = {
   display: { size: 40, lineHeight: 1.05, weight: '800' },
   /** Grand chiffre d'une carte (kcal restantes, poids moyen…). */
   figure: { size: 34, lineHeight: 1, weight: '800' },
-  title: { size: 24, lineHeight: 1.1, weight: '800' },
+  title: { size: 26, lineHeight: 1.15, weight: '800' },
   /** Titre d'écran dans la barre du haut à partir de 720 px. */
   'title-wide': { size: 30, lineHeight: 1.1, weight: '800' },
   /** Titre d'une carte (« Séance prévue »). */
-  'card-title': { size: 15, lineHeight: 1.3, weight: '700' },
+  'card-title': { size: 16, lineHeight: 1.3, weight: '800' },
   heading: { size: 16, lineHeight: 1.3, weight: '700' },
   body: { size: 16, lineHeight: 1.5, weight: '400' },
   caption: { size: 13, lineHeight: 1.4, weight: '500' },
   label: { size: 11.5, lineHeight: 1.2, weight: '600' },
 } as const;
 
+/**
+ * Dégradés (direction « Immersif » choisie par Remi le 09/12/2026) : en-tête des écrans
+ * Accueil et Nutrition, pastilles des cartes de synthèse. Du clair (haut gauche) au foncé.
+ */
+export const gradients = {
+  hero: { light: ['#7FD3FF', '#2BA3F0', '#1466C8'], dark: ['#1F6FAF', '#14508A', '#0B2E55'] },
+  sky: { light: ['#7FD3FF', '#1C8FE3'], dark: ['#5CC2FF', '#1C6FB8'] },
+  recovery: { light: ['#B8A8FA', '#6A4CE2'], dark: ['#B8A8FA', '#6A4CE2'] },
+  nutrition: { light: ['#6FDCB8', '#0D7A5F'], dark: ['#6FDCB8', '#0D7A5F'] },
+} as const;
+export type GradientName = keyof typeof gradients;
+
 export const motion = { state: 150, sheet: 250 } as const;
 
 /** Ombres (style boxShadow, iOS, Android et web). Neutres : aucune couleur de marque. */
 export const shadows = {
-  card: '0px 1px 2px rgba(0, 0, 0, 0.06), 0px 4px 16px rgba(0, 0, 0, 0.05)',
-  floating: '0px 6px 20px rgba(0, 0, 0, 0.18)',
+  card: '0px 8px 24px rgba(20, 60, 110, 0.08)',
+  floating: '0px 10px 30px rgba(20, 60, 110, 0.18)',
 } as const;
 
 /**

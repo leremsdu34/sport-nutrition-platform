@@ -1,4 +1,4 @@
-import { Icon, TandemMark, Text, semantic } from '@tandem/ui';
+import { Icon, TandemMark, Text, semantic, shadows } from '@tandem/ui';
 import type { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { Pressable, View, useWindowDimensions } from 'react-native';
@@ -10,7 +10,7 @@ import { mobileTabs, sections, type Section } from './routes';
 type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 /** Hauteur de la barre d'onglets mobile hors zone de sécurité (pour placer le bouton Coach). */
-export const TAB_BAR_HEIGHT = 54;
+export const TAB_BAR_HEIGHT = 66;
 
 /**
  * Navigation des maquettes Phase 1 : barre de 4 onglets en bas sur mobile, barre latérale
@@ -42,7 +42,7 @@ export function TabBar({
     return (
       <View
         role="tablist"
-        className="h-full gap-[2px] border-r border-line bg-surface px-s12 pb-s16"
+        className="h-full gap-s4 border-r border-line bg-surface px-s12 pb-s16"
         style={{
           width: Math.round(Math.min(228, Math.max(76, width * 0.22))),
           paddingTop: 18 + insets.top,
@@ -63,15 +63,15 @@ export function TabBar({
               accessibilityLabel={descriptors[route.key]?.options.title ?? section.title}
               onPress={() => press(route.key, focused)}
               className={`min-h-touch flex-row items-center gap-s12 rounded-control px-s12 py-[10px] ${
-                focused ? 'bg-surface-2' : 'active:bg-surface-2'
+                focused ? 'bg-energy/10' : 'active:bg-surface-2'
               }`}
             >
               <Icon
                 name={section.icon}
-                color={focused ? semantic.sport[scheme] : semantic['ink-2'][scheme]}
+                color={focused ? semantic.energy[scheme] : semantic['ink-2'][scheme]}
               />
               <Text
-                className={`font-semibold text-body ${focused ? 'text-ink' : 'text-ink-2'}`}
+                className={`text-body ${focused ? 'font-bold text-energy' : 'font-semibold text-ink-2'}`}
                 numberOfLines={1}
               >
                 {section.title}
@@ -83,35 +83,39 @@ export function TabBar({
     );
   }
 
+  // Mobile : barre flottante blanche, pictogramme et nom, onglet actif en bleu ciel
+  // (direction « Immersif », noms gardés à la demande de Remi le 09/12/2026).
   return (
-    <View
-      role="tablist"
-      className="flex-row border-t border-line bg-surface px-s4 pt-[6px]"
-      style={{ paddingBottom: Math.max(insets.bottom, 12) }}
-    >
-      {items.map(({ section, route }) => {
-        const focused = focusedName === section.name;
-        const color = focused ? semantic.sport[scheme] : semantic['ink-2'][scheme];
-        return (
-          <Pressable
-            key={route.key}
-            role="tab"
-            accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
-            accessibilityLabel={section.title}
-            onPress={() => press(route.key, focused)}
-            className="min-h-[48px] flex-1 items-center justify-center gap-[2px] py-s4 active:opacity-70"
-          >
-            <Icon name={section.icon} color={color} />
-            <Text
-              className={`font-semibold text-label ${focused ? 'text-sport' : 'text-ink-2'}`}
-              numberOfLines={1}
+    <View className="bg-bg px-s16 pt-s4" style={{ paddingBottom: Math.max(insets.bottom, 14) }}>
+      <View
+        role="tablist"
+        className="h-[62px] flex-row items-center rounded-[24px] bg-surface px-s8"
+        style={{ boxShadow: shadows.floating }}
+      >
+        {items.map(({ section, route }) => {
+          const focused = focusedName === section.name;
+          const color = focused ? semantic.energy[scheme] : semantic['ink-2'][scheme];
+          return (
+            <Pressable
+              key={route.key}
+              role="tab"
+              accessibilityRole="tab"
+              accessibilityState={{ selected: focused }}
+              accessibilityLabel={section.title}
+              onPress={() => press(route.key, focused)}
+              className="h-full flex-1 items-center justify-center gap-[3px] active:opacity-70"
             >
-              {section.short}
-            </Text>
-          </Pressable>
-        );
-      })}
+              <Icon name={section.icon} color={color} strokeWidth={focused ? 2.2 : 1.8} />
+              <Text
+                className={`text-label ${focused ? 'font-bold text-energy' : 'font-semibold text-ink-2'}`}
+                numberOfLines={1}
+              >
+                {section.short}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
