@@ -44,7 +44,7 @@ import {
   usePlan,
 } from '@/features/nutrition/hooks';
 import { Chevron, DaySummary, DayTargetsDetail, IconButton, StarButton, SwipeToDelete, TargetZoneList, ThinBar } from '@/features/nutrition/journal';
-import { DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
+import { carbLevelShort, DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
 import {
   dayTypeFor,
   favoriteLinesFromEntries,
@@ -183,11 +183,13 @@ function CarbLevelSteps({ level }: { level: DayTypeRow['carb_level'] }) {
 const carbLevelText = (level: DayTypeRow['carb_level']) =>
   level === 'low' ? 'Glucides bas' : level === 'moderate' ? 'Glucides modérés' : level === 'high' ? 'Glucides élevés' : 'Glucides libres';
 
-/** Résumé d'un type : niveau de glucides (sauf s'il est déjà son nom) et objectifs clés. */
+/**
+ * Résumé d'un type : son niveau écrit (LOW, MODERATE, HIGH ou AUTRE, comme Remi le veut le
+ * 09/12/2026) puis les objectifs clés.
+ */
 const dayTypeSummary = (t: DayTypeRow, full = false) =>
   [
-    // Dans la liste, les crans suffisent ; ailleurs, le niveau s'il n'est pas déjà le nom.
-    full || t.name.toLowerCase() === carbLevelText(t.carb_level).toLowerCase() ? null : carbLevelText(t.carb_level),
+    t.carb_level ? carbLevelShort[t.carb_level] : 'AUTRE',
     t.energy_kcal ? `${Math.round(t.energy_kcal).toLocaleString('fr-FR')} kcal` : null,
     full && t.protein_g ? `P ${Math.round(t.protein_g)}` : null,
     full && t.carbs_g ? `G ${Math.round(t.carbs_g)}` : null,
