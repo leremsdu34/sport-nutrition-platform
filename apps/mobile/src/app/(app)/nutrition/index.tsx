@@ -19,10 +19,10 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Modal, Pressable, View } from 'react-native';
 
+import { HeroScreen, onHero } from '@/components/HeroScreen';
 import { useHasTopBar } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { MealCoachCard } from '@/features/coach/MealCoachCard';
-import { useTopBarAction } from '@/features/navigation/top-bar-action';
 import {
   FoodRow,
   FoodSourceBadge,
@@ -94,13 +94,50 @@ export default function NutritionScreen() {
   };
   const label = longDate(date);
   const router = useRouter();
-  // Roue crantée dans la barre du haut, à gauche du « + » (demande de Remi du 09/12/2026).
   const openSettings = useCallback(
     () => router.push({ pathname: '/nutrition/parametres', params: { date } }),
     [router, date],
   );
   const hasTopBar = useHasTopBar();
-  useTopBarAction('nutrition', { icon: 'settings', label: 'Paramètres nutrition', onPress: openSettings });
+  const dayLabel = date === ctx.today ? 'Aujourd’hui' : label.charAt(0).toUpperCase() + label.slice(1);
+  const content = (
+    <QueryState query={query} label="ton journal">
+      {(d) => (
+        <Day
+          date={date}
+          {...d}
+          // Coach IA juste après les repas (demande de Remi du 07/12/2026).
+          coach={<MealCoachCard date={date} />}
+        />
+      )}
+    </QueryState>
+  );
+  if (hasTopBar) {
+    // Écran racine : en-tête « Immersif » en dégradé, roue crantée à gauche du « + »
+    // (demandes de Remi du 09/12/2026), navigation entre les jours dans l'en-tête.
+    return (
+      <HeroScreen
+        kicker={date === ctx.today ? longDate(date).replace(/^./, (c) => c.toUpperCase()) : 'Ton journal'}
+        title="Nutrition"
+        actions={[{ icon: 'settings', label: 'Paramètres nutrition', onPress: openSettings }]}
+        hero={
+          <View className="flex-row items-center gap-s8">
+            <HeroPill label="‹" a11y="Jour précédent" onPress={() => setDate(addDays(date, -1))} />
+            <HeroPill
+              label={dayLabel}
+              a11y={date === ctx.today ? 'Aujourd’hui' : `${label}, revenir à aujourd’hui`}
+              onPress={() => setDate(null)}
+              disabled={date === ctx.today}
+              grow
+            />
+            <HeroPill label="›" a11y="Jour suivant" onPress={() => setDate(addDays(date, 1))} />
+          </View>
+        }
+      >
+        {content}
+      </HeroScreen>
+    );
+  }
   return (
     <SportScreen title="Nutrition">
       <View className="flex-row items-center gap-s8">
@@ -114,26 +151,69 @@ export default function NutritionScreen() {
           className="min-h-[36px] flex-1 items-center justify-center rounded-pill bg-surface-2 px-s12 active:opacity-80"
         >
           <Text variant="heading" numberOfLines={1}>
-            {date === ctx.today ? 'Aujourd’hui' : label.charAt(0).toUpperCase() + label.slice(1)}
+            {dayLabel}
           </Text>
         </Pressable>
         <Button label="›" variant="outline" size={36} accessibilityLabel="Jour suivant" onPress={() => setDate(addDays(date, 1))} />
-        {/* Sans barre du haut (journal d'une date ouvert depuis la semaine) : roue crantée ici. */}
-        {hasTopBar ? null : (
-          <IconButton icon="settings" tone="soft" size={40} label="Paramètres nutrition" onPress={openSettings} />
-        )}
+        {/* Journal d'une date ouvert depuis la semaine (sans en-tête) : roue crantée ici. */}
+        <IconButton icon="settings" tone="soft" size={40} label="Paramètres nutrition" onPress={openSettings} />
       </View>
-      <QueryState query={query} label="ton journal">
-        {(d) => (
-          <Day
-            date={date}
-            {...d}
-            // Coach IA juste après les repas (demande de Remi du 07/12/2026).
-            coach={<MealCoachCard date={date} />}
-          />
-        )}
-      </QueryState>
+      {content}
     </SportScreen>
+  );
+}
+
+/** Pictogramme d'un repas (direction « Immersif », choix de Remi du 09/12/2026). */
+const mealEmoji: Record<MealSlot, string> = {
+  breakfast: '🥣',
+  lunch: '🍽️',
+  snack: '🍎',
+  pre_workout: '⚡',
+  post_workout: '💪',
+  dinner: '🌙',
+  custom: '🍴',
+};
+
+function MealIcon({ slot }: { slot: MealSlot }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="h-[44px] w-[44px] items-center justify-center rounded-[14px] bg-surface-2"
+    >
+      <Text className="text-[22px] leading-[28px]">{mealEmoji[slot]}</Text>
+    </View>
+  );
+}
+
+/** Bouton translucide de l'en-tête en dégradé (navigation entre les jours). */
+function HeroPill({
+  label,
+  a11y,
+  onPress,
+  disabled = false,
+  grow = false,
+}: {
+  label: string;
+  a11y: string;
+  onPress: () => void;
+  disabled?: boolean;
+  grow?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
+      accessibilityLiveRegion={grow ? 'polite' : undefined}
+      onPress={onPress}
+      disabled={disabled}
+      className={`h-[40px] items-center justify-center rounded-pill px-s16 active:opacity-80 ${grow ? 'flex-1' : 'w-[48px]'}`}
+      style={{ backgroundColor: `${onHero}2E`, borderWidth: 1, borderColor: `${onHero}66` }}
+    >
+      <Text className="font-bold text-[16px] leading-[20px]" style={{ color: onHero }} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -330,6 +410,7 @@ function Day({
         return (
           <Card key={key} className="gap-s8">
             <View className="flex-row items-center gap-s12">
+              <MealIcon slot={m.slot} />
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${title} : ${kcal} kilocalories${kcalTarget ? ` sur ${Math.round(kcalTarget)}` : ''}`}

@@ -15,12 +15,12 @@ export const brand = {
 
 /** Couleurs sémantiques. Volontairement pas de « danger » nutritionnel. */
 export const semantic = {
-  bg: { light: '#EDEDF0', dark: '#000000' },
-  surface: { light: '#FFFFFF', dark: '#141416' },
-  'surface-2': { light: '#F4F4F6', dark: '#202024' },
-  ink: { light: '#17171C', dark: '#F2F2F4' },
-  'ink-2': { light: '#5F5F6B', dark: '#A2A2AC' },
-  line: { light: '#E3E3E8', dark: '#2A2A2F' },
+  bg: { light: '#F3F6FA', dark: '#0B0F14' },
+  surface: { light: '#FFFFFF', dark: '#141A22' },
+  'surface-2': { light: '#F1F4F8', dark: '#1C232D' },
+  ink: { light: '#14171C', dark: '#EEF2F7' },
+  'ink-2': { light: '#5D6675', dark: '#9AA4B2' },
+  line: { light: '#E6EBF1', dark: '#26303C' },
   sport: brand.piste,
   nutrition: brand.potager,
   recovery: brand.lavande,
@@ -31,7 +31,7 @@ export const semantic = {
   /** Accent d'action : saisie rapide, Coach, onglet actif (fond ou texte gras). */
   energy: brand.ciel,
   /** Texte et pictogrammes posés sur l'accent d'action. */
-  'on-energy': { light: '#FFFFFF', dark: '#141416' },
+  'on-energy': { light: '#FFFFFF', dark: '#0B0F14' },
   ok: { light: '#1E7B34', dark: '#4CC26A' },
   warn: { light: '#9A6400', dark: '#E0A93A' },
   /** Voile derrière une feuille modale (utilisé avec opacité). */
@@ -69,7 +69,7 @@ export const layout = {
   minTouchTarget: 44,
 } as const;
 
-export const radii = { badge: 6, control: 10, card: 14, sheet: 20, pill: 999 } as const;
+export const radii = { badge: 8, control: 12, card: 22, sheet: 28, pill: 999 } as const;
 
 /** Points de rupture sur la largeur de la zone de contenu. */
 export const breakpoints = { twoColumns: 560, sidebar: 720, threeColumns: 860 } as const;
@@ -93,12 +93,24 @@ export const typography = {
   label: { size: 11.5, lineHeight: 1.2, weight: '600' },
 } as const;
 
+/**
+ * Dégradés (direction « Immersif » choisie par Remi le 09/12/2026) : en-tête des écrans
+ * Accueil et Nutrition, pastilles des cartes de synthèse. Du clair (haut gauche) au foncé.
+ */
+export const gradients = {
+  hero: { light: ['#7FD3FF', '#2BA3F0', '#1466C8'], dark: ['#1F6FAF', '#14508A', '#0B2E55'] },
+  sky: { light: ['#7FD3FF', '#1C8FE3'], dark: ['#5CC2FF', '#1C6FB8'] },
+  recovery: { light: ['#B8A8FA', '#6A4CE2'], dark: ['#B8A8FA', '#6A4CE2'] },
+  nutrition: { light: ['#6FDCB8', '#0D7A5F'], dark: ['#6FDCB8', '#0D7A5F'] },
+} as const;
+export type GradientName = keyof typeof gradients;
+
 export const motion = { state: 150, sheet: 250 } as const;
 
 /** Ombres (style boxShadow, iOS, Android et web). Neutres : aucune couleur de marque. */
 export const shadows = {
-  card: '0px 1px 2px rgba(0, 0, 0, 0.04)',
-  floating: '0px 6px 18px rgba(0, 0, 0, 0.18)',
+  card: '0px 8px 24px rgba(20, 60, 110, 0.08)',
+  floating: '0px 10px 30px rgba(20, 60, 110, 0.18)',
 } as const;
 
 /**

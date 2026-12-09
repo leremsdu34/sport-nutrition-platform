@@ -3,13 +3,11 @@ import { StyleSheet, View, type ViewProps } from 'react-native';
 import { shadows } from '../tokens';
 import { Text } from './Text';
 
-/** Carte façon fil d'activités (09/12/2026) : surface blanche à plat, sans bord, rayon 14. */
+/** Carte « Immersif » (09/12/2026) : surface blanche sans bord, ombre bleutée douce, rayon 22. */
 const variants = {
   standard: 'bg-surface',
   featured: 'bg-surface border-2 border-sport',
   recovery: 'bg-recovery/10',
-  /** Carte phare de l'Accueil : liseré bleu ciel à gauche. */
-  hero: 'bg-surface border-l-4 border-energy',
 } as const;
 
 export function Card({
