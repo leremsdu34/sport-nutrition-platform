@@ -1,4 +1,4 @@
-import { Card, CardHeader, Chip, Text } from '@tandem/ui';
+import { Card, Chip, Text } from '@tandem/ui';
 import { Link } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
@@ -51,25 +51,23 @@ function TodaySportCard() {
   return (
     <Link href="/sport" asChild>
       <Pressable accessibilityRole="button" className="active:opacity-80 md:flex-1">
-        <Card className="gap-s8 md:flex-1">
-          <CardHeader
-            title="Séance prévue"
-            right={
-              first?.start_time ? (
-                <Chip label={first.start_time.slice(0, 5)} variant="accent" />
-              ) : (
-                <Chip label="Sport" variant="sport" />
-              )
-            }
-          />
+        <Card variant="hero" className="gap-s8 md:flex-1">
+          <View className="flex-row flex-wrap items-center justify-between gap-s8">
+            <Text variant="card-title" accessibilityRole="header" className="text-surface/80">
+              Séance prévue
+            </Text>
+            {first?.start_time ? (
+              <Chip label={first.start_time.slice(0, 5)} variant="accent" />
+            ) : null}
+          </View>
           {planned.isPending ? (
-            <Text variant="secondary">…</Text>
+            <Text className="text-surface">…</Text>
           ) : first ? (
             <>
-              <Text className="font-display text-[22px] leading-[26px]">
+              <Text className="font-display text-[26px] leading-[30px] text-surface">
                 {first.title ?? sessionTypeLabel(first) ?? sportLabels[first.sport]}
               </Text>
-              <Text variant="secondary" className="text-[14px]">
+              <Text className="text-[14px] text-surface/80">
                 {[
                   sportLabels[first.sport],
                   first.planned_duration_min ? `${first.planned_duration_min} min` : null,
@@ -80,10 +78,10 @@ function TodaySportCard() {
               </Text>
             </>
           ) : (
-            <Text variant="secondary">Rien au programme aujourd’hui.</Text>
+            <Text className="text-surface/80">Rien au programme aujourd’hui.</Text>
           )}
           {done.data?.length ? (
-            <Text variant="caption">
+            <Text variant="caption" className="text-surface/80">
               {done.data.length} activité{done.data.length > 1 ? 's' : ''} enregistrée
               {done.data.length > 1 ? 's' : ''} aujourd’hui.
             </Text>

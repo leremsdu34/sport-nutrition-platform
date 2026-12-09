@@ -3,11 +3,13 @@ import { StyleSheet, View, type ViewProps } from 'react-native';
 import { shadows } from '../tokens';
 import { Text } from './Text';
 
-/** Carte (maquettes Phase 1) : surface, bord fin, ombre douce, rayon 16. */
+/** Carte : surface, filet très léger, ombre large et diffuse, rayon 22 (refonte visuelle). */
 const variants = {
-  standard: 'bg-surface border border-line',
-  featured: 'bg-surface border-2 border-sport',
-  recovery: 'bg-recovery/10 border border-line',
+  standard: 'bg-surface border border-line/60',
+  featured: 'bg-surface border-2 border-sport/70',
+  recovery: 'bg-recovery/10 border border-recovery/15',
+  /** Carte phare de l'Accueil : fond Piste plein, texte en couleur surface. */
+  hero: 'bg-sport border border-sport',
 } as const;
 
 export function Card({
@@ -19,7 +21,7 @@ export function Card({
   return (
     <View
       {...props}
-      className={`rounded-card p-s16 ${variants[variant]} ${className}`}
+      className={`rounded-card p-s20 ${variants[variant]} ${className}`}
       // Objet aplati, jamais un tableau : voir la note de Text.tsx.
       style={StyleSheet.flatten([{ boxShadow: shadows.card }, style])}
     />

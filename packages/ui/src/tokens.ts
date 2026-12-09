@@ -13,12 +13,12 @@ export const brand = {
 
 /** Couleurs sémantiques. Volontairement pas de « danger » nutritionnel. */
 export const semantic = {
-  bg: { light: '#F4F5F2', dark: '#0B0D12' },
-  surface: { light: '#FFFFFF', dark: '#151922' },
-  'surface-2': { light: '#EEF0EC', dark: '#1D222D' },
+  bg: { light: '#F2F3F7', dark: '#08090D' },
+  surface: { light: '#FFFFFF', dark: '#13151C' },
+  'surface-2': { light: '#F0F1F5', dark: '#1C1F28' },
   ink: { light: '#0E1116', dark: '#ECEEF2' },
-  'ink-2': { light: '#4A515C', dark: '#A3AAB6' },
-  line: { light: '#E2E5E0', dark: '#2A303C' },
+  'ink-2': { light: '#5A6170', dark: '#A3AAB6' },
+  line: { light: '#E4E6EC', dark: '#252935' },
   sport: brand.piste,
   nutrition: brand.potager,
   recovery: brand.lavande,
@@ -63,7 +63,7 @@ export const layout = {
   minTouchTarget: 44,
 } as const;
 
-export const radii = { badge: 8, control: 12, card: 16, sheet: 24, pill: 999 } as const;
+export const radii = { badge: 10, control: 14, card: 22, sheet: 28, pill: 999 } as const;
 
 /** Points de rupture sur la largeur de la zone de contenu. */
 export const breakpoints = { twoColumns: 560, sidebar: 720, threeColumns: 860 } as const;
@@ -91,8 +91,8 @@ export const motion = { state: 150, sheet: 250 } as const;
 
 /** Ombres (style boxShadow, iOS, Android et web). Neutres : aucune couleur de marque. */
 export const shadows = {
-  card: '0px 1px 2px rgba(0, 0, 0, 0.06), 0px 4px 16px rgba(0, 0, 0, 0.05)',
-  floating: '0px 6px 20px rgba(0, 0, 0, 0.18)',
+  card: '0px 1px 2px rgba(16, 24, 40, 0.04), 0px 10px 30px rgba(16, 24, 40, 0.06)',
+  floating: '0px 10px 30px rgba(16, 24, 40, 0.16)',
 } as const;
 
 /**

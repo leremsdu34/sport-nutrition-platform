@@ -19,7 +19,7 @@ export function ListRow({
       accessibilityRole="button"
       accessibilityLabel={[title, summary, status].filter(Boolean).join(', ')}
       onPress={onPress}
-      className="min-h-touch flex-row items-center gap-s12 rounded-card border border-line bg-surface p-s16 active:opacity-80"
+      className="min-h-touch flex-row items-center gap-s12 rounded-card border border-line/60 bg-surface p-s16 active:opacity-80"
       style={{ boxShadow: shadows.card }}
     >
       <View className="flex-1 gap-s4">

@@ -19,7 +19,7 @@ export type TextVariant = keyof typeof variants;
 // passée par l'appelant remplace donc celle de la variante au lieu de s'y ajouter.
 const FONT = /(^|\s)font-(sans|medium|semibold|bold|extrabold|display)(\s|$)/;
 const COLOR =
-  /(^|\s)text-(ink|ink-2|bg|surface|sport|nutrition|recovery|accent|on-accent|ok|warn|error)(\s|$)/;
+  /(^|\s)text-(ink|ink-2|bg|surface|sport|nutrition|recovery|accent|on-accent|ok|warn|error)(\/\d+)?(\s|$)/;
 const SIZE =
   /(^|\s)text-(\[\d+(\.\d+)?px\]|display|figure|title|heading|card-title|body|caption|label)(\s|$)/;
 

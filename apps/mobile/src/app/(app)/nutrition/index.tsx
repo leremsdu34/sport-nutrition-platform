@@ -16,11 +16,13 @@ import {
 } from '@tandem/nutrition-engine';
 import { Button, Card, CardHeader, Chip, ChoiceChip, ProvenanceBadge, Text, themeStyle } from '@tandem/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Modal, Pressable, View } from 'react-native';
 
+import { useHasTopBar } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { MealCoachCard } from '@/features/coach/MealCoachCard';
+import { useTopBarAction } from '@/features/navigation/top-bar-action';
 import {
   FoodRow,
   FoodSourceBadge,
@@ -92,6 +94,13 @@ export default function NutritionScreen() {
   };
   const label = longDate(date);
   const router = useRouter();
+  // Roue crantée dans la barre du haut, à gauche du « + » (demande de Remi du 09/12/2026).
+  const openSettings = useCallback(
+    () => router.push({ pathname: '/nutrition/parametres', params: { date } }),
+    [router, date],
+  );
+  const hasTopBar = useHasTopBar();
+  useTopBarAction('nutrition', { icon: 'settings', label: 'Paramètres nutrition', onPress: openSettings });
   return (
     <SportScreen title="Nutrition">
       <View className="flex-row items-center gap-s8">
@@ -109,13 +118,10 @@ export default function NutritionScreen() {
           </Text>
         </Pressable>
         <Button label="›" variant="outline" size={36} accessibilityLabel="Jour suivant" onPress={() => setDate(addDays(date, 1))} />
-        <IconButton
-          icon="settings"
-          tone="soft"
-          size={40}
-          label="Paramètres nutrition"
-          onPress={() => router.push({ pathname: '/nutrition/parametres', params: { date } })}
-        />
+        {/* Sans barre du haut (journal d'une date ouvert depuis la semaine) : roue crantée ici. */}
+        {hasTopBar ? null : (
+          <IconButton icon="settings" tone="soft" size={40} label="Paramètres nutrition" onPress={openSettings} />
+        )}
       </View>
       <QueryState query={query} label="ton journal">
         {(d) => (

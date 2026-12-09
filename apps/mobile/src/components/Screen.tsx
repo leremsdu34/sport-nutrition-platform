@@ -10,6 +10,8 @@ import { useProfile } from '@/features/profile/hooks';
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { useSessionStore } from '@/lib/session';
 
+import { useTopBarActions } from '@/features/navigation/top-bar-action';
+
 /**
  * Conteneur d'écran : marges 16 px (mobile) / 28 px (≥ 720 px), contenu limité à 1 240 px.
  * Sur l'écran racine d'une rubrique, barre du haut des maquettes : titre, « + », avatar.
@@ -36,6 +38,9 @@ export const useHasTopBar = () => useRootSection() !== null;
 function TopBar({ title, showAvatar }: { title: string; showAvatar: boolean }) {
   const scheme = useThemeScheme();
   const router = useRouter();
+  // Bouton propre à la rubrique (ex. roue crantée de Nutrition), à gauche du « + ».
+  const section = useRootSection()?.name;
+  const action = useTopBarActions((s) => (section ? s[section] : undefined));
   return (
     <View className="w-full max-w-[1240px] flex-row items-center gap-[10px] self-center px-s16 pb-[10px] pt-[14px] md:px-[28px] md:pb-s12 md:pt-[22px]">
       <Text
@@ -46,6 +51,16 @@ function TopBar({ title, showAvatar }: { title: string; showAvatar: boolean }) {
       >
         {title}
       </Text>
+      {action ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={action.label}
+          onPress={action.onPress}
+          className="h-[44px] w-[44px] items-center justify-center rounded-pill border border-line/60 bg-surface active:opacity-80"
+        >
+          <Icon name={action.icon} size={20} color={semantic.ink[scheme]} />
+        </Pressable>
+      ) : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Saisie rapide"

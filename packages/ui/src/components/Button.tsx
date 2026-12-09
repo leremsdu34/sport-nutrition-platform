@@ -35,7 +35,7 @@ export function Button({
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       hitSlop={size === 36 ? 4 : 0}
-      className={`flex-row items-center justify-center rounded-control px-s16 ${v.box} ${isDisabled ? 'opacity-50' : 'active:opacity-80'} ${className}`}
+      className={`flex-row items-center justify-center rounded-pill px-s20 ${v.box} ${isDisabled ? 'opacity-50' : 'active:opacity-80'} ${className}`}
       style={{ minHeight: size }}
       {...props}
     >
