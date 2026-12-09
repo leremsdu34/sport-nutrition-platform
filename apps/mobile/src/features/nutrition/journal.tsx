@@ -32,8 +32,8 @@ export function IconButton({
       onPress={onPress}
       hitSlop={size === 40 ? 4 : 0}
       style={{ width: size, height: size }}
-      className={`items-center justify-center rounded-pill active:opacity-80 ${
-        tone === 'ink' ? 'bg-ink' : 'border border-line bg-surface'
+      className={`items-center justify-center rounded-control border-2 border-line active:opacity-80 ${
+        tone === 'ink' ? 'bg-ink' : 'bg-surface'
       }`}
     >
       <Icon

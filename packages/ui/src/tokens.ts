@@ -13,12 +13,12 @@ export const brand = {
 
 /** Couleurs sémantiques. Volontairement pas de « danger » nutritionnel. */
 export const semantic = {
-  bg: { light: '#F2F3F7', dark: '#08090D' },
-  surface: { light: '#FFFFFF', dark: '#13151C' },
-  'surface-2': { light: '#F0F1F5', dark: '#1C1F28' },
-  ink: { light: '#0E1116', dark: '#ECEEF2' },
-  'ink-2': { light: '#5A6170', dark: '#A3AAB6' },
-  line: { light: '#E4E6EC', dark: '#252935' },
+  bg: { light: '#EFEBE1', dark: '#0C0C0B' },
+  surface: { light: '#FBF9F4', dark: '#171715' },
+  'surface-2': { light: '#E6E1D4', dark: '#23231F' },
+  ink: { light: '#111110', dark: '#F2EFE6' },
+  'ink-2': { light: '#55524A', dark: '#A9A597' },
+  line: { light: '#111110', dark: '#4A4840' },
   sport: brand.piste,
   nutrition: brand.potager,
   recovery: brand.lavande,
@@ -63,7 +63,7 @@ export const layout = {
   minTouchTarget: 44,
 } as const;
 
-export const radii = { badge: 10, control: 14, card: 22, sheet: 28, pill: 999 } as const;
+export const radii = { badge: 4, control: 8, card: 12, sheet: 18, pill: 999 } as const;
 
 /** Points de rupture sur la largeur de la zone de contenu. */
 export const breakpoints = { twoColumns: 560, sidebar: 720, threeColumns: 860 } as const;
@@ -80,7 +80,7 @@ export const typography = {
   /** Titre d'écran dans la barre du haut à partir de 720 px. */
   'title-wide': { size: 30, lineHeight: 1.1, weight: '800' },
   /** Titre d'une carte (« Séance prévue »). */
-  'card-title': { size: 15, lineHeight: 1.3, weight: '700' },
+  'card-title': { size: 13, lineHeight: 1.3, weight: '800' },
   heading: { size: 16, lineHeight: 1.3, weight: '700' },
   body: { size: 16, lineHeight: 1.5, weight: '400' },
   caption: { size: 13, lineHeight: 1.4, weight: '500' },
@@ -89,10 +89,13 @@ export const typography = {
 
 export const motion = { state: 150, sheet: 250 } as const;
 
-/** Ombres (style boxShadow, iOS, Android et web). Neutres : aucune couleur de marque. */
+/**
+ * Ombres (style boxShadow, iOS, Android et web). Style « dossard » (09/12/2026) : ombre
+ * décalée nette, couleur encre, aucune couleur de marque.
+ */
 export const shadows = {
-  card: '0px 1px 2px rgba(16, 24, 40, 0.04), 0px 10px 30px rgba(16, 24, 40, 0.06)',
-  floating: '0px 10px 30px rgba(16, 24, 40, 0.16)',
+  card: '4px 4px 0px rgba(17, 17, 16, 1)',
+  floating: '3px 3px 0px rgba(17, 17, 16, 1)',
 } as const;
 
 /**

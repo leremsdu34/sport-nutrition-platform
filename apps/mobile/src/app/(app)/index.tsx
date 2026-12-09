@@ -53,7 +53,7 @@ function TodaySportCard() {
       <Pressable accessibilityRole="button" className="active:opacity-80 md:flex-1">
         <Card variant="hero" className="gap-s8 md:flex-1">
           <View className="flex-row flex-wrap items-center justify-between gap-s8">
-            <Text variant="card-title" accessibilityRole="header" className="text-surface/80">
+            <Text variant="card-title" accessibilityRole="header" className="text-bg/70">
               Séance prévue
             </Text>
             {first?.start_time ? (
@@ -61,13 +61,13 @@ function TodaySportCard() {
             ) : null}
           </View>
           {planned.isPending ? (
-            <Text className="text-surface">…</Text>
+            <Text className="text-bg">…</Text>
           ) : first ? (
             <>
-              <Text className="font-display text-[26px] leading-[30px] text-surface">
+              <Text className="font-display uppercase text-[30px] leading-[32px] text-bg">
                 {first.title ?? sessionTypeLabel(first) ?? sportLabels[first.sport]}
               </Text>
-              <Text className="text-[14px] text-surface/80">
+              <Text className="text-[14px] text-bg/70">
                 {[
                   sportLabels[first.sport],
                   first.planned_duration_min ? `${first.planned_duration_min} min` : null,
@@ -78,10 +78,10 @@ function TodaySportCard() {
               </Text>
             </>
           ) : (
-            <Text className="text-surface/80">Rien au programme aujourd’hui.</Text>
+            <Text className="text-bg/70">Rien au programme aujourd’hui.</Text>
           )}
           {done.data?.length ? (
-            <Text variant="caption" className="text-surface/80">
+            <Text variant="caption" className="text-bg/70">
               {done.data.length} activité{done.data.length > 1 ? 's' : ''} enregistrée
               {done.data.length > 1 ? 's' : ''} aujourd’hui.
             </Text>

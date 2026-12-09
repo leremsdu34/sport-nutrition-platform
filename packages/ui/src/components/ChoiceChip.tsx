@@ -23,8 +23,8 @@ export function ChoiceChip({
       accessibilityLabel={badge ? `${label}, priorité ${badge}` : label}
       disabled={disabled}
       onPress={onPress}
-      className={`min-h-touch flex-row items-center gap-s8 rounded-pill border px-s16 ${
-        selected ? 'border-sport bg-sport/15' : 'border-line bg-surface'
+      className={`min-h-touch flex-row items-center gap-s8 rounded-control border-2 px-s16 ${
+        selected ? 'border-line bg-accent' : 'border-line bg-surface'
       } ${disabled ? 'opacity-50' : 'active:opacity-80'}`}
     >
       {badge ? (

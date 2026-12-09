@@ -18,8 +18,12 @@ export type ChipVariant = keyof typeof variants;
 export function Chip({ label, variant = 'neutral' }: { label: string; variant?: ChipVariant }) {
   const v = variants[variant];
   return (
-    <View className={`self-start rounded-pill px-s8 py-[3px] ${v.box}`}>
-      <Text variant="caption" className={`font-semibold ${v.text}`} numberOfLines={1}>
+    <View className={`self-start rounded-badge px-s8 py-[3px] ${v.box}`}>
+      <Text
+        variant="label"
+        className={`font-bold uppercase tracking-[0.8px] ${v.text}`}
+        numberOfLines={1}
+      >
         {label}
       </Text>
     </View>

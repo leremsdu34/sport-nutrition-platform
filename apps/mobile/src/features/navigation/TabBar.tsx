@@ -1,4 +1,4 @@
-import { Icon, TandemMark, Text, semantic, shadows } from '@tandem/ui';
+import { Icon, TandemMark, Text, semantic } from '@tandem/ui';
 import type { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { Pressable, View, useWindowDimensions } from 'react-native';
@@ -10,7 +10,7 @@ import { mobileTabs, sections, type Section } from './routes';
 type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 /** Hauteur de la barre d'onglets mobile hors zone de sécurité (pour placer le bouton Coach). */
-export const TAB_BAR_HEIGHT = 64;
+export const TAB_BAR_HEIGHT = 58;
 
 /**
  * Navigation des maquettes Phase 1 : barre de 4 onglets en bas sur mobile, barre latérale
@@ -42,7 +42,7 @@ export function TabBar({
     return (
       <View
         role="tablist"
-        className="h-full gap-s4 border-r border-line/60 bg-surface px-s12 pb-s16"
+        className="h-full gap-s4 border-r-2 border-line bg-surface px-s12 pb-s16"
         style={{
           width: Math.round(Math.min(228, Math.max(76, width * 0.22))),
           paddingTop: 18 + insets.top,
@@ -50,7 +50,7 @@ export function TabBar({
       >
         <View className="flex-row items-center gap-s8 px-s8 pb-[14px]">
           <TandemMark width={30} left={semantic.sport[scheme]} right={semantic.nutrition[scheme]} />
-          <Text className="font-display text-[20px] leading-[24px]">Tandem</Text>
+          <Text className="font-display uppercase text-[20px] leading-[24px]">Tandem</Text>
         </View>
         {items.map(({ section, route }) => {
           const focused = focusedName === section.name;
@@ -62,16 +62,16 @@ export function TabBar({
               accessibilityState={{ selected: focused }}
               accessibilityLabel={descriptors[route.key]?.options.title ?? section.title}
               onPress={() => press(route.key, focused)}
-              className={`min-h-touch flex-row items-center gap-s12 rounded-pill px-s16 py-[10px] ${
-                focused ? 'bg-sport/10' : 'active:bg-surface-2'
+              className={`min-h-touch flex-row items-center gap-s12 rounded-control border-2 px-s12 py-[10px] ${
+                focused ? 'border-line bg-accent' : 'border-transparent active:bg-surface-2'
               }`}
             >
               <Icon
                 name={section.icon}
-                color={focused ? semantic.sport[scheme] : semantic['ink-2'][scheme]}
+                color={focused ? semantic['on-accent'][scheme] : semantic['ink-2'][scheme]}
               />
               <Text
-                className={`font-semibold text-body ${focused ? 'text-sport' : 'text-ink-2'}`}
+                className={`font-bold uppercase tracking-[0.6px] text-[14px] ${focused ? 'text-on-accent' : 'text-ink-2'}`}
                 numberOfLines={1}
               >
                 {section.title}
@@ -83,40 +83,40 @@ export function TabBar({
     );
   }
 
-  // Mobile : barre flottante en pilule, onglet actif sur fond teinté (refonte visuelle).
+  // Mobile : bandeau encre pleine largeur, onglet actif sur fond citron (style « dossard »).
   return (
-    <View className="bg-bg px-s12 pt-s4" style={{ paddingBottom: Math.max(insets.bottom, 10) }}>
-      <View
-        role="tablist"
-        className="flex-row rounded-pill border border-line/60 bg-surface p-[5px]"
-        style={{ boxShadow: shadows.floating }}
-      >
-        {items.map(({ section, route }) => {
-          const focused = focusedName === section.name;
-          const color = focused ? semantic.sport[scheme] : semantic['ink-2'][scheme];
-          return (
-            <Pressable
-              key={route.key}
-              role="tab"
-              accessibilityRole="tab"
-              accessibilityState={{ selected: focused }}
-              accessibilityLabel={section.title}
-              onPress={() => press(route.key, focused)}
-              className={`min-h-[48px] flex-1 items-center justify-center gap-[2px] rounded-pill py-s4 ${
-                focused ? 'bg-sport/10' : 'active:opacity-70'
+    <View
+      role="tablist"
+      className="flex-row gap-s4 bg-ink px-s8 pt-s8"
+      style={{ paddingBottom: Math.max(insets.bottom, 10) }}
+    >
+      {items.map(({ section, route }) => {
+        const focused = focusedName === section.name;
+        const color = focused ? semantic['on-accent'][scheme] : semantic.bg[scheme];
+        return (
+          <Pressable
+            key={route.key}
+            role="tab"
+            accessibilityRole="tab"
+            accessibilityState={{ selected: focused }}
+            accessibilityLabel={section.title}
+            onPress={() => press(route.key, focused)}
+            className={`min-h-[50px] flex-1 items-center justify-center gap-[2px] rounded-control py-s4 ${
+              focused ? 'bg-accent' : 'active:opacity-70'
+            }`}
+          >
+            <Icon name={section.icon} color={color} />
+            <Text
+              className={`font-extrabold uppercase tracking-[0.6px] text-label ${
+                focused ? 'text-on-accent' : 'text-bg/70'
               }`}
+              numberOfLines={1}
             >
-              <Icon name={section.icon} color={color} />
-              <Text
-                className={`font-semibold text-label ${focused ? 'text-sport' : 'text-ink-2'}`}
-                numberOfLines={1}
-              >
-                {section.short}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+              {section.short}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

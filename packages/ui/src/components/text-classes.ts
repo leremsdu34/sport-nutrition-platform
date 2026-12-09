@@ -3,14 +3,20 @@
 const variants = {
   display: { font: 'font-display', size: 'text-display', color: 'text-ink' },
   figure: { font: 'font-display', size: 'text-figure', color: 'text-ink' },
-  title: { font: 'font-display', size: 'text-title', color: 'text-ink' },
+  title: { font: 'font-display', size: 'text-title', color: 'text-ink', extra: 'uppercase' },
   heading: { font: 'font-bold', size: 'text-heading', color: 'text-ink' },
-  'card-title': { font: 'font-bold', size: 'text-card-title', color: 'text-ink' },
+  /** Titre de carte en surtitre capitales espacées (style « dossard », 09/12/2026). */
+  'card-title': {
+    font: 'font-extrabold',
+    size: 'text-card-title',
+    color: 'text-ink',
+    extra: 'uppercase tracking-[1.2px]',
+  },
   body: { font: 'font-sans', size: 'text-body', color: 'text-ink' },
   secondary: { font: 'font-sans', size: 'text-body', color: 'text-ink-2' },
   caption: { font: 'font-medium', size: 'text-caption', color: 'text-ink-2' },
   label: { font: 'font-semibold', size: 'text-label', color: 'text-ink-2' },
-} as const;
+} as const satisfies Record<string, { font: string; size: string; color: string; extra?: string }>;
 
 export type TextVariant = keyof typeof variants;
 
@@ -24,11 +30,12 @@ const SIZE =
   /(^|\s)text-(\[\d+(\.\d+)?px\]|display|figure|title|heading|card-title|body|caption|label)(\s|$)/;
 
 export function textClasses(variant: TextVariant, className = ''): string {
-  const v = variants[variant];
+  const v: { font: string; size: string; color: string; extra?: string } = variants[variant];
   return [
     FONT.test(className) ? '' : v.font,
     SIZE.test(className) ? '' : v.size,
     COLOR.test(className) ? '' : v.color,
+    v.extra ?? '',
     className,
   ]
     .filter(Boolean)

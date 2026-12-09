@@ -56,7 +56,7 @@ function TopBar({ title, showAvatar }: { title: string; showAvatar: boolean }) {
           accessibilityRole="button"
           accessibilityLabel={action.label}
           onPress={action.onPress}
-          className="h-[44px] w-[44px] items-center justify-center rounded-pill border border-line/60 bg-surface active:opacity-80"
+          className="h-[44px] w-[44px] items-center justify-center rounded-control border-2 border-line bg-surface active:opacity-80"
         >
           <Icon name={action.icon} size={20} color={semantic.ink[scheme]} />
         </Pressable>
@@ -65,16 +65,16 @@ function TopBar({ title, showAvatar }: { title: string; showAvatar: boolean }) {
         accessibilityRole="button"
         accessibilityLabel="Saisie rapide"
         onPress={openQuickAdd}
-        className="h-[44px] w-[44px] items-center justify-center rounded-pill bg-ink active:opacity-80"
+        className="h-[44px] w-[44px] items-center justify-center rounded-control border-2 border-line bg-accent active:opacity-80"
       >
-        <Icon name="plus" size={20} strokeWidth={2.4} color={semantic.bg[scheme]} />
+        <Icon name="plus" size={20} strokeWidth={2.6} color={semantic['on-accent'][scheme]} />
       </Pressable>
       {showAvatar ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Ouvrir mon profil"
           onPress={() => router.push('/profil')}
-          className="h-[44px] w-[44px] items-center justify-center rounded-pill bg-recovery active:opacity-80"
+          className="h-[44px] w-[44px] items-center justify-center rounded-control border-2 border-line bg-recovery active:opacity-80"
         >
           <Initials />
         </Pressable>
