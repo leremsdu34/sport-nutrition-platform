@@ -14,11 +14,12 @@ import {
   type MealSplit,
   type MealSplitSlot,
 } from '@tandem/nutrition-engine';
-import { Button, Card, CardHeader, Chip, ChoiceChip, ProvenanceBadge, Text, themeStyle } from '@tandem/ui';
+import { Button, Card, CardHeader, Icon, ProvenanceBadge, Text, semantic, themeStyle } from '@tandem/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Modal, Pressable, View } from 'react-native';
 
+import { GradientBadge } from '@/components/Gradient';
 import { HeroScreen, onHero } from '@/components/HeroScreen';
 import { useHasTopBar } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
@@ -43,7 +44,7 @@ import {
   usePlan,
 } from '@/features/nutrition/hooks';
 import { Chevron, DaySummary, DayTargetsDetail, IconButton, StarButton, SwipeToDelete, TargetZoneList, ThinBar } from '@/features/nutrition/journal';
-import { carbLevelLabels, carbLevelShort, DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
+import { DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
 import {
   dayTypeFor,
   favoriteLinesFromEntries,
@@ -160,6 +161,148 @@ export default function NutritionScreen() {
       </View>
       {content}
     </SportScreen>
+  );
+}
+
+/** Niveau de glucides en trois crans (bas, modéré, élevé), couleur des glucides. */
+function CarbLevelSteps({ level }: { level: DayTypeRow['carb_level'] }) {
+  const n = level === 'low' ? 1 : level === 'moderate' ? 2 : level === 'high' ? 3 : 0;
+  return (
+    <View className="flex-row items-center gap-[3px]" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {[1, 2, 3].map((i) => (
+        <View
+          key={i}
+          className={`w-[5px] rounded-pill ${i <= n ? 'bg-macro-carbs' : 'bg-line'}`}
+          style={{ height: 6 + i * 3 }}
+        />
+      ))}
+    </View>
+  );
+}
+
+const carbLevelText = (level: DayTypeRow['carb_level']) =>
+  level === 'low' ? 'Glucides bas' : level === 'moderate' ? 'Glucides modérés' : level === 'high' ? 'Glucides élevés' : 'Glucides libres';
+
+/** Résumé d'un type : niveau de glucides (sauf s'il est déjà son nom) et objectifs clés. */
+const dayTypeSummary = (t: DayTypeRow, full = false) =>
+  [
+    // Dans la liste, les crans suffisent ; ailleurs, le niveau s'il n'est pas déjà le nom.
+    full || t.name.toLowerCase() === carbLevelText(t.carb_level).toLowerCase() ? null : carbLevelText(t.carb_level),
+    t.energy_kcal ? `${Math.round(t.energy_kcal).toLocaleString('fr-FR')} kcal` : null,
+    full && t.protein_g ? `P ${Math.round(t.protein_g)}` : null,
+    full && t.carbs_g ? `G ${Math.round(t.carbs_g)}` : null,
+    full && t.fat_g ? `L ${Math.round(t.fat_g)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+/** Cadre du type de journée et choix du type (refonte du 09/12/2026). */
+function DayTypePicker({
+  type,
+  fromPlan,
+  dayTypes,
+  open,
+  onToggle,
+  onPick,
+  onManage,
+}: {
+  type: DayTypeRow | null;
+  fromPlan: boolean;
+  dayTypes: DayTypeRow[];
+  open: boolean;
+  onToggle: () => void;
+  onPick: (id: string | null) => void;
+  onManage: () => void;
+}) {
+  const scheme = useThemeScheme();
+  return (
+    <View className="gap-s8">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Type de journée : ${type ? `${type.name}, ${carbLevelText(type.carb_level)}` : 'aucun'}${
+          type && !fromPlan ? ', type par défaut' : ''
+        }`}
+        accessibilityHint={dayTypes.length ? 'Changer le type de journée' : 'Créer un type de journée'}
+        accessibilityState={{ expanded: open }}
+        onPress={onToggle}
+        className={`min-h-touch flex-row items-center gap-s12 rounded-[18px] p-s12 active:opacity-80 ${
+          open ? 'bg-energy/10' : 'bg-surface-2'
+        }`}
+      >
+        <GradientBadge name="nutrition" icon="nutrition" size={44} />
+        <View className="flex-1 gap-[2px]">
+          <View className="flex-row items-center gap-s8">
+            <Text variant="label">Type de journée</Text>
+            {type && !fromPlan ? (
+              <View className="rounded-badge bg-surface px-s4 py-[1px]">
+                <Text variant="label" className="text-[10.5px]">
+                  par défaut
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          <Text className="font-extrabold text-[16px] leading-[21px]" numberOfLines={2}>
+            {type ? type.name : 'Crée ton premier type de journée'}
+          </Text>
+          {type ? (
+            <View className="flex-row items-center gap-s8">
+              <CarbLevelSteps level={type.carb_level} />
+              <Text variant="caption" numberOfLines={1}>
+                {dayTypeSummary(type)}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <View
+          className="h-[32px] w-[32px] items-center justify-center rounded-pill bg-surface"
+          style={{ transform: [{ rotate: open ? '-90deg' : '90deg' }] }}
+        >
+          <Icon name={dayTypes.length ? 'chevron' : 'plus'} size={16} strokeWidth={2.4} color={semantic.energy[scheme]} />
+        </View>
+      </Pressable>
+      {open ? (
+        <View className="gap-s8" accessibilityRole="radiogroup">
+          {dayTypes.map((t) => {
+            const selected = type?.id === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                accessibilityLabel={`${t.name}, ${carbLevelText(t.carb_level)}${t.energy_kcal ? `, ${Math.round(t.energy_kcal)} kilocalories` : ''}`}
+                onPress={() => onPick(t.id)}
+                className={`min-h-touch flex-row items-center gap-s12 rounded-[16px] border-2 px-s12 py-s8 active:opacity-80 ${
+                  selected ? 'border-energy bg-energy/5' : 'border-line bg-surface'
+                }`}
+              >
+                <CarbLevelSteps level={t.carb_level} />
+                <View className="flex-1">
+                  <Text className="font-bold text-[15px] leading-[20px]" numberOfLines={1}>
+                    {t.name}
+                  </Text>
+                  <Text variant="caption" numberOfLines={1}>
+                    {dayTypeSummary(t, true)}
+                  </Text>
+                </View>
+                <View
+                  className={`h-[24px] w-[24px] items-center justify-center rounded-pill ${
+                    selected ? 'bg-energy' : 'border-2 border-line'
+                  }`}
+                >
+                  {selected ? <Icon name="check" size={14} strokeWidth={3} color={semantic['on-energy'][scheme]} /> : null}
+                </View>
+              </Pressable>
+            );
+          })}
+          <View className="flex-row gap-s8">
+            {fromPlan ? (
+              <Button label="Par défaut" variant="outline" size={36} className="flex-1" onPress={() => onPick(null)} />
+            ) : null}
+            <Button label="Gérer" variant="secondary" size={36} className="flex-1" onPress={onManage} />
+          </View>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -314,49 +457,22 @@ function Day({
     if (inputs.length) log.mutate(inputs);
   };
 
-  // Type de journée toujours visible en tête du résumé (LOW, MODERATE, HIGH ou autre) ; touché, on le change.
+  // Type de journée en tête du résumé (refonte du 09/12/2026, demande de Remi) : pastille,
+  // nom en clair, niveau de glucides en trois crans ; touché, la liste des types s'ouvre
+  // avec l'objectif de chacun, le type actif coché.
   const typeHeader = (
-    <View className="gap-s8">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Type de journée : ${type ? type.name : 'aucun'}${
-          type?.carb_level ? `, ${carbLevelLabels[type.carb_level]}` : ''
-        }`}
-        accessibilityHint={dayTypes.length ? 'Changer le type de journée' : 'Créer un type de journée'}
-        accessibilityState={{ expanded: choosing }}
-        onPress={() => (dayTypes.length ? setChoosing(!choosing) : router.push('/nutrition/journees'))}
-        className="min-h-touch flex-row items-center gap-s8 rounded-control bg-surface-2 px-s12 py-s8 active:opacity-80"
-      >
-        <View className="flex-1 gap-s4">
-          <Text variant="caption">
-            {type ? (fromPlan ? 'Type choisi pour ce jour' : 'Type par défaut') : 'Type de journée'}
-          </Text>
-          {/* Police réduite et deux lignes permises : le nom n'est plus coupé à côté du badge
-              MODERATE (demande de Remi du 08/12/2026). */}
-          <Text variant="heading" className="text-[14px] leading-[18px]" numberOfLines={2}>
-            {type ? type.name : 'Crée un type de journée'}
-          </Text>
-        </View>
-        {type ? <Chip label={type.carb_level ? carbLevelShort[type.carb_level] : 'AUTRE'} variant="nutrition" /> : null}
-        <Text variant="caption">{dayTypes.length ? (choosing ? 'Fermer' : 'Changer') : 'Créer'}</Text>
-      </Pressable>
-      {choosing ? (
-        <View className="flex-row flex-wrap gap-s8">
-          {dayTypes.map((t) => (
-            <ChoiceChip
-              key={t.id}
-              label={`${t.name} · ${t.carb_level ? carbLevelShort[t.carb_level] : 'AUTRE'}`}
-              selected={type?.id === t.id}
-              onPress={() => {
-                setType.mutate(t.id);
-                setChoosing(false);
-              }}
-            />
-          ))}
-          {fromPlan ? <ChoiceChip label="Type par défaut" selected={false} onPress={() => setType.mutate(null)} /> : null}
-        </View>
-      ) : null}
-    </View>
+    <DayTypePicker
+      type={type}
+      fromPlan={fromPlan}
+      dayTypes={dayTypes}
+      open={choosing}
+      onToggle={() => (dayTypes.length ? setChoosing(!choosing) : router.push('/nutrition/journees'))}
+      onPick={(id) => {
+        setType.mutate(id);
+        setChoosing(false);
+      }}
+      onManage={() => router.push('/nutrition/journees')}
+    />
   );
 
   return (
