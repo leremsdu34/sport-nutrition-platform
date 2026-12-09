@@ -7,7 +7,7 @@ const variants = {
   nutrition: { box: 'bg-nutrition/15', text: 'text-nutrition' },
   recovery: { box: 'bg-recovery/15', text: 'text-recovery' },
   // Jamais de jaune Balle en texte : la Balle est un fond, le texte reste foncé.
-  accent: { box: 'bg-accent', text: 'text-on-accent' },
+  accent: { box: 'bg-energy/15', text: 'text-energy' },
   neutral: { box: 'bg-surface-2', text: 'text-ink' },
   /** Sélection d'une puce de filtre : fond encre. */
   ink: { box: 'bg-ink', text: 'text-bg' },
@@ -18,7 +18,7 @@ export type ChipVariant = keyof typeof variants;
 export function Chip({ label, variant = 'neutral' }: { label: string; variant?: ChipVariant }) {
   const v = variants[variant];
   return (
-    <View className={`self-start rounded-pill px-s8 py-[3px] ${v.box}`}>
+    <View className={`self-start rounded-badge px-s8 py-[3px] ${v.box}`}>
       <Text variant="caption" className={`font-semibold ${v.text}`} numberOfLines={1}>
         {label}
       </Text>

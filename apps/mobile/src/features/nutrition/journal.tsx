@@ -33,14 +33,14 @@ export function IconButton({
       hitSlop={size === 40 ? 4 : 0}
       style={{ width: size, height: size }}
       className={`items-center justify-center rounded-pill active:opacity-80 ${
-        tone === 'ink' ? 'bg-ink' : 'border border-line bg-surface'
+        tone === 'ink' ? 'bg-energy' : 'border border-line bg-surface'
       }`}
     >
       <Icon
         name={icon}
         size={20}
         strokeWidth={icon === 'plus' ? 2.6 : 1.9}
-        color={tone === 'ink' ? semantic.bg[scheme] : semantic.ink[scheme]}
+        color={tone === 'ink' ? semantic['on-energy'][scheme] : semantic.ink[scheme]}
       />
     </Pressable>
   );

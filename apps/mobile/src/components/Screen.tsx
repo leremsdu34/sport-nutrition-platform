@@ -1,14 +1,14 @@
-import { Icon, Text, semantic } from '@tandem/ui';
+import { Icon, Text } from '@tandem/ui';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScrollView, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { openQuickAdd } from '@/features/navigation/quick-add';
 import { useRootSection } from '@/features/navigation/routes';
-import { useProfile } from '@/features/profile/hooks';
-import { useThemeScheme } from '@/features/profile/use-theme-scheme';
-import { useSessionStore } from '@/lib/session';
+
+import { GradientFill } from '@/components/Gradient';
+import { HeroRoundButton, Initials, onHero } from '@/components/HeroParts';
 
 /**
  * Conteneur d'écran : marges 16 px (mobile) / 28 px (≥ 720 px), contenu limité à 1 240 px.
@@ -34,50 +34,33 @@ export function Screen({ children }: { children: ReactNode }) {
 export const useHasTopBar = () => useRootSection() !== null;
 
 function TopBar({ title, showAvatar }: { title: string; showAvatar: boolean }) {
-  const scheme = useThemeScheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  // Bandeau en dégradé (direction « Immersif », 09/12/2026), prolongé sous la barre d'état.
   return (
-    <View className="w-full max-w-[1240px] flex-row items-center gap-[10px] self-center px-s16 pb-[10px] pt-[14px] md:px-[28px] md:pb-s12 md:pt-[22px]">
-      <Text
-        variant="title"
-        accessibilityRole="header"
-        className="flex-1 md:text-title-wide"
-        numberOfLines={1}
-      >
-        {title}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Saisie rapide"
-        onPress={openQuickAdd}
-        className="h-[44px] w-[44px] items-center justify-center rounded-pill bg-ink active:opacity-80"
-      >
-        <Icon name="plus" size={20} strokeWidth={2.4} color={semantic.bg[scheme]} />
-      </Pressable>
-      {showAvatar ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Ouvrir mon profil"
-          onPress={() => router.push('/profil')}
-          className="h-[44px] w-[44px] items-center justify-center rounded-pill bg-recovery active:opacity-80"
+    <View
+      className="relative mb-s4 overflow-hidden rounded-b-sheet"
+      style={{ marginTop: -insets.top, paddingTop: insets.top }}
+    >
+      <GradientFill name="hero" />
+      <View className="w-full max-w-[1240px] flex-row items-center gap-[10px] self-center px-s20 pb-s20 pt-s16 md:px-[28px] md:pt-[22px]">
+        <Text
+          accessibilityRole="header"
+          className="flex-1 font-extrabold text-[28px] leading-[34px]"
+          style={{ color: onHero }}
+          numberOfLines={1}
         >
-          <Initials />
-        </Pressable>
-      ) : null}
+          {title}
+        </Text>
+        <HeroRoundButton label="Saisie rapide" onPress={openQuickAdd}>
+          <Icon name="plus" size={20} strokeWidth={2.6} color={onHero} />
+        </HeroRoundButton>
+        {showAvatar ? (
+          <HeroRoundButton label="Ouvrir mon profil" onPress={() => router.push('/profil')}>
+            <Initials color={onHero} />
+          </HeroRoundButton>
+        ) : null}
+      </View>
     </View>
   );
-}
-
-/** Initiales du nom affiché, sinon première lettre de l'e-mail. */
-function Initials() {
-  const email = useSessionStore((s) => s.session?.user.email);
-  const name = useProfile().data?.profile.display_name?.trim();
-  const initials = name
-    ? name
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((w) => w[0]?.toUpperCase())
-        .join('')
-    : (email?.[0]?.toUpperCase() ?? '?');
-  return <Text className="font-bold text-body text-surface">{initials}</Text>;
 }

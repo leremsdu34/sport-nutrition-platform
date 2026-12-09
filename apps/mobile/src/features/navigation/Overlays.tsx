@@ -1,4 +1,4 @@
-import { Icon, TandemMark, Text, semantic, shadows, themeStyle } from '@tandem/ui';
+import { Icon, Text, semantic, shadows, themeStyle } from '@tandem/ui';
 import { useRouter, type Href } from 'expo-router';
 import { Modal, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ import { TAB_BAR_HEIGHT } from './TabBar';
 export function CoachButton() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const scheme = useThemeScheme();
   const root = useRootSection();
   if (!root || root.name === 'coach') return null;
   return (
@@ -26,14 +27,14 @@ export function CoachButton() {
           ? router.push({ pathname: '/coach', params: { coach: root.name, screen: root.name } })
           : router.push('/coach')
       }
-      className="absolute right-s16 h-[52px] flex-row items-center gap-s8 rounded-pill bg-accent pl-[14px] pr-[18px] active:opacity-90"
+      className="absolute right-s16 h-[52px] flex-row items-center gap-s8 rounded-pill bg-ink pl-[16px] pr-[20px] active:opacity-90"
       style={{
-        bottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, 12) + 16,
+        bottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, 14) + 14,
         boxShadow: shadows.floating,
       }}
     >
-      <TandemMark width={22} left={semantic.sport.light} right={semantic.nutrition.light} />
-      <Text className="font-bold text-body text-on-accent">Coach</Text>
+      <Icon name="coach" size={22} color={semantic.bg[scheme]} />
+      <Text className="font-bold text-body text-bg">Coach</Text>
     </Pressable>
   );
 }

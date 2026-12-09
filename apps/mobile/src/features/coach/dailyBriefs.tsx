@@ -6,7 +6,7 @@ import {
   HOME_BRIEFS,
   type CoachBrief,
 } from '@tandem/domain';
-import { Button, Card, CardHeader, Chip, ProvenanceBadge, Text } from '@tandem/ui';
+import { Button, Card, Chip, ProvenanceBadge, Text } from '@tandem/ui';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetch as expoFetch } from 'expo/fetch';
 import { router } from 'expo-router';
@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { create } from 'zustand';
 
+import { GradientBadge } from '@/components/Gradient';
 import { useAiConsent, useCoachService, coachKeys } from '@/features/coach/hooks';
 import { healthConnect } from '@/features/integrations/health-connect';
 import { useSources } from '@/features/integrations/hooks';
@@ -308,7 +309,18 @@ export function BriefCard({
 
   return (
     <Card variant={variant} className="flex-1 gap-s12">
-      <CardHeader title={briefLabels[brief]} right={chip} />
+      {/* En-tête « Immersif » : pastille en dégradé, titre et domaine (09/12/2026). */}
+      <View className="flex-row items-center gap-s12">
+        <GradientBadge
+          name={brief === 'form' ? 'recovery' : brief === 'training' ? 'sky' : 'nutrition'}
+          icon={brief === 'form' ? 'recuperation' : brief === 'training' ? 'sport' : 'meal'}
+          size={44}
+        />
+        <Text variant="card-title" accessibilityRole="header" className="flex-1">
+          {briefLabels[brief]}
+        </Text>
+        {chip}
+      </View>
       {body}
       {message && busy ? (
         <View className="flex-row items-center gap-s8">
