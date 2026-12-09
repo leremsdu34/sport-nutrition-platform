@@ -193,7 +193,6 @@ const dayTypeSummary = (t: DayTypeRow, full = false) =>
     t.energy_kcal ? `${Math.round(t.energy_kcal).toLocaleString('fr-FR')} kcal` : null,
     full && t.protein_g ? `P ${Math.round(t.protein_g)}` : null,
     full && t.carbs_g ? `G ${Math.round(t.carbs_g)}` : null,
-    full && t.fat_g ? `L ${Math.round(t.fat_g)}` : null,
   ]
     .filter(Boolean)
     .join(' · ');
