@@ -9,8 +9,10 @@ import {
   type CoachDocumentKind,
   briefMaxPerDay,
   COACH_BRIEF_COACH,
+  COACH_LIMITS,
   coachBriefTitle,
   coachDayTitle,
+  renewalLabel,
   type CoachBrief,
   type CoachErrorCode,
   type CoachKind,
@@ -37,6 +39,7 @@ import type { NumberGuardProfile } from './number-guard';
 import { NUTRITION_COACH_SYSTEM, NUTRITION_PROMPT } from './prompt';
 import { NUTRITION_COACH_TOOLS, PROPOSAL_TOOLS, type ToolDefinition } from './tools';
 import { createModel, modelList, resolveProvider, type CoachProvider } from './provider';
+import { coachPriority, geminiChain, GEMINI_THINKING_BY_PRIORITY } from './routing';
 import { createToolbox, type NewProposal } from './toolbox';
 import { createSupabaseSportData, type SportCoachData } from '../sport-coach/data';
 import { createSportToolbox } from '../sport-coach/toolbox';
@@ -72,6 +75,12 @@ export interface CoachEnv {
   disabled: boolean;
   dailyMessageLimit: number;
   monthlyTokenLimit: number;
+  /**
+   * Limites de l'app (messages du jour, jetons du mois) appliquées ? Non tant que le modèle est
+   * gratuit (Gemini sans GEMINI_PAID=true, demande de Remi du 11/12/2026) : seuls les quotas
+   * de Google comptent. Absent : appliquées.
+   */
+  enforceLimits?: boolean;
   allowedOrigins: readonly string[];
 }
 
@@ -84,11 +93,17 @@ export interface CoachHandlerDeps {
   createUserClient?: (authorization: string) => TandemClient;
   createServiceClient?: () => SupabaseClient;
   now?: () => Date;
+  /**
+   * Travail à finir après la réponse (journal d'usage, conservation) : EdgeRuntime.waitUntil
+   * dans l'Edge Function, pour fermer le flux dès la réponse enregistrée. Sans lui (tests),
+   * ce travail est attendu avant la fermeture du flux.
+   */
+  waitUntil?: (p: Promise<unknown>) => void;
 }
 
 export const COACH_DEFAULT_LIMITS = {
-  dailyMessages: 40,
-  monthlyTokens: 3_000_000,
+  dailyMessages: COACH_LIMITS.dailyMessages,
+  monthlyTokens: COACH_LIMITS.monthlyTokens,
   historyMessages: 20,
   retentionMonths: 12,
 };
@@ -108,6 +123,7 @@ export function envFrom(get: (k: string) => string | undefined): CoachEnv {
     disabled: get('COACH_DISABLED') === 'true',
     dailyMessageLimit: int('COACH_DAILY_MESSAGES', COACH_DEFAULT_LIMITS.dailyMessages),
     monthlyTokenLimit: int('COACH_MONTHLY_TOKENS', COACH_DEFAULT_LIMITS.monthlyTokens),
+    enforceLimits: resolveProvider(get).provider !== 'gemini' || get('GEMINI_PAID') === 'true',
     allowedOrigins: parseAllowedOrigins(get('ALLOWED_ORIGINS')),
   };
 }
@@ -167,7 +183,7 @@ export function autoReviewTitle(week: string): string {
 }
 
 const BRIEF_FORMAT =
-  'Format : 3 à 5 phrases courtes en texte simple (pas de titre, pas de liste à puces, pas de gras), lues sur une carte de l’Accueil. Première phrase : le verdict du jour. Cite les chiffres lus dans les outils, compare-les aux références personnelles de l’utilisateur, jamais à une norme. Ne propose aucune carte ; si un changement de programme ou d’objectif paraît utile, dis-le en une phrase et invite à en parler avec toi.';
+  'Format : texte simple, aussi développé que les données le justifient (pas de titre, pas de liste à puces, pas de gras), lu sur une carte de l’Accueil. Première phrase : le verdict du jour. Cite les chiffres lus dans les outils, compare-les aux références personnelles de l’utilisateur, jamais à une norme. Ne propose aucune carte ; si un changement de programme ou d’objectif paraît utile, dis-le en une phrase et invite à en parler avec toi.';
 
 /**
  * Coach repas (haut de l'écran Nutrition), relancé par l'app après chaque saisie. Demande de
@@ -177,15 +193,34 @@ const BRIEF_FORMAT =
 export const MEAL_BRIEF_INSTRUCTIONS = [
   'Analyse en direct des repas du jour, préparée automatiquement par l’app juste après une saisie, affichée sous les repas de l’écran Nutrition. get_meal_analysis est déjà lu : appuie-toi d’abord sur lui (stratégie du plan et type de journée, objectifs du repas, plan alimentaire, prochain repas et sa cible, aliments habituels). Raisonne en nutritionniste du sport : le niveau de glucides du jour (nutrition_strategy.today_rules) et les séances décident des féculents.',
   'Écris exactement deux parties, en texte simple (pas de titre, pas de gras) :',
-  '1. Le dernier repas noté (last_logged_meal), en 2 phrases au plus, qui commencent par son nom tel que donné par meal_name (« Ton petit-déjeuner : … » pour breakfast ; « déjeuner » désigne toujours le repas de midi) : énergie, protéines et glucides par rapport à l’objectif du repas (vs_meal_target), en citant les chiffres de l’outil ; s’il y a un repas prévu au plan pour ce créneau, dis s’il a été suivi et ce qui change ; nomme l’aliment qui fait l’écart (le plus gras, le plus sucré, la source de protéines qui manque). Rien n’est noté aujourd’hui : saute cette partie.',
-  '2. Le prochain repas (next_meal), qui commence par une ligne « Pour ton <meal_name du prochain repas> (cible : <kcal> kcal, <protéines> g de protéines, <glucides> g de glucides, <lipides> g de lipides) : » puis 2 à 4 lignes qui commencent par « - », chacune avec un aliment précis et sa quantité en grammes (« - 120 g de blanc de poulet »). Pars du repas prévu au plan pour ce créneau : garde-le s’il colle à la cible, sinon ajuste les quantités ou remplace un aliment en le disant (« à la place de … »). Sans plan, choisis d’abord dans les aliments habituels (usual_foods, quantités habituelles), puis search_foods. Compose le repas selon le type de journée : un jour bas en glucides, la base est protéines, légumes et bonnes graisses avec peu de féculents ; un jour haut, des féculents généreux et peu de lipides. Corrige l’écart du repas analysé sur ce repas-ci (protéines qui manquent, moins de lipides si le repas était gras), sans jamais sauter ni réduire fortement un repas pour compenser. Calcule toujours le total avec calculate_nutrition_summary ; si les glucides ou les lipides dépassent nettement la cible, ou l’énergie est à plus de 15 % de la cible, ajuste les grammes et recalcule. Termine par une ligne « Total : <kcal> kcal, <protéines> g de protéines, <glucides> g de glucides, <lipides> g de lipides. ».',
+  '1. Le dernier repas noté (last_logged_meal), en phrases qui commencent par son nom tel que donné par meal_name (« Ton petit-déjeuner : … » pour breakfast ; « déjeuner » désigne toujours le repas de midi) : énergie, protéines et glucides par rapport à l’objectif du repas (vs_meal_target), en citant les chiffres de l’outil ; s’il y a un repas prévu au plan pour ce créneau, dis s’il a été suivi et ce qui change ; nomme l’aliment qui fait l’écart (le plus gras, le plus sucré, la source de protéines qui manque). Rien n’est noté aujourd’hui : saute cette partie.',
+  '2. Le prochain repas (next_meal), qui commence par une ligne « Pour ton <meal_name du prochain repas> (cible : <kcal> kcal, <protéines> g de protéines, <glucides> g de glucides, <lipides> g de lipides) : » puis une ligne par aliment, qui commence par « - », chacune avec un aliment précis et sa quantité en grammes (« - 120 g de blanc de poulet »). Pars du repas prévu au plan pour ce créneau : garde-le s’il colle à la cible, sinon ajuste les quantités ou remplace un aliment en le disant (« à la place de … »). Sans plan, choisis d’abord dans les aliments habituels (usual_foods, quantités habituelles), puis search_foods. Compose le repas selon le type de journée : un jour bas en glucides, la base est protéines, légumes et bonnes graisses avec peu de féculents ; un jour haut, des féculents généreux et peu de lipides. Corrige l’écart du repas analysé sur ce repas-ci (protéines qui manquent, moins de lipides si le repas était gras), sans jamais sauter ni réduire fortement un repas pour compenser. Calcule toujours le total avec calculate_nutrition_summary ; si les glucides ou les lipides dépassent nettement la cible, ou l’énergie est à plus de 15 % de la cible, ajuste les grammes et recalcule. Termine par une ligne « Total : <kcal> kcal, <protéines> g de protéines, <glucides> g de glucides, <lipides> g de lipides. ».',
   'Séance aujourd’hui (sessions_today, avec son heure) ou demain (coming_days) : adapte le prochain repas (glucides faciles à digérer 2 à 3 h avant, glucides et protéines après, dîner plus riche en glucides la veille d’une séance longue) et dis-le en une demi-phrase, avec le type de journée.',
   'Si le type de journée posé ne correspond pas aux séances (nutrition_strategy.suggested_day_type.differs_from_today, par exemple un jour « repos » bas en glucides avec une séance ce soir), dis-le en une phrase et compose le prochain repas pour la séance (glucides suffisants avant, récupération après) ; propose de changer le type du jour dans l’app, sans le changer toi-même.',
   'Tous les repas sont notés (next_meal vaut null) : remplace la partie 2 par une phrase de bilan de la journée (énergie et protéines par rapport à l’objectif) et un petit-déjeuner précis pour demain, avec quantités.',
   'Interdits : tout conseil sans aliment ni quantité (« mange équilibré », « pense aux légumes », « hydrate-toi bien ») ; tout reproche ; toute carte de proposition ; toute question à la fin.',
 ].join('\n');
 
+/**
+ * Bilan du jour unique (demande de Remi du 11/12/2026) : forme, entraînement et alimentation
+ * dans une seule réponse, faite une fois par jour par le coach unique. L'Accueil en affiche
+ * les trois parties (splitDayBrief) sans nouvel appel au modèle.
+ */
+export const DAY_BRIEF_INSTRUCTIONS = [
+  'Bilan du jour, préparé automatiquement par l’app une seule fois par jour et affiché à l’Accueil en trois cartes (Forme, Entraînement, Alimentation). get_recovery_data, get_training_status et get_meal_analysis du jour sont déjà lus : appuie-toi d’abord sur eux. Si rien n’est encore noté aujourd’hui, lis get_meal_analysis de la veille (date d’hier) pour juger l’alimentation d’hier. N’appelle get_training_calendar que s’il te manque une séance des 7 derniers jours ou des 2 prochains.',
+  'Écris exactement, en texte simple (pas de gras, pas de titre Markdown) :',
+  'Une première ligne : le verdict du jour en une phrase.',
+  '« Forme : » puis sommeil, FC de repos et VFC mesurés, comparés aux références personnelles de l’utilisateur (jamais à une norme), et ce que cela permet aujourd’hui. Sans mesure récente, dis-le et base-toi sur la charge. Ne demande pas de questionnaire de ressenti.',
+  '« Entraînement : » puis charge récente par rapport à l’habituelle (get_training_status), la séance du jour (type, heure, durée en heures et minutes, « 1 h 03 ») et si elle reste adaptée ou s’il vaut mieux l’alléger, et ce qui vient ensuite. Sans séance prévue, dis-le.',
+  '« Alimentation : » puis une phrase sur la veille (ou le début de journée) par rapport aux objectifs (énergie, protéines, glucides, avec les chiffres de l’outil) et ce que la journée demande (type de journée, séance), puis des lignes qui commencent par « - », chacune avec un repas à venir, un aliment précis et sa quantité en grammes (« - Au déjeuner, 150 g de riz cuit et 120 g de blanc de poulet ») ; pars du plan alimentaire et des aliments habituels ; vérifie un total avec calculate_nutrition_summary avant de le citer.',
+  'Interdits : tout conseil sans aliment ni quantité, tout reproche, toute carte de proposition, toute question à la fin. Si un changement de programme ou d’objectif paraît utile, dis-le en une phrase et invite à en parler avec toi.',
+].join('\n');
+
+/** Lectures jointes d'office au bilan du jour (un seul appel au modèle le plus souvent). */
+export const DAY_BRIEF_PREFETCH = ['get_recovery_data', 'get_training_status', 'get_meal_analysis'];
+
 const BRIEF_INSTRUCTIONS: Record<CoachBrief, string> = {
+  day: DAY_BRIEF_INSTRUCTIONS,
   form: 'Synthèse de l’état de forme du jour, préparée automatiquement par l’app. Lis get_recovery_data (sommeil des dernières nuits, FC de repos, VFC et pas mesurés par la montre via Health Connect, comparés à leurs références), get_training_status (charge récente et habituelle) et get_training_calendar sur les 7 derniers jours et les 2 prochains (séances faites et prévues). Rapproche la récupération mesurée des séances passées et de celles prévues aujourd’hui et demain : dis si la séance du jour reste adaptée (intensité, durée) ou s’il vaut mieux l’alléger. Sans mesure de sommeil ni de récupération récente, dis-le simplement et base-toi sur la charge. Il n’y a plus de questionnaire de ressenti : ne le demande pas.',
   training:
     'Bilan entraînement du jour, préparé automatiquement par l’app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. Résume la régularité et la charge (prévu / réalisé, séances importées de la montre comprises), signale une séance sans effort noté, puis donne la prochaine séance et une piste concrète. Le premier jour de la semaine, fais aussi le point sur la semaine écoulée.',
@@ -216,6 +251,15 @@ export function briefContext(
     ]
       .filter(Boolean)
       .join('\n');
+  if (brief === 'day')
+    return [
+      `${DAY_BRIEF_INSTRUCTIONS}\n(Jour : ${today}${time ? `, heure locale : ${time}` : ''}.)`,
+      refresh
+        ? 'Nouvelle version demandée par l’utilisateur : relis les outils et donne le bilan complet à jour, en disant en une demi-phrase ce qui a changé.'
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
   return [
     `${BRIEF_INSTRUCTIONS[brief]} (l’utilisateur ne l’a pas tapé ; jour : ${today}).`,
     refresh
@@ -235,10 +279,10 @@ export function briefContext(
 export function dayReviewInstructions(day: string, today: string): string {
   return [
     `Bilan de la journée du ${day}${day === today ? ' (aujourd’hui, journée en cours)' : ''}, demandé depuis l’écran Nutrition. get_meal_analysis de ce jour est déjà lu : repas et aliments notés, objectifs du jour par macro, type de journée, séances avec leur heure, leur type et leur intensité.`,
-    'Écris trois parties courtes en texte simple (pas de gras), chacune commençant par son titre seul sur sa ligne :',
-    '« Objectifs : » puis 1 à 2 phrases : énergie, protéines, glucides et lipides consommés par rapport aux objectifs du jour, avec les chiffres de l’outil, et le repas ou l’aliment précis qui explique le plus gros écart.',
-    '« Entraînement : » puis 1 à 2 phrases : la séance du jour (type, heure, durée, intensité) et si les repas l’ont bien encadrée (glucides faciles 2 à 3 h avant, glucides et protéines après) et si le type de journée lui correspondait. Sans séance ce jour-là, dis-le et juge la journée comme un jour de repos.',
-    '« À améliorer : » puis 2 ou 3 lignes qui commencent par « - », chacune avec le repas concerné, un aliment précis et sa quantité en grammes (« - Au déjeuner, 150 g de riz cuit à la place de 80 g, 2 h avant ta séance »), pour une journée semblable ; vérifie un total avec calculate_nutrition_summary avant de le citer.',
+    'Écris trois parties en texte simple (pas de gras), chacune commençant par son titre seul sur sa ligne :',
+    '« Objectifs : » puis énergie, protéines, glucides et lipides consommés par rapport aux objectifs du jour, avec les chiffres de l’outil, et le repas ou l’aliment précis qui explique le plus gros écart.',
+    '« Entraînement : » puis la séance du jour (type, heure, durée, intensité) et si les repas l’ont bien encadrée (glucides faciles 2 à 3 h avant, glucides et protéines après) et si le type de journée lui correspondait. Sans séance ce jour-là, dis-le et juge la journée comme un jour de repos.',
+    '« À améliorer : » puis des lignes qui commencent par « - », chacune avec le repas concerné, un aliment précis et sa quantité en grammes (« - Au déjeuner, 150 g de riz cuit à la place de 80 g, 2 h avant ta séance »), pour une journée semblable ; vérifie un total avec calculate_nutrition_summary avant de le citer.',
     day === today
       ? 'Journée en cours : ajoute dans « À améliorer » ce qu’il reste à manger aujourd’hui si un repas est encore à venir (next_meal).'
       : '',
@@ -318,6 +362,8 @@ export interface CoachSpec {
   prefetch?: readonly Prefetch[];
   /** Appels au modèle au plus par tour (10 par défaut). */
   maxModelCalls?: number;
+  /** Lectures jointes d'office au bilan du jour (preset daily_review, synthèse `day`). */
+  reviewPrefetch?: readonly string[];
 }
 
 /** Outils du coach alimentaire, plus ceux du programme sportif. */
@@ -494,7 +540,16 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
   };
   const fail = (req: Request, status: number, code: CoachErrorCode, details?: unknown) =>
     new Response(
-      JSON.stringify({ error: { code, message: MESSAGES[code], ...(details ? { details } : {}) } }),
+      JSON.stringify({
+        error: {
+          code,
+          message:
+            code === 'MONTHLY_LIMIT'
+              ? `La limite mensuelle du coach est atteinte. Elle se renouvelle le ${renewalLabel(now())}.`
+              : MESSAGES[code],
+          ...(details ? { details } : {}),
+        },
+      }),
       {
         status,
         headers: { ...cors(req), 'Content-Type': 'application/json' },
@@ -527,38 +582,49 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       return fail(req, 400, 'VALIDATION_ERROR');
     }
 
-    const { data: consent } = await client.rpc('has_consent', { p_type: 'ai_coach' });
-    if (consent !== true) return fail(req, 403, 'CONSENT_REQUIRED');
-    if (env.disabled || !env.apiKey) return fail(req, 503, 'COACH_UNAVAILABLE');
-
+    const started = Date.now();
     const service = serviceClient();
     const at = now();
     const dayStart = new Date(
       Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()),
     ).toISOString();
     const monthStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
-    const { count: todayCount } = await service
-      .from('coach_messages')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-      .eq('role', 'user')
-      .gte('created_at', dayStart);
-    if ((todayCount ?? 0) >= env.dailyMessageLimit) return fail(req, 429, 'DAILY_LIMIT');
-    const { data: usageRows } = await service
-      .from('ai_usage')
-      .select('input_tokens, output_tokens')
-      .eq('user_id', userId)
-      .gte('created_at', monthStart);
+    const limited = env.enforceLimits !== false;
+    // Lectures préalables en parallèle (un aller-retour au lieu de quatre) : consentement,
+    // limites du jour et du mois, fuseau horaire.
+    const [{ data: consent }, { count: todayCount }, { data: usageRows }, { data: profile }] =
+      await Promise.all([
+        client.rpc('has_consent', { p_type: 'ai_coach' }),
+        limited
+          ? service
+              .from('coach_messages')
+              .select('id', { count: 'exact', head: true })
+              .eq('user_id', userId)
+              .eq('role', 'user')
+              .gte('created_at', dayStart)
+          : Promise.resolve({ count: 0 }),
+        limited
+          ? service
+              .from('ai_usage')
+              .select('input_tokens, output_tokens')
+              .eq('user_id', userId)
+              .gte('created_at', monthStart)
+          : Promise.resolve({ data: [] as unknown[] }),
+        client.from('user_profiles').select('timezone').eq('user_id', userId).maybeSingle(),
+      ]);
+    if (consent !== true) return fail(req, 403, 'CONSENT_REQUIRED');
+    if (env.disabled || !env.apiKey) return fail(req, 503, 'COACH_UNAVAILABLE');
+    if (limited && (todayCount ?? 0) >= env.dailyMessageLimit) return fail(req, 429, 'DAILY_LIMIT');
     const monthTokens = (
       (usageRows ?? []) as { input_tokens: number; output_tokens: number }[]
     ).reduce((s, r) => s + r.input_tokens + r.output_tokens, 0);
-    if (monthTokens >= env.monthlyTokenLimit) return fail(req, 429, 'MONTHLY_LIMIT');
+    if (limited && monthTokens >= env.monthlyTokenLimit)
+      return fail(req, 429, 'MONTHLY_LIMIT', {
+        month_tokens: monthTokens,
+        monthly_limit: env.monthlyTokenLimit,
+        renews: renewalLabel(at),
+      });
 
-    const { data: profile } = await client
-      .from('user_profiles')
-      .select('timezone')
-      .eq('user_id', userId)
-      .maybeSingle();
     const timeZone = (profile as { timezone?: string } | null)?.timezone ?? 'Europe/Paris';
     const today = localDate(at, timeZone);
     const time = localTime(at, timeZone);
@@ -723,24 +789,26 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
     }
     const convId = conversationId;
 
-    const { data: past } = await service
-      .from('coach_messages')
-      .select('role, content')
-      .eq('conversation_id', convId)
-      .eq('status', 'complete')
-      .order('created_at', { ascending: false })
-      .limit(COACH_DEFAULT_LIMITS.historyMessages);
+    // Historique et documents joints lus en parallèle.
+    const documentIds = [...new Set(body.document_ids ?? [])];
+    const [{ data: past }, { data: docs }] = await Promise.all([
+      service
+        .from('coach_messages')
+        .select('role, content')
+        .eq('conversation_id', convId)
+        .eq('status', 'complete')
+        .order('created_at', { ascending: false })
+        .limit(COACH_DEFAULT_LIMITS.historyMessages),
+      documentIds.length
+        ? client.from('coach_documents').select('id, conversation_id').in('id', documentIds)
+        : Promise.resolve({ data: [] as unknown[] }),
+    ]);
     const history = alternate(
       ((past ?? []) as { role: 'user' | 'assistant'; content: string }[]).reverse(),
     );
 
     // Documents joints : à l'utilisateur (RLS), pas encore envoyés ailleurs ; rattachés ici.
-    const documentIds = [...new Set(body.document_ids ?? [])];
     if (documentIds.length) {
-      const { data: docs } = await client
-        .from('coach_documents')
-        .select('id, conversation_id')
-        .in('id', documentIds);
       const usable = ((docs ?? []) as { id: string; conversation_id: string | null }[]).filter(
         (d) => d.conversation_id === null || d.conversation_id === convId,
       );
@@ -753,23 +821,45 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
         .in('id', documentIds);
     }
 
-    await service.from('coach_messages').insert({
-      user_id: userId,
-      conversation_id: convId,
-      role: 'user',
-      content: body.message,
-      status: 'complete',
-      document_ids: documentIds,
-      automatic: body.automatic === true,
-      ...(sessionActivity ? { activity_id: sessionActivity.id } : {}),
-    });
-
-    const { data: convDocs } = await service
-      .from('coach_documents')
-      .select('name, kind, title, content, truncated, created_at')
-      .eq('conversation_id', convId)
-      .order('created_at', { ascending: false })
-      .limit(COACH_DOCUMENT_MAX_PER_MESSAGE);
+    const proposalCols = 'coach, kind, status, title, created_at, decided_at';
+    const since = new Date(at);
+    since.setUTCDate(since.getUTCDate() - PROPOSAL_CONTEXT.otherCoachDays);
+    // Message enregistré et contexte du tour (documents, cartes) en parallèle.
+    const [, { data: convDocs }, { data: ownProposals }, { data: otherProposals }] =
+      await Promise.all([
+        service.from('coach_messages').insert({
+          user_id: userId,
+          conversation_id: convId,
+          role: 'user',
+          content: body.message,
+          status: 'complete',
+          document_ids: documentIds,
+          automatic: body.automatic === true,
+          ...(sessionActivity ? { activity_id: sessionActivity.id } : {}),
+        }),
+        service
+          .from('coach_documents')
+          .select('name, kind, title, content, truncated, created_at')
+          .eq('conversation_id', convId)
+          .order('created_at', { ascending: false })
+          .limit(COACH_DOCUMENT_MAX_PER_MESSAGE),
+        service
+          .from('coach_proposals')
+          .select(proposalCols)
+          .eq('user_id', userId)
+          .eq('conversation_id', convId)
+          .order('created_at', { ascending: false })
+          .limit(PROPOSAL_CONTEXT.conversation),
+        service
+          .from('coach_proposals')
+          .select(proposalCols)
+          .eq('user_id', userId)
+          .neq('coach', spec.kind)
+          .eq('status', 'accepted')
+          .gte('decided_at', since.toISOString())
+          .order('decided_at', { ascending: false })
+          .limit(PROPOSAL_CONTEXT.otherCoach),
+      ]);
     const documentsBlock = documentsContext((convDocs ?? []) as ContextDocument[]);
 
     const autoBlock = sessionActivity
@@ -779,25 +869,6 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
         : autoWeek
           ? `Bilan préparé automatiquement par l’app (l’utilisateur ne l’a pas tapé) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette période-là (pas les 7 derniers jours). Commence par une phrase qui dit que c’est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concrète pour la semaine qui vient.`
           : '';
-    const proposalCols = 'coach, kind, status, title, created_at, decided_at';
-    const { data: ownProposals } = await service
-      .from('coach_proposals')
-      .select(proposalCols)
-      .eq('user_id', userId)
-      .eq('conversation_id', convId)
-      .order('created_at', { ascending: false })
-      .limit(PROPOSAL_CONTEXT.conversation);
-    const since = new Date(at);
-    since.setUTCDate(since.getUTCDate() - PROPOSAL_CONTEXT.otherCoachDays);
-    const { data: otherProposals } = await service
-      .from('coach_proposals')
-      .select(proposalCols)
-      .eq('user_id', userId)
-      .neq('coach', spec.kind)
-      .eq('status', 'accepted')
-      .gte('decided_at', since.toISOString())
-      .order('decided_at', { ascending: false })
-      .limit(PROPOSAL_CONTEXT.otherCoach);
     const proposalsBlock = proposalsContext(
       spec.kind,
       ((ownProposals ?? []) as ContextProposal[]).slice().reverse(),
@@ -832,13 +903,27 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       },
     });
     const apiKey = env.apiKey;
-    const model = (
-      deps.createModel ??
-      ((e: CoachEnv) => createModel(e.provider, apiKey, e.model, e.fallbackModels))
-    )(env);
     const effort: Effort = body.preset === 'weekly_review' && !brief ? 'high' : 'medium';
     // Bilan d'une journée demandé depuis l'écran Nutrition (analyse des repas jointe d'office).
     const dayReview = body.preset === 'daily_review' && body.screen === 'nutrition' && !brief;
+    // Modèle selon la demande : séances, puis repas, puis bilans (demande de Remi du 11/12/2026).
+    const priority = coachPriority({
+      coach: spec.kind,
+      brief,
+      preset: body.preset,
+      mealContext: mealConversation || dayReview,
+      documents: documentIds.length > 0,
+    });
+    const chain = geminiChain(priority, env.model, env.fallbackModels);
+    const model = (
+      deps.createModel ??
+      ((e: CoachEnv) =>
+        e.provider === 'gemini'
+          ? createModel(e.provider, apiKey, chain[0], chain.slice(1), {
+              thinkingBudget: GEMINI_THINKING_BY_PRIORITY[priority],
+            })
+          : createModel(e.provider, apiKey, e.model, e.fallbackModels))
+    )(env);
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
@@ -846,6 +931,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
         const emit = (e: CoachStreamEvent) =>
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`));
         emit({ type: 'conversation', conversationId: convId });
+        const modelStart = Date.now();
         let result: TurnResult | null = null;
         let upstream: CoachErrorCode = 'UPSTREAM_ERROR';
         try {
@@ -856,15 +942,20 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             tools: brief || autoWeek ? automaticTools(spec.tools) : spec.tools,
             numberGuard: spec.numberGuard ?? 'nutrition',
             sessionTools: spec.sessionTools ?? [],
-            // Coach repas : l'analyse des repas du jour est jointe d'office.
+            // Coach repas : l'analyse des repas du jour est jointe d'office ; bilan du jour :
+            // forme, charge et repas lus d'avance (un seul appel au modèle le plus souvent).
             prefetch: [
-              ...(spec.prefetch ?? []),
-              ...(sessionDate
-                ? sessionPrefetch(sessionDate, today, sessionActivity !== null)
-                : (mealConversation || focusDay || dayReview) &&
-                    !spec.prefetch?.includes('get_meal_analysis')
-                  ? ['get_meal_analysis']
+              ...new Set<Prefetch>([
+                ...(spec.prefetch ?? []),
+                ...(sessionDate
+                  ? sessionPrefetch(sessionDate, today, sessionActivity !== null)
+                  : mealConversation || focusDay || dayReview
+                    ? ['get_meal_analysis']
+                    : []),
+                ...(brief === 'day' || (body.preset === 'daily_review' && spec.reviewPrefetch)
+                  ? (spec.reviewPrefetch ?? DAY_BRIEF_PREFETCH)
                   : []),
+              ]),
             ],
             history,
             userMessage: body.message,
@@ -893,8 +984,9 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
           if (e instanceof ModelError && e.status === 429) upstream = 'DAILY_LIMIT';
           console.error('coach turn failed', e instanceof Error ? e.message : e);
         }
+        const status = result?.status ?? 'error';
+        const modelDone = Date.now();
         try {
-          const status = result?.status ?? 'error';
           const { data: msg } = await service
             .from('coach_messages')
             .insert({
@@ -913,51 +1005,21 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             .select('id')
             .single();
           const messageId = (msg as { id: string } | null)?.id ?? '';
-          if (result?.proposals.length && messageId) {
-            await service
-              .from('coach_proposals')
-              .update({ message_id: messageId })
-              .in(
-                'id',
-                result.proposals.map((p) => p.id),
-              );
-          }
-          await service
-            .from('coach_conversations')
-            .update({ last_message_at: new Date().toISOString() })
-            .eq('id', convId);
-          await service.from('ai_usage').insert({
-            user_id: userId,
-            conversation_id: convId,
-            coach: spec.kind,
-            model: (result?.model ?? 'unknown').slice(0, 64),
-            prompt_version: spec.prompt.version,
-            requests: result?.usage.requests ?? 0,
-            input_tokens: result?.usage.input ?? 0,
-            output_tokens: result?.usage.output ?? 0,
-            cache_read_tokens: result?.usage.cacheRead ?? 0,
-            cache_creation_tokens: result?.usage.cacheCreation ?? 0,
-            outcome: status,
-          });
-          if (result?.toolsUsed.length) {
-            // Journal des lectures faites par l'IA (docs/security : accès aux données tracés).
-            await service.from('audit_logs').insert({
-              user_id: userId,
-              actor: `coach.${spec.kind}`,
-              action: 'coach.data_read',
-              target: convId,
-              metadata: { tools: result.toolsUsed, prompt_version: spec.prompt.version },
-            });
-          }
-          // Conservation : conversations sans activité depuis 12 mois effacées.
-          const cutoff = new Date(at);
-          cutoff.setUTCMonth(cutoff.getUTCMonth() - COACH_DEFAULT_LIMITS.retentionMonths);
-          await service
-            .from('coach_conversations')
-            .delete()
-            .eq('user_id', userId)
-            .lt('last_message_at', cutoff.toISOString());
-
+          await Promise.all([
+            result?.proposals.length && messageId
+              ? service
+                  .from('coach_proposals')
+                  .update({ message_id: messageId })
+                  .in(
+                    'id',
+                    result.proposals.map((p) => p.id),
+                  )
+              : null,
+            service
+              .from('coach_conversations')
+              .update({ last_message_at: new Date().toISOString() })
+              .eq('id', convId),
+          ]);
           if (!result || result.status === 'error') {
             emit({
               type: 'error',
@@ -971,9 +1033,65 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
         } catch (e) {
           console.error('coach persist failed', e instanceof Error ? e.message : e);
           emit({ type: 'error', code: 'INTERNAL_ERROR', message: MESSAGES.INTERNAL_ERROR });
-        } finally {
-          controller.close();
         }
+
+        // Journal d'usage, d'accès et conservation : après la réponse (le flux se ferme sans
+        // les attendre quand l'Edge Function peut finir le travail en arrière-plan).
+        const housekeeping = (async () => {
+          try {
+            await service.from('ai_usage').insert({
+              user_id: userId,
+              conversation_id: convId,
+              coach: spec.kind,
+              model: (result?.model ?? 'unknown').slice(0, 64),
+              prompt_version: spec.prompt.version,
+              requests: result?.usage.requests ?? 0,
+              input_tokens: result?.usage.input ?? 0,
+              output_tokens: result?.usage.output ?? 0,
+              cache_read_tokens: result?.usage.cacheRead ?? 0,
+              cache_creation_tokens: result?.usage.cacheCreation ?? 0,
+              outcome: status,
+            });
+            if (result?.toolsUsed.length) {
+              // Journal des lectures faites par l'IA (docs/security : accès aux données tracés).
+              await service.from('audit_logs').insert({
+                user_id: userId,
+                actor: `coach.${spec.kind}`,
+                action: 'coach.data_read',
+                target: convId,
+                metadata: { tools: result.toolsUsed, prompt_version: spec.prompt.version },
+              });
+            }
+            // Conservation : conversations sans activité depuis 12 mois effacées.
+            const cutoff = new Date(at);
+            cutoff.setUTCMonth(cutoff.getUTCMonth() - COACH_DEFAULT_LIMITS.retentionMonths);
+            await service
+              .from('coach_conversations')
+              .delete()
+              .eq('user_id', userId)
+              .lt('last_message_at', cutoff.toISOString());
+          } catch (e) {
+            console.error('coach housekeeping failed', e instanceof Error ? e.message : e);
+          }
+          // Durées du tour (sans donnée personnelle), pour suivre la rapidité du coach.
+          console.log(
+            'coach timing',
+            JSON.stringify({
+              coach: spec.kind,
+              brief,
+              preset: body.preset ?? null,
+              prepare_ms: modelStart - started,
+              model_ms: modelDone - modelStart,
+              total_ms: Date.now() - started,
+              calls: result?.usage.requests ?? 0,
+              priority,
+              model: result?.model ?? null,
+            }),
+          );
+        })();
+        if (deps.waitUntil) deps.waitUntil(housekeeping);
+        else await housekeeping;
+        controller.close();
       },
     });
     return new Response(stream, {

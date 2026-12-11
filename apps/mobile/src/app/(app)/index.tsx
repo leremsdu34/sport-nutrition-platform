@@ -6,7 +6,7 @@ import { Pressable, View } from 'react-native';
 import { GradientBadge } from '@/components/Gradient';
 import { HeroScreen, onHero } from '@/components/HeroScreen';
 import { Ring } from '@/components/Ring';
-import { BriefCard } from '@/features/coach/dailyBriefs';
+import { DayBriefCard } from '@/features/coach/dailyBriefs';
 import { CoordinationCard } from '@/features/coordination/AlertCard';
 import { useDayTypes, useEntries, usePlan } from '@/features/nutrition/hooks';
 import { dayTypeFor, targetsOf } from '@/features/nutrition/model';
@@ -37,15 +37,15 @@ export default function HomeScreen() {
         <TodaySportCard />
         <MacrosCard progress={day.progress} typeName={day.typeName} ready={day.ready} />
       </View>
-      {/* Synthèse quotidienne de l'état de forme : sommeil et récupération mesurés (Health
-          Connect) rapprochés des séances passées et prévues, par le coach sportif. */}
-      <BriefCard brief="form" variant="recovery">
+      {/* Bilan du jour unique (demande de Remi du 11/12/2026) : fait une fois par le coach,
+          ses trois parties s'affichent ici sans nouvelle demande. Forme : sommeil et
+          récupération mesurés (Health Connect) rapprochés des séances. */}
+      <DayBriefCard section="form" variant="recovery" verdict>
         <FormMeasures />
-      </BriefCard>
-      {/* Bilans préparés automatiquement chaque jour par les coachs. */}
+      </DayBriefCard>
       <View className="gap-s12 md:flex-row">
-        <BriefCard brief="training" />
-        <BriefCard brief="nutrition" />
+        <DayBriefCard section="training" />
+        <DayBriefCard section="nutrition" />
       </View>
       {/* Moteur de coordination (Phase 8) : contradictions sport ↔ nutrition ↔ récupération. */}
       {ready ? <CoordinationCard today={today} /> : null}

@@ -23,18 +23,31 @@ const paths = {
     'M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2',
     'M7 8v8M10 8v8M13.5 8v8M17 8v8',
   ],
-  camera: ['M3 8.5A2 2 0 0 1 5 6.5h2.5L9 4.5h6l1.5 2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+  camera: [
+    'M3 8.5A2 2 0 0 1 5 6.5h2.5L9 4.5h6l1.5 2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  ],
   sparkles: [
     'M11 3.5l1.7 4.8 4.8 1.7-4.8 1.7L11 16.5l-1.7-4.8L4.5 10l4.8-1.7z',
     'M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z',
   ],
   star: ['M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z'],
-  book: ['M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z', 'M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3'],
+  book: [
+    'M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z',
+    'M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3',
+  ],
   apple: [
     'M12 7.5c-1.5-1-4.5-1.2-6 .8-1.7 2.3-1 6.3 1 9 1.2 1.7 2.6 2.8 3.8 2.2.8-.4 1.6-.4 2.4 0 1.2.6 2.6-.5 3.8-2.2 2-2.7 2.7-6.7 1-9-1.5-2-4.5-1.8-6-.8z',
     'M12 7.5c0-2 1-3.5 3-4',
   ],
   meal: ['M4 13h16a8 8 0 0 1-16 0z', 'M3 13h18M9 4c0 1.5 1 1.5 1 3M13 4c0 1.5 1 1.5 1 3'],
+  /** Envoi d'un message (flèche vers le haut). */
+  send: ['M12 19V5M6 11l6-6 6 6'],
+  /** Conversations précédentes (horloge). */
+  history: ['M12 7.5V12l3 2'],
+  /** Joindre un document (trombone). */
+  attach: [
+    'M20 11.5l-7.8 7.8a5 5 0 0 1-7-7l8.3-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4',
+  ],
 } as const;
 
 /** Cercles complémentaires (tête du coureur, tête du profil). */
@@ -44,6 +57,7 @@ const circles: Partial<Record<IconName, { cx: number; cy: number; r: number }>> 
   settings: { cx: 12, cy: 12, r: 3 },
   search: { cx: 11, cy: 11, r: 6.5 },
   camera: { cx: 12, cy: 13, r: 3.5 },
+  history: { cx: 12, cy: 12, r: 8.5 },
 };
 
 export type IconName = keyof typeof paths;

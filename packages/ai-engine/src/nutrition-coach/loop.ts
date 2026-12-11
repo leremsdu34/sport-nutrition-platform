@@ -142,7 +142,7 @@ const LIMIT_TEXT = 'Je n’ai pas pu terminer cette réponse. Reformule ta quest
 export type Prefetch = string | { name: string; input: Record<string, unknown> };
 export const prefetchName = (p: Prefetch): string => (typeof p === 'string' ? p : p.name);
 
-const MAX_TOKENS: Record<Effort, number> = { medium: 8000, high: 16000 };
+const MAX_TOKENS: Record<Effort, number> = { medium: 32_000, high: 64_000 };
 
 /**
  * Lectures préalables qui changent rarement (profil, mémoire) : jointes au préfixe stable de la
@@ -285,12 +285,12 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
       continue;
     }
 
-    // Réponse coupée par la limite de longueur : redemandée une fois, plus courte.
+    // Réponse coupée par la limite de longueur : redemandée une fois.
     if (res.stopReason === 'max_tokens' && !retried) {
       retried = true;
       messages.pop();
       const note =
-        'Ta réponse a été coupée par la limite de longueur : réécris-la en entier, plus courte, sans rappeler d’outil inutile.';
+        'Ta réponse a été coupée par la limite de longueur : réécris-la en entier, sans rappeler d’outil inutile.';
       const last = messages[messages.length - 1];
       if (last?.role === 'system')
         messages[messages.length - 1] = { role: 'system', text: `${last.text}\n\n${note}` };

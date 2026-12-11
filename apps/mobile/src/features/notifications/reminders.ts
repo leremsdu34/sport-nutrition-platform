@@ -127,7 +127,7 @@ async function doSync(client: TandemClient, userId: string): Promise<number> {
     },
     today,
     nowTime: timeIn(tz),
-    formBriefReady: briefs.some((b) => b.brief === 'form' && b.versions > 0),
+    formBriefReady: briefs.some((b) => b.brief === 'day' && b.versions > 0),
     foodLoggedToday: entries.length > 0,
     planned: planned.map((s) => ({
       id: s.id,

@@ -1,6 +1,10 @@
 import type { CoachMessageRequest } from '@tandem/validation';
 import { pickTools } from '../cross-coach';
-import { createCoachHandler, type CoachHandlerDeps } from '../nutrition-coach/handler';
+import {
+  createCoachHandler,
+  DAY_BRIEF_PREFETCH,
+  type CoachHandlerDeps,
+} from '../nutrition-coach/handler';
 import type { CoachToolbox } from '../nutrition-coach/loop';
 import { createSupabaseCoachData } from '../nutrition-coach/data';
 import { createToolbox, type ToolOutcome } from '../nutrition-coach/toolbox';
@@ -53,7 +57,7 @@ export function globalTurnContext(
   if (req.screen) lines.push(`L’utilisateur écrit depuis l’écran « ${req.screen} ».`);
   if (req.preset === 'daily_review') {
     lines.push(
-      'Bilan du jour demandé : lis get_meal_analysis (repas, objectifs, type de journée, séances avec leur heure), get_training_status et get_training_calendar sur aujourd’hui et demain. Relie les repas à la séance du jour (glucides avant, protéines et glucides après) et dis si la séance reste adaptée à la récupération ; termine par une piste concrète pour le prochain repas (aliments et grammes) et une pour la prochaine séance.',
+      'Bilan du jour demandé : get_meal_analysis (repas, objectifs, type de journée, séances avec leur heure), get_training_status et get_recovery_data sont déjà lus ; lis get_training_calendar seulement s’il te manque une séance. Relie les repas à la séance du jour (glucides avant, protéines et glucides après) et dis si la séance reste adaptée à la récupération ; termine par une piste concrète pour le prochain repas (aliments et grammes) et une pour la prochaine séance.',
     );
   } else if (req.preset === 'weekly_review') {
     lines.push(
@@ -129,6 +133,8 @@ export function createGlobalCoachHandler(deps: CoachHandlerDeps) {
       'get_session_analysis',
     ],
     prefetch: ['get_user_profile', 'get_coach_memory'],
+    // Bilan du jour (bouton ou synthèse de l'Accueil) : forme, charge et repas lus d'avance.
+    reviewPrefetch: DAY_BRIEF_PREFETCH,
     // Séances et repas de la semaine dans le même tour : deux cartes, plus de lectures.
     maxModelCalls: GLOBAL_MAX_MODEL_CALLS,
   });
