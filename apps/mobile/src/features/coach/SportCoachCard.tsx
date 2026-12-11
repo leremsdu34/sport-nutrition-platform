@@ -8,8 +8,9 @@ import { useBriefsAllowed } from '@/features/coach/dailyBriefs';
 import { useCoachChat, useDayConversation } from '@/features/coach/hooks';
 import { useSportContext } from '@/features/sport/hooks';
 
+// Pas de question d'alimentation dans l'onglet Sport (demande de Remi du 11/12/2026).
 const QUICK_QUESTIONS = [
-  'Que manger avant et après ma séance du jour ?',
+  'Comment aborder ma séance du jour ?',
   'Programme mes séances de la semaine.',
   'Je ne peux pas m’entraîner un jour, réorganise ma semaine.',
 ] as const;
@@ -17,7 +18,7 @@ const QUICK_QUESTIONS = [
 /**
  * Coach entraînement de l'écran Sport (demande de Remi du 08/12/2026) : on échange avec lui dans
  * la carte même, sans ouvrir une autre fenêtre. Spécialiste de l'entraînement, il maîtrise aussi
- * la nutrition du sport (quoi manger avant et après une séance) ; rien ne change sans validation.
+ * la nutrition du sport, mais l’écran Sport ne propose pas de questions repas (Remi, 11/12/2026).
  */
 export function SportCoachCard() {
   const allowed = useBriefsAllowed();
@@ -36,8 +37,7 @@ export function SportCoachCard() {
       <Card className="gap-s12">
         {header}
         <Text variant="secondary">
-          Active le coach IA : il programme tes séances, les ajuste à ta récupération et te dit quoi
-          manger avant et après.
+          Active le coach IA : il programme tes séances et les ajuste à ta récupération.
         </Text>
         <Button
           label="Activer le coach IA"
@@ -68,8 +68,7 @@ function SportCoachBody({ header }: { header: React.ReactNode }) {
       {header}
       {empty ? (
         <Text variant="caption">
-          Il programme et ajuste tes séances, et te dit quoi manger autour. Rien ne change sans ta
-          validation.
+          Il programme et ajuste tes séances. Rien ne change sans ta validation.
         </Text>
       ) : null}
       <CoachInlineChat

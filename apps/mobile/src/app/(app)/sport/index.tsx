@@ -18,7 +18,6 @@ import {
   WeekLegend,
   WeekStrip,
 } from '@/features/sport/components';
-import { carbLevelTag, DayTypePicker, useDayTypesByDate } from '@/features/nutrition/DayTypes';
 import { durationText } from '@/features/sport/format';
 import { useActivities, usePlanned, useSportContext } from '@/features/sport/hooks';
 import { longDate, shortDate, sportLabels } from '@/features/sport/labels';
@@ -35,13 +34,6 @@ export default function SportWeekScreen() {
   const end = dates[6] as string;
   const planned = usePlanned(start, end);
   const activities = useActivities({ from: start, to: end });
-  const dayTypes = useDayTypesByDate(start, end);
-  const levels = Object.fromEntries(
-    dates.map((d) => {
-      const l = dayTypes.levels[d];
-      return [d, l ? carbLevelTag[l] : null];
-    }),
-  );
   const day =
     selected && dates.includes(selected) ? selected : dates.includes(ctx.today) ? ctx.today : start;
 
@@ -53,11 +45,19 @@ export default function SportWeekScreen() {
       kicker={longDate(ctx.today).replace(/^./, (c) => c.toUpperCase())}
       title="Sport"
       actions={[
-        { icon: 'settings', label: 'Paramètres sport', onPress: () => router.push('/sport/parametres') },
+        {
+          icon: 'settings',
+          label: 'Paramètres sport',
+          onPress: () => router.push('/sport/parametres'),
+        },
       ]}
       hero={
         <View className="flex-row items-center gap-s8">
-          <HeroPill label="‹" a11y="Semaine précédente" onPress={() => setWeekOffset((w) => w - 1)} />
+          <HeroPill
+            label="‹"
+            a11y="Semaine précédente"
+            onPress={() => setWeekOffset((w) => w - 1)}
+          />
           <HeroPill
             label={weekLabel}
             a11y={weekOffset === 0 ? 'Cette semaine' : `${weekLabel}, revenir à cette semaine`}
@@ -79,7 +79,9 @@ export default function SportWeekScreen() {
               const dayDone = activityRows.filter((a) => a.local_date === day);
               // Chiffres du jour choisi, pas de la semaine (demande de Remi du 11/12/2026).
               const today = comparePeriod([day], plannedRows, activityRows, ctx.today);
-              const todo = dayPlanned.filter((p) => p.status !== 'cancelled' && p.status !== 'replaced');
+              const todo = dayPlanned.filter(
+                (p) => p.status !== 'cancelled' && p.status !== 'replaced',
+              );
               const linked = new Set(dayDone.map((a) => a.planned_session_id).filter(Boolean));
               const sessionValue =
                 todo.length === 0
@@ -104,13 +106,14 @@ export default function SportWeekScreen() {
                     today={ctx.today}
                     selected={day}
                     onSelect={setSelected}
-                    levels={levels}
                   />
                   <WeekLegend />
 
                   <Card variant="featured" className="gap-s12">
                     <Text variant="heading">
-                      {isToday ? 'Aujourd’hui' : longDate(day).replace(/^./, (c) => c.toUpperCase())}
+                      {isToday
+                        ? 'Aujourd’hui'
+                        : longDate(day).replace(/^./, (c) => c.toUpperCase())}
                     </Text>
                     <View className="flex-row flex-wrap gap-s8">
                       <Stat
@@ -128,14 +131,6 @@ export default function SportWeekScreen() {
                   </Card>
 
                   <SectionCard title={longDate(day)}>
-                    {dayTypes.ready ? (
-                      <DayTypePicker
-                        date={day}
-                        current={dayTypes.at(day).type}
-                        fromPlan={dayTypes.at(day).fromPlan}
-                        types={dayTypes.types}
-                      />
-                    ) : null}
                     {dayPlanned.length === 0 && dayDone.length === 0 ? (
                       <EmptyState
                         title="Rien ce jour-là"
@@ -184,7 +179,6 @@ export default function SportWeekScreen() {
       </QueryState>
 
       <SportCoachCard />
-
     </HeroScreen>
   );
 }

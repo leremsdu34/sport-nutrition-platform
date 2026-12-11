@@ -73,7 +73,11 @@ export function HeroPill({
       className={`h-[40px] items-center justify-center rounded-pill px-s16 active:opacity-80 ${grow ? 'flex-1' : 'w-[48px]'}`}
       style={{ backgroundColor: `${onHero}2E`, borderWidth: 1, borderColor: `${onHero}66` }}
     >
-      <Text className="font-bold text-[16px] leading-[20px]" style={{ color: onHero }} numberOfLines={1}>
+      <Text
+        className="font-bold text-[16px] leading-[20px]"
+        style={{ color: onHero }}
+        numberOfLines={1}
+      >
         {label}
       </Text>
     </Pressable>
