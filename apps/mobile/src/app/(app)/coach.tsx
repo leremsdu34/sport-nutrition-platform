@@ -41,7 +41,7 @@ import {
   type Attachment,
   type PendingTurn,
 } from '@/features/coach/hooks';
-import { COACH_AI_PROVIDER, SUGGESTED_PROMPTS } from '@/features/coach/labels';
+import { COACH_AI_PROVIDER } from '@/features/coach/labels';
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { SportScreen } from '@/features/sport/components';
 import { useSportContext } from '@/features/sport/hooks';
@@ -249,9 +249,6 @@ function Chat({
         void chat.send('Fais-moi le bilan de ma semaine.', 'weekly_review', screen);
       },
     },
-    ...(empty
-      ? []
-      : SUGGESTED_PROMPTS[coach].slice(0, 2).map((q) => ({ label: q, onPress: () => submit(q) }))),
   ];
 
   return (
@@ -314,7 +311,7 @@ function Chat({
             }}
           />
         ) : empty ? (
-          <Welcome onAsk={(q) => submit(q)} coach={coach} busy={chat.busy} />
+          <Welcome />
         ) : (
           <>
             {messages.isPending && chat.conversationId ? (
@@ -489,32 +486,11 @@ function UsageMeter() {
   );
 }
 
-/** Accueil de la conversation : message du coach et questions en un geste. */
-function Welcome({
-  onAsk,
-  coach,
-  busy,
-}: {
-  onAsk: (q: string) => void;
-  coach: CoachKind;
-  busy: boolean;
-}) {
+/** Accueil de la conversation : message du coach (sans questions suggérées, demande de Remi). */
+function Welcome() {
   return (
     <View className="gap-s12">
       <CoachBubble text="Salut ! Je relie tes repas à tes séances, à ta charge et à ta récupération. Pose-moi ta question : je te réponds avec tes chiffres, des aliments précis et leurs quantités. Rien ne change sans ta validation." />
-      <View className="gap-s8 pl-[38px]">
-        {SUGGESTED_PROMPTS[coach].slice(0, 4).map((q) => (
-          <Pressable
-            key={q}
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={() => onAsk(q)}
-            className="self-start rounded-[18px] border border-energy bg-surface px-s12 py-s8 active:opacity-80"
-          >
-            <Text className="font-semibold text-[14px] leading-[19px] text-energy">{q}</Text>
-          </Pressable>
-        ))}
-      </View>
       <Text variant="caption" className="pt-s8 text-center">
         Le coach peut se tromper : écoute tes sensations et vérifie les étiquettes en cas
         d’allergie. Il ne remplace pas un avis médical.

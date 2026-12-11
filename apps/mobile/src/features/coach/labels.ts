@@ -58,33 +58,6 @@ export const targetFieldLabels: Record<TargetField, string> = {
 
 export const targetUnit = (k: TargetField) => (k === 'energy_kcal' ? 'kcal' : 'g');
 
-/** Questions de départ (cahier § 9 : exemples de demandes aux coachs). */
-export const SUGGESTED_PROMPTS: Record<CoachKind, readonly string[]> = {
-  nutrition: [
-    'Que manger ce midi avant ma séance de ce soir ?',
-    'Il me reste combien de protéines pour aujourd’hui ?',
-    'Prépare mon plan alimentaire de la semaine selon mes séances.',
-    'Prépare-moi une journée type pour mes jours de musculation.',
-    'Programme mes séances et mes repas de la semaine.',
-    'Mon dîner d’hier était-il adapté à ma sortie longue ?',
-  ],
-  sport: [
-    'Ma séance de demain est-elle toujours adaptée ?',
-    'Je ne peux pas m’entraîner jeudi, réorganise ma semaine.',
-    'Prépare-moi un bloc de 4 semaines pour un 10 km.',
-    'Crée-moi une séance de fractionné pour ma montre.',
-    'Programme ma semaine : séances et repas qui vont avec.',
-  ],
-  global: [
-    'Ma séance de ce soir est-elle adaptée, et que manger ce midi ?',
-    'Programme mes séances et mes repas de la semaine.',
-    'Je me sens fatigué : faut-il alléger ma séance ou manger plus ?',
-    'Prépare-moi un bloc de 4 semaines pour un 10 km, avec les repas qui vont avec.',
-    'Il me reste combien de protéines pour aujourd’hui ?',
-    'Je ne peux pas m’entraîner jeudi, réorganise ma semaine.',
-  ],
-};
-
 export const DECISION_ERRORS: Record<string, string> = {
   '40001': 'Tes données ont changé depuis cette proposition : demande au coach de la refaire.',
   '55000': 'Tu as déjà répondu à cette proposition.',
