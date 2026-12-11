@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   diagnostic:
-    if: ${{ (inputs.usage || 'aucune') == 'aucune' }}
+    if: ${{ (inputs.usage || 'aucune') == 'aucune' && inputs.cases != 'vitesse' }}
     runs-on: ubuntu-latest
     environment: staging
     env:
@@ -66,6 +66,31 @@ jobs:
         run: |
           pnpm --filter @tandem/ai-engine eval || true
           jq '{passed,total,runs:[.runs[]|{id,grade,tools,toolErrors,text}]}' packages/ai-engine/eval-report.json || true
+
+  # Vitesse des modèles Gemini du routage (cases = vitesse) : délai du premier fragment et
+  # durée totale d'une réponse courte en flux, avec et sans plafond de réflexion.
+  vitesse:
+    if: ${{ inputs.cases == 'vitesse' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Vitesse des modèles
+        run: |
+          q='Donne 3 conseils précis (aliments et grammes) pour le repas avant une séance de fractionné de 1 h, en 5 lignes.'
+          for m in gemini-3.8-flash gemini-3.7-flash gemini-3.6-flash gemini-3.5-flash gemini-3-flash-preview gemini-3.5-flash-lite gemini-3.1-flash-lite; do
+            for t in none 1024; do
+              if [ $t = none ]; then cfg='{}'; else cfg="{\"thinkingConfig\":{\"thinkingBudget\":$t}}"; fi
+              body="{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"$q\"}]}],\"generationConfig\":$cfg}"
+              out=$(curl -sS -N --max-time 120 -o /tmp/s.txt -w '%{http_code} %{time_starttransfer} %{time_total}' \
+                "https://generativelanguage.googleapis.com/v1beta/models/$m:streamGenerateContent?alt=sse" \
+                -H "x-goog-api-key: $GEMINI_API_KEY" -H 'Content-Type: application/json' -d "$body" || echo "échec")
+              err=$(grep -o '"message": *"[^"]*' /tmp/s.txt | head -1 | cut -c1-120)
+              echo "$m réflexion=$t : code, 1er octet (s), total (s) = $out $err"
+              sleep 3
+            done
+          done
 
   # Appels, requêtes et jetons par type (synthèses, chat, photos, bilans…) sur 30 jours, pour
   # estimer le coût d'un fournisseur payant. En production, l'environnement demande l'approbation.

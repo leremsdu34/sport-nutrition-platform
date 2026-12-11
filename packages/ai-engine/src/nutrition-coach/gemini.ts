@@ -28,8 +28,9 @@ export const GEMINI_FALLBACK_MODELS: readonly string[] = ['gemini-flash-lite-lat
  */
 export const GEMINI_THINKING_BUDGET = { medium: 1024 } as const;
 /**
- * Modèles dont le quota gratuit vient d'être épuisé (429) : sautés pendant QUOTA_PAUSE_MS dans
- * cette instance de la fonction, pour ne pas perdre un aller-retour à chaque demande.
+ * Modèles dont le quota gratuit vient d'être épuisé (429) ou qui n'ont pas répondu à temps
+ * (surcharge) : sautés pendant QUOTA_PAUSE_MS dans cette instance de la fonction, pour ne pas
+ * perdre un aller-retour (ou 25 s d'attente) à chaque demande.
  */
 const exhausted = new Map<string, number>();
 const QUOTA_PAUSE_MS = 10 * 60_000;
@@ -37,8 +38,18 @@ const QUOTA_PAUSE_MS = 10 * 60_000;
 export function resetGeminiQuotaMemory(): void {
   exhausted.clear();
 }
-/** Délai d'un appel : la fonction a environ 150 s en tout pour plusieurs appels. */
-const CALL_TIMEOUT_MS = 40_000;
+/**
+ * Délais (incident du 11/12/2026 : Gemini 3.8 Flash surchargé mettait 45 à 90 s à répondre, et
+ * l'ancien délai de 40 s couvrait toute la réponse, coupant les réponses longues en route) :
+ *   - CONNECT_TIMEOUT_MS : attente de la réponse du modèle (en-têtes), puis modèle suivant ;
+ *   - IDLE_TIMEOUT_MS : silence maximal entre deux fragments du flux, sans limite de durée
+ *     totale tant que le modèle écrit ;
+ *   - TURN_BUDGET_MS : temps d'attente cumulé d'un tour (la fonction a environ 150 s) ; passé
+ *     ce budget, seul le dernier modèle de la chaîne (le plus rapide) est essayé.
+ */
+const CONNECT_TIMEOUT_MS = 25_000;
+const IDLE_TIMEOUT_MS = 30_000;
+const TURN_BUDGET_MS = 60_000;
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 interface GeminiPart {
@@ -177,7 +188,12 @@ export function createGeminiModel(
   opts: {
     model?: string;
     fallbacks?: readonly string[];
+    /** Attente maximale de la réponse d'un modèle (en-têtes), en ms. */
     timeoutMs?: number;
+    /** Silence maximal entre deux fragments du flux, en ms. */
+    idleTimeoutMs?: number;
+    /** Attente cumulée d'un tour avant de passer directement au dernier modèle, en ms. */
+    turnBudgetMs?: number;
     fetch?: typeof fetch;
     /** Pause avant un nouvel essai (tests : 0). */
     retryDelayMs?: number;
@@ -204,6 +220,11 @@ export function createGeminiModel(
   let thinking = opts.thinking ?? true;
   const budget =
     opts.thinkingBudget === undefined ? GEMINI_THINKING_BUDGET.medium : opts.thinkingBudget;
+  const connectMs = opts.timeoutMs ?? CONNECT_TIMEOUT_MS;
+  const idleMs = opts.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
+  const turnBudget = opts.turnBudgetMs ?? TURN_BUDGET_MS;
+  // Attente cumulée des modèles qui n'ont pas répondu, sur tout le tour (plusieurs appels).
+  let waited = 0;
   return async (req, onText) => {
     const body = {
       // Partie stable d'abord (prompt, outils, profil et mémoire), contexte du tour en dernier :
@@ -231,28 +252,43 @@ export function createGeminiModel(
       } as Record<string, unknown>,
     };
     let res: Response | null = null;
+    let abort: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let failure: { status: number; detail: string } | null = null;
     let model = chain[current]!;
     attempts: for (let i = current; i < chain.length; i++) {
       model = chain[i]!;
       // Quota du jour épuisé il y a peu : modèle suivant directement (jamais le dernier).
       if ((exhausted.get(model) ?? 0) > Date.now() && i < chain.length - 1) continue;
+      // Trop attendu sur ce tour : directement le dernier modèle de la chaîne.
+      if (waited >= turnBudget && i < chain.length - 1) continue;
       // Deux essais par modèle sur une erreur passagère, puis le modèle suivant.
       for (let attempt = 0; attempt < 2; attempt++) {
+        const started = Date.now();
+        abort = new AbortController();
+        const ctrl = abort;
+        timer = setTimeout(() => ctrl.abort(new Error('délai dépassé')), connectMs);
         try {
           const method = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
           res = await doFetch(`${BASE}/models/${encodeURIComponent(model)}:${method}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
             body: JSON.stringify(body),
-            signal: AbortSignal.timeout(opts.timeoutMs ?? CALL_TIMEOUT_MS),
+            signal: ctrl.signal,
           });
         } catch (e) {
-          // Délai dépassé ou réseau : modèle suivant (inutile de réessayer un modèle lent).
+          // Délai dépassé ou réseau : modèle suivant (inutile de réessayer un modèle lent), et
+          // modèle écarté quelques minutes (surcharge).
+          clearTimeout(timer);
           res = null;
+          waited += Date.now() - started;
+          exhausted.set(model, Date.now() + QUOTA_PAUSE_MS);
           failure = { status: 504, detail: e instanceof Error ? e.message : String(e) };
           break;
         }
+        // Réponse reçue : la suite n'est plus bornée que par le silence entre deux fragments.
+        clearTimeout(timer);
+        if (!res.ok) waited += Date.now() - started;
         if (res.ok) {
           current = i;
           failure = null;
@@ -313,9 +349,16 @@ export function createGeminiModel(
     };
     let data: GeminiResponse = {};
     let reason = '';
+    const ctrl = abort;
+    const idle = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => ctrl?.abort(new Error('flux silencieux')), idleMs);
+    };
     try {
       if ((res.headers.get('content-type') ?? '').includes('text/event-stream') && res.body) {
+        idle();
         for await (const chunk of sseEvents(res.body)) {
+          idle();
           take(chunk);
           reason = chunk.candidates?.[0]?.finishReason ?? reason;
           data = {
@@ -338,6 +381,8 @@ export function createGeminiModel(
       if (e instanceof ModelError) throw e;
       // Flux coupé (délai, réseau) : le tour échoue proprement.
       throw new ModelError(`Gemini flux interrompu : ${e instanceof Error ? e.message : e}`, 504);
+    } finally {
+      clearTimeout(timer);
     }
     const stopReason: StopReason =
       data.promptFeedback?.blockReason || REFUSALS.has(reason)

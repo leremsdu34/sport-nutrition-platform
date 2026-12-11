@@ -3571,7 +3571,9 @@ var GEMINI_FALLBACK_MODELS = ["gemini-flash-lite-latest"];
 var GEMINI_THINKING_BUDGET = { medium: 1024 };
 var exhausted = /* @__PURE__ */ new Map();
 var QUOTA_PAUSE_MS = 10 * 6e4;
-var CALL_TIMEOUT_MS = 4e4;
+var CONNECT_TIMEOUT_MS = 25e3;
+var IDLE_TIMEOUT_MS = 3e4;
+var TURN_BUDGET_MS = 6e4;
 var BASE = "https://generativelanguage.googleapis.com/v1beta";
 function toGeminiSchema(s) {
   const src = s;
@@ -3675,6 +3677,10 @@ function createGeminiModel(apiKey, opts = {}) {
   let current = 0;
   let thinking = opts.thinking ?? true;
   const budget = opts.thinkingBudget === void 0 ? GEMINI_THINKING_BUDGET.medium : opts.thinkingBudget;
+  const connectMs = opts.timeoutMs ?? CONNECT_TIMEOUT_MS;
+  const idleMs = opts.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
+  const turnBudget = opts.turnBudgetMs ?? TURN_BUDGET_MS;
+  let waited = 0;
   return async (req, onText) => {
     const body = {
       // Partie stable d'abord (prompt, outils, profil et mémoire), contexte du tour en dernier :
@@ -3698,25 +3704,37 @@ function createGeminiModel(apiKey, opts = {}) {
       }
     };
     let res = null;
+    let abort = null;
+    let timer;
     let failure = null;
     let model = chain[current];
     attempts: for (let i = current; i < chain.length; i++) {
       model = chain[i];
       if ((exhausted.get(model) ?? 0) > Date.now() && i < chain.length - 1) continue;
+      if (waited >= turnBudget && i < chain.length - 1) continue;
       for (let attempt = 0; attempt < 2; attempt++) {
+        const started = Date.now();
+        abort = new AbortController();
+        const ctrl2 = abort;
+        timer = setTimeout(() => ctrl2.abort(new Error("d\xE9lai d\xE9pass\xE9")), connectMs);
         try {
           const method = stream ? "streamGenerateContent?alt=sse" : "generateContent";
           res = await doFetch(`${BASE}/models/${encodeURIComponent(model)}:${method}`, {
             method: "POST",
             headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
             body: JSON.stringify(body),
-            signal: AbortSignal.timeout(opts.timeoutMs ?? CALL_TIMEOUT_MS)
+            signal: ctrl2.signal
           });
         } catch (e) {
+          clearTimeout(timer);
           res = null;
+          waited += Date.now() - started;
+          exhausted.set(model, Date.now() + QUOTA_PAUSE_MS);
           failure = { status: 504, detail: e instanceof Error ? e.message : String(e) };
           break;
         }
+        clearTimeout(timer);
+        if (!res.ok) waited += Date.now() - started;
         if (res.ok) {
           current = i;
           failure = null;
@@ -3770,9 +3788,16 @@ function createGeminiModel(apiKey, opts = {}) {
     };
     let data = {};
     let reason = "";
+    const ctrl = abort;
+    const idle = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => ctrl?.abort(new Error("flux silencieux")), idleMs);
+    };
     try {
       if ((res.headers.get("content-type") ?? "").includes("text/event-stream") && res.body) {
+        idle();
         for await (const chunk of sseEvents(res.body)) {
+          idle();
           take(chunk);
           reason = chunk.candidates?.[0]?.finishReason ?? reason;
           data = {
@@ -3792,6 +3817,8 @@ function createGeminiModel(apiKey, opts = {}) {
     } catch (e) {
       if (e instanceof ModelError) throw e;
       throw new ModelError(`Gemini flux interrompu : ${e instanceof Error ? e.message : e}`, 504);
+    } finally {
+      clearTimeout(timer);
     }
     const stopReason = data.promptFeedback?.blockReason || REFUSALS.has(reason) ? "refusal" : blocks.some((b) => b.type === "tool_use") ? "tool_use" : reason === "MAX_TOKENS" ? "max_tokens" : "end_turn";
     const u = data.usageMetadata ?? {};
@@ -3833,14 +3860,14 @@ function modelList(raw) {
 }
 
 // packages/ai-engine/src/nutrition-coach/routing.ts
-var LITE = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"];
+var FAST = ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 var GEMINI_ROUTES = {
-  1: ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", ...LITE],
-  2: ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", ...LITE],
-  3: ["gemini-3.6-flash", "gemini-3.5-flash", ...LITE]
+  1: ["gemini-3.8-flash", ...FAST],
+  2: ["gemini-3.7-flash", ...FAST],
+  3: ["gemini-3.6-flash", ...FAST]
 };
 var GEMINI_THINKING_BY_PRIORITY = {
-  1: null,
+  1: 4096,
   2: 2048,
   3: 1024
 };

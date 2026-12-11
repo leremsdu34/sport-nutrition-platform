@@ -14,20 +14,26 @@ import type { CoachKind } from '@tandem/domain';
  */
 export type CoachPriority = 1 | 2 | 3;
 
-/** Flash du plus récent au plus ancien, puis les Flash-Lite (quotas gratuits plus larges). */
-const LITE = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
+/**
+ * Chaîne courte (incident du 11/12/2026) : les Flash 3.5 à 3.8 gratuits, surchargés, mettaient
+ * 1 à 2 min à répondre ou ne répondaient pas, alors que gemini-3-flash-preview répondait en
+ * 6 à 8 s et les Flash-Lite en moins de 5 s. Chaque priorité garde son modèle préféré, puis un
+ * Flash rapide et les Flash-Lite (quotas plus larges) ; un modèle lent est écarté 10 min.
+ */
+const FAST = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 export const GEMINI_ROUTES: Record<CoachPriority, readonly string[]> = {
-  1: ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', ...LITE],
-  2: ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', ...LITE],
-  3: ['gemini-3.6-flash', 'gemini-3.5-flash', ...LITE],
+  1: ['gemini-3.8-flash', ...FAST],
+  2: ['gemini-3.7-flash', ...FAST],
+  3: ['gemini-3.6-flash', ...FAST],
 };
 
 /**
- * Réflexion du modèle par priorité (jetons) : sans plafond pour l'analyse des séances, la plus
- * exigeante ; plafonnée ensuite pour répondre plus vite.
+ * Réflexion du modèle par priorité (jetons) : la plus large pour l'analyse des séances, la plus
+ * exigeante ; plus courte ensuite pour répondre plus vite. Toujours plafonnée : sans plafond,
+ * la réponse ne commence qu'après une réflexion de durée imprévisible.
  */
 export const GEMINI_THINKING_BY_PRIORITY: Record<CoachPriority, number | null> = {
-  1: null,
+  1: 4096,
   2: 2048,
   3: 1024,
 };
