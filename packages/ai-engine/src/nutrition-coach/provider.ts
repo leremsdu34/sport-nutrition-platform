@@ -21,10 +21,16 @@ export function createModel(
   model?: string | null,
   /** Gemini : modèles de repli si le premier est surchargé (GEMINI_FALLBACK_MODELS). */
   fallbacks?: readonly string[] | null,
+  /** Gemini : plafond de réflexion (null : réflexion par défaut du modèle). */
+  gemini: { thinkingBudget?: number | null } = {},
 ): ModelCall {
   return provider === 'anthropic'
     ? createAnthropicModel(apiKey, model ? { model } : {})
-    : createGeminiModel(apiKey, { ...(model ? { model } : {}), ...(fallbacks ? { fallbacks } : {}) });
+    : createGeminiModel(apiKey, {
+        ...(model ? { model } : {}),
+        ...(fallbacks ? { fallbacks } : {}),
+        ...gemini,
+      });
 }
 
 /** Fournisseur demandé, sinon celui dont la clé est présente (Gemini d'abord). */

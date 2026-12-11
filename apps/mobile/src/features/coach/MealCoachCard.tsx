@@ -10,6 +10,7 @@ import {
   useBriefRun,
   useBriefsAllowed,
   useDailyBriefs,
+  useDayBrief,
   useGenerateBrief,
 } from '@/features/coach/dailyBriefs';
 import { useCoachChat, useDayConversation } from '@/features/coach/hooks';
@@ -28,15 +29,6 @@ export function MealCoachCard({ date }: { date: string }) {
   const { today } = useSportContext();
   return date === today ? <TodayMealCoach today={today} /> : <DayCoach key={date} date={date} />;
 }
-
-const QUICK_QUESTIONS = [
-  'Que manger à mon prochain repas ?',
-  'Propose-moi une variante de mon prochain repas.',
-] as const;
-const PAST_QUESTIONS = [
-  'Mes repas étaient-ils adaptés à ma séance ?',
-  'Que changer pour une journée comme celle-ci ?',
-] as const;
 
 const DAY_REVIEW_MESSAGE = 'Fais-moi le bilan de ma journée.';
 
@@ -101,6 +93,14 @@ function TodayMealCoachBody({ today }: { today: string }) {
   const shownConversation = conversationId ?? chat.conversationId;
   const [now, setNow] = useState(() => Date.now());
   const busy = running === 'meal';
+  // « Bilan de la journée » aujourd'hui : le bilan du jour déjà fait (un seul par jour, demande
+  // de Remi du 11/12/2026), affiché ici sans nouvelle demande au coach.
+  const day = useDayBrief();
+  const [showReview, setShowReview] = useState(false);
+  const openReview = () => {
+    setShowReview((v) => !v);
+    if (!day.message && !day.isPending && running === null) void generate('day');
+  };
 
   // La conversation du jour arrive après la première analyse : les questions y vont.
   useEffect(() => {
@@ -189,23 +189,47 @@ function TodayMealCoachBody({ today }: { today: string }) {
           />
         </View>
       ) : null}
+      {showReview ? (
+        <View className="gap-s8 rounded-control bg-surface-2 px-s12 py-s12">
+          <Text variant="label">
+            {day.message ? `Bilan du jour · ${hhmm(day.message.created_at)}` : 'Bilan du jour'}
+          </Text>
+          {day.sections ? (
+            <>
+              {day.sections.training ? (
+                <>
+                  <Text variant="label">Entraînement</Text>
+                  <CoachText text={day.sections.training} />
+                </>
+              ) : null}
+              <Text variant="label">Alimentation</Text>
+              <CoachText text={day.sections.nutrition || day.message?.content || ''} />
+            </>
+          ) : running === 'day' ? (
+            <View className="flex-row items-center gap-s8">
+              <ActivityIndicator accessibilityLabel="Bilan du jour en préparation" />
+              <Text variant="secondary">Ton coach prépare ton bilan du jour…</Text>
+            </View>
+          ) : (
+            <Text variant="secondary">Le bilan du jour n’est pas encore prêt.</Text>
+          )}
+        </View>
+      ) : null}
       <CoachInlineChat
         chat={chat}
         conversationId={shownConversation}
         since={analysis?.created_at ?? null}
-        quickQuestions={QUICK_QUESTIONS}
         placeholder="Par quoi remplacer le riz ce soir ?"
         send={(q) => send(q)}
         variant="nutrition"
         footer={
           <>
             <Button
-              label="Bilan de la journée"
+              label={showReview ? 'Masquer le bilan' : 'Bilan de la journée'}
               variant="secondary"
               size={36}
-              disabled={chat.busy}
-              accessibilityHint="Le coach relie tes repas à tes objectifs et à ta séance du jour."
-              onPress={() => void send(DAY_REVIEW_MESSAGE, 'daily_review')}
+              accessibilityHint="Affiche ton bilan du jour : repas, objectifs et séance."
+              onPress={openReview}
             />
             {canRefresh && (analysis || failure) ? (
               <Button
@@ -257,7 +281,6 @@ function DayCoachBody({ date }: { date: string }) {
       <CoachInlineChat
         chat={chat}
         conversationId={chat.conversationId ?? conversationId}
-        quickQuestions={PAST_QUESTIONS}
         placeholder="Mon dîner était-il assez riche en glucides ?"
         send={(q) => send(q)}
         variant="nutrition"

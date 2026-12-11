@@ -1,6 +1,6 @@
-import type { CoachStreamEvent } from '@tandem/domain';
+import { DAY_BRIEF_MAX_PER_DAY, type CoachStreamEvent } from '@tandem/domain';
 import { describe, expect, it } from 'vitest';
-import { createNutritionCoachHandler, type CoachEnv } from '../nutrition-coach/handler';
+import { createNutritionCoachHandler, envFrom, type CoachEnv } from '../nutrition-coach/handler';
 import { createToolbox } from '../nutrition-coach/toolbox';
 import { FakeDb, fakeClient } from '../testing/fake-supabase';
 import { createFixtureData, FIX } from '../testing/fixtures';
@@ -93,6 +93,111 @@ describe('coach unique de l’onglet Coach', () => {
       prompt_version: GLOBAL_PROMPT.version,
     });
     expect(d.rows('audit_logs')[0]).toMatchObject({ actor: 'coach.global' });
+  });
+});
+
+describe('bilan du jour unique (Accueil)', () => {
+  function global(steps: ScriptStep[], over: Partial<CoachEnv> = {}) {
+    const d = db();
+    const model = scriptedModel(steps);
+    const later: Promise<unknown>[] = [];
+    const handler = createGlobalCoachHandler({
+      env: { ...env, ...over },
+      createUserClient: () => fakeClient(d, USER) as never,
+      createServiceClient: () => fakeClient(d, null) as never,
+      createData: () => createFixtureData(),
+      createSportData: () => createSportFixtureData(),
+      createModel: () => model,
+      now: () => new Date('2026-12-01T09:00:00Z'),
+      waitUntil: (p) => void later.push(p),
+    });
+    return { d, model, handler, later };
+  }
+  const day = { message: 'Fais-moi le bilan du jour.', automatic: true, brief: 'day' };
+
+  it('une conversation du coach unique, forme, charge et repas lus d’avance', async () => {
+    const { d, model, handler, later } = global([
+      { text: 'Bonne journée.\nForme : ok.\nEntraînement : ok.\nAlimentation : ok.' },
+    ]);
+    const ev = await events(await handler(post('coach-global', day)));
+    expect(ev.at(-1)?.type).toBe('done');
+    expect(d.rows('coach_conversations')[0]).toMatchObject({
+      coach: 'global',
+      origin: 'auto_daily',
+      brief: 'day',
+      title: 'Bilan du jour du 1 décembre',
+    });
+    // Un seul appel au modèle : les lectures utiles sont jointes au contexte du tour.
+    expect(model.requests).toHaveLength(1);
+    const sys = model.requests[0]!.messages.find((m) => m.role === 'system') as { text: string };
+    for (const t of ['get_recovery_data', 'get_training_status', 'get_meal_analysis'])
+      expect(sys.text).toContain(`<${t}>`);
+    expect(sys.text).toContain('« Alimentation : »');
+    const names = model.requests[0]!.tools.map((t) => t.name);
+    expect(names.some((n) => n.startsWith('propose_') || n.startsWith('create_'))).toBe(false);
+    // Journal d'usage écrit après la fermeture du flux (EdgeRuntime.waitUntil).
+    expect(later).toHaveLength(1);
+    await Promise.all(later);
+    expect(d.rows('ai_usage')[0]).toMatchObject({ coach: 'global' });
+  });
+
+  it('deux relances au plus, puis « déjà fait »', async () => {
+    const { handler } = global(
+      Array.from({ length: 4 }, () => ({ text: 'Forme : ok.' })),
+      { dailyMessageLimit: 20 },
+    );
+    for (let i = 0; i < DAY_BRIEF_MAX_PER_DAY; i++)
+      expect((await events(await handler(post('coach-global', day)))).at(-1)?.type).toBe('done');
+    expect((await handler(post('coach-global', day))).status).toBe(409);
+  });
+
+  it('refusé aux coachs nutrition et sport', async () => {
+    const d = db();
+    const handler = createNutritionCoachHandler({
+      env,
+      createUserClient: () => fakeClient(d, USER) as never,
+      createServiceClient: () => fakeClient(d, null) as never,
+      createData: () => createFixtureData(),
+      createModel: () => scriptedModel([]),
+    });
+    expect((await handler(post('coach-nutrition', day))).status).toBe(400);
+  });
+
+  it('modèle gratuit : pas de limite de l’app, seuls les quotas de Gemini comptent', async () => {
+    expect(envFrom((k) => ({ GEMINI_API_KEY: 'k' })[k]).enforceLimits).toBe(false);
+    expect(envFrom((k) => ({ GEMINI_API_KEY: 'k', GEMINI_PAID: 'true' })[k]).enforceLimits).toBe(
+      true,
+    );
+    expect(
+      envFrom((k) => ({ COACH_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'k' })[k]).enforceLimits,
+    ).toBe(true);
+    const { d, handler } = global([{ text: 'Salut !' }], { enforceLimits: false });
+    d.rows('ai_usage').push({
+      user_id: USER,
+      input_tokens: 900_000,
+      output_tokens: 0,
+      created_at: '2026-12-01T08:00:00Z',
+    });
+    const ev = await events(await handler(post('coach-global', { message: 'Salut' })));
+    expect(ev.at(-1)?.type).toBe('done');
+  });
+
+  it('limite mensuelle atteinte : message avec la date de renouvellement', async () => {
+    const { d, handler } = global([]);
+    d.rows('ai_usage').push({
+      user_id: USER,
+      input_tokens: 90_000,
+      output_tokens: 20_000,
+      created_at: '2026-12-01T08:00:00Z',
+    });
+    const res = await handler(post('coach-global', { message: 'Salut' }));
+    expect(res.status).toBe(429);
+    const body = (await res.json()) as {
+      error: { code: string; message: string; details: unknown };
+    };
+    expect(body.error.code).toBe('MONTHLY_LIMIT');
+    expect(body.error.message).toContain('1er janvier');
+    expect(body.error.details).toMatchObject({ month_tokens: 110_000, monthly_limit: 100_000 });
   });
 });
 

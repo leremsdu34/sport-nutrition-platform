@@ -17,7 +17,7 @@ import {
   type CoachMemoryInput,
   type CoachMessageRequest,
 } from '@tandem/validation';
-import { addDays, coachDayTitle } from '@tandem/domain';
+import { addDays, COACH_LIMITS, coachDayTitle, type CoachUsage } from '@tandem/domain';
 import type { TandemClient } from './client';
 
 type Tables = Database['public']['Tables'];
@@ -231,6 +231,18 @@ export function createCoachService(client: TandemClient) {
                 await Promise.all([latest('food_entries', 'updated_at', 'local_date', date)])
               : await Promise.all([latest('food_entries', 'created_at', 'local_date', date)]);
       return all.reduce<string | null>((m, v) => (v && (!m || v > m) ? v : m), null);
+    },
+    /** Usage du coach ce mois-ci et aujourd'hui (RPC coach_usage, limites de @tandem/domain). */
+    async coachUsage(): Promise<CoachUsage> {
+      const rows = (await client.rpc('coach_usage').then(unwrap)) as
+        { month_tokens: number | string; today_messages: number | string }[] | null;
+      const r = rows?.[0];
+      return {
+        monthTokens: Number(r?.month_tokens ?? 0),
+        monthlyLimit: COACH_LIMITS.monthlyTokens,
+        todayMessages: Number(r?.today_messages ?? 0),
+        dailyLimit: COACH_LIMITS.dailyMessages,
+      };
     },
     async listMessages(conversationId: string): Promise<CoachMessageRow[]> {
       return (await client
