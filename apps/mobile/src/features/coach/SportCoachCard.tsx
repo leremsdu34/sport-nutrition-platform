@@ -66,7 +66,7 @@ function SportCoachBody({ header, large }: { header: React.ReactNode; large: boo
   return (
     // Grande zone de conversation sur l'écran Sport (demande de Remi du 11/12/2026).
     <Card
-      className={`gap-s12 ${large ? 'min-h-[440px]' : ''}`}
+      className={`gap-s12 ${large ? 'min-h-[560px]' : ''}`}
       accessibilityLabel="Ton coach entraînement"
     >
       {header}
