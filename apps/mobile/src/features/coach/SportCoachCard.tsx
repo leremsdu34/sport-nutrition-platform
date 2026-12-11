@@ -8,13 +8,6 @@ import { useBriefsAllowed } from '@/features/coach/dailyBriefs';
 import { useCoachChat, useDayConversation } from '@/features/coach/hooks';
 import { useSportContext } from '@/features/sport/hooks';
 
-// Pas de question d'alimentation dans l'onglet Sport (demande de Remi du 11/12/2026).
-const QUICK_QUESTIONS = [
-  'Comment aborder ma séance du jour ?',
-  'Programme mes séances de la semaine.',
-  'Je ne peux pas m’entraîner un jour, réorganise ma semaine.',
-] as const;
-
 /**
  * Coach entraînement de l'écran Sport (demande de Remi du 08/12/2026) : on échange avec lui dans
  * la carte même, sans ouvrir une autre fenêtre. Spécialiste de l'entraînement, il maîtrise aussi
@@ -88,10 +81,10 @@ function SportCoachBody({ header, large }: { header: React.ReactNode; large: boo
       <CoachInlineChat
         chat={chat}
         conversationId={chat.conversationId ?? conversationId}
-        quickQuestions={QUICK_QUESTIONS}
         placeholder="Ma séance de demain est-elle adaptée ?"
         send={(q) => send(q)}
         variant="sport"
+        large={large}
         footer={
           <Button
             label="Point sur ma séance du jour"
