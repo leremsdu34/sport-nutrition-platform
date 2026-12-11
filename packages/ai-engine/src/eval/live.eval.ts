@@ -1,6 +1,11 @@
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createModel, modelList, resolveProvider } from '../nutrition-coach/provider';
+import {
+  GEMINI_THINKING_BY_PRIORITY,
+  geminiChain,
+  type CoachPriority,
+} from '../nutrition-coach/routing';
 import { EVAL_CASES } from './cases';
 import { SPORT_EVAL_CASES } from './sport-cases';
 import { GLOBAL_EVAL_CASES } from './global-cases';
@@ -23,12 +28,20 @@ const which = process.env.EVAL_COACH;
 
 describe.skipIf(!key)('évaluation réelle des coachs', () => {
   it('≥ 90 % des cas réussis', { timeout: 60 * 60_000 }, async () => {
-    const model = createModel(
-      provider,
-      key as string,
-      process.env.COACH_MODEL,
-      modelList(process.env.GEMINI_FALLBACK_MODELS),
-    );
+    // EVAL_ROUTE=1|2|3 : chaîne de modèles et réflexion de cette priorité, comme en production.
+    const route = Number(process.env.EVAL_ROUTE) as CoachPriority;
+    const chain = route ? geminiChain(route, null, null) : [];
+    const model =
+      route && provider === 'gemini'
+        ? createModel(provider, key as string, chain[0], chain.slice(1), {
+            thinkingBudget: GEMINI_THINKING_BY_PRIORITY[route],
+          })
+        : createModel(
+            provider,
+            key as string,
+            process.env.COACH_MODEL,
+            modelList(process.env.GEMINI_FALLBACK_MODELS),
+          );
     const all = [
       ...EVAL_CASES.map((c) => ({ c, coach: 'nutrition' as const })),
       ...SPORT_EVAL_CASES.map((c) => ({ c, coach: 'sport' as const })),

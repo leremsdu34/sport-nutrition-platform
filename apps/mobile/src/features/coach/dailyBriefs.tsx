@@ -1,6 +1,7 @@
 import { CoachRequestError, sendCoachMessage, type DailyBrief } from '@tandem/api-client';
 import {
   COACH_BRIEF_COACH,
+  addDays,
   briefMaxPerDay,
   splitDayBrief,
   type CoachBrief,
@@ -18,23 +19,22 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetch as expoFetch } from 'expo/fetch';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { create } from 'zustand';
 
 import { GradientBadge } from '@/components/Gradient';
 import { CoachText } from '@/features/coach/CoachInlineChat';
 import { useAiConsent, useCoachService, coachKeys } from '@/features/coach/hooks';
-import { healthConnect } from '@/features/integrations/health-connect';
-import { useSources } from '@/features/integrations/hooks';
+import { useSleepRecords } from '@/features/integrations/hooks';
 import { useProfile } from '@/features/profile/hooks';
 import { useSportContext } from '@/features/sport/hooks';
 import { useSessionStore } from '@/lib/session';
 
 /**
  * Bilan du jour (Accueil), demande de Remi du 11/12/2026 : UN seul bilan par jour (forme,
- * entraînement, alimentation), fait par le coach unique à la première ouverture du jour,
- * une fois la nuit importée de Health Connect. Les trois cartes de l'Accueil en affichent
+ * entraînement, alimentation), fait par le coach unique une seule fois, dès que la nuit est
+ * reçue de Health Connect (sinon à la demande). Les trois cartes de l'Accueil en affichent
  * chacune une partie : aucune nouvelle demande au coach, ni à l'ouverture ni quand des
  * données arrivent. « Refaire le bilan » en demande une nouvelle version (deux au plus par
  * jour, contrôlé aussi par le serveur). Les demandes partent avec le jeton de l'utilisateur :
@@ -56,11 +56,6 @@ export const sectionLabels: Record<DayBriefSection, string> = {
   training: 'Bilan entraînement',
   nutrition: 'Bilan alimentation',
 };
-
-/** Attente maximale de la synchronisation Health Connect avant le bilan du jour. */
-const SYNC_WAIT_MS = 45_000;
-/** Une synchronisation récente (moins de 30 min) suffit pour le bilan du jour. */
-const FRESH_SYNC_MS = 30 * 60_000;
 
 const briefKeys = {
   day: (date: string) => [...coachKeys.all, 'daily-briefs', date] as const,
@@ -159,49 +154,39 @@ export function useGenerateBrief() {
 }
 
 /**
- * Synchronisation Health Connect de l'ouverture terminée (ou inutile) : l'état de forme
- * attend la nuit importée. Sans Health Connect actif sur cet appareil, rien à attendre ;
- * sinon une synchronisation de moins de 30 minutes, ou 45 secondes au plus.
+ * Bilan du jour automatique, une seule fois, dès que la nuit est reçue (demande de Remi du
+ * 11/12/2026 : pas d'analyse automatique à l'ouverture de l'app). Nuit reçue : une nuit
+ * mesurée (Health Connect) qui se termine aujourd'hui. Sans nuit, le bilan ne se fait qu'à la
+ * demande (« Bilan du jour », « Refaire le bilan »).
  */
-function useHealthSyncSettled(): boolean {
-  const sources = useSources();
-  const [openedAt] = useState(() => Date.now());
-  const [waited, setWaited] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setWaited(true), SYNC_WAIT_MS);
-    return () => clearTimeout(t);
-  }, []);
-  if (!healthConnect) return true;
-  if (sources.isPending) return waited;
-  const row = sources.data?.find((r) => r.source_type === 'health_connect');
-  if (!row?.is_active) return true;
-  const last = row.last_synced_at ? Date.parse(row.last_synced_at) : 0;
-  // Synchronisée depuis l'ouverture, ou peu avant.
-  return waited || last > openedAt - FRESH_SYNC_MS;
-}
-
-/** Bilan du jour fait automatiquement, une fois, à la première ouverture (layout de l'app). */
 export function useAutoDailyBriefs() {
   const allowed = useBriefsAllowed();
   const briefs = useDailyBriefs();
-  const settled = useHealthSyncSettled();
+  const { today, healthConsent } = useSportContext();
+  const sleeps = useSleepRecords(addDays(today, -1), today, healthConsent);
+  const nightReceived = (sleeps.data ?? []).some((n) => nightEndsOn(n.ended_at, today));
   const generate = useGenerateBrief();
   const running = useBriefRun((st) => st.running);
   const failed = useBriefRun((st) => st.failed.day);
   const b = briefs.data?.find((x) => x.brief === 'day');
-  // Aucune version réussie aujourd'hui (ou échec la dernière fois, retenté à la prochaine
-  // ouverture de l'app) : le bilan est demandé ; jamais d'actualisation automatique.
   const due =
     allowed.consent &&
     allowed.enabled &&
     briefs.data !== undefined &&
-    settled &&
+    nightReceived &&
     !running &&
     !failed &&
     (!b || b.versions === 0);
   useEffect(() => {
     if (due) void generate('day');
   }, [due, generate]);
+}
+
+/** La nuit se termine-t-elle ce jour-là (date locale de l'appareil) ? */
+function nightEndsOn(endedAt: string, day: string): boolean {
+  const d = new Date(endedAt);
+  const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return local === day;
 }
 
 /** Texte simple pour une carte : sans Markdown (gras, titres, puces). */
@@ -299,15 +284,22 @@ export function DayBriefCard({
         )}
       </>
     );
-  } else if (busy || !failure) {
+  } else if (busy) {
     body = (
       <View className="flex-row items-center gap-s8">
         <ActivityIndicator accessibilityLabel="Bilan du jour en préparation" />
         <Text variant="secondary">Ton coach prépare ton bilan du jour…</Text>
       </View>
     );
-  } else {
+  } else if (failure) {
     body = <Text variant="secondary">{failure}</Text>;
+  } else {
+    body = (
+      <Text variant="secondary">
+        Ton bilan du jour se fait dès que ta nuit est reçue de ta montre. Tu peux aussi le demander
+        maintenant.
+      </Text>
+    );
   }
 
   const atLimit = (b?.versions ?? 0) >= briefMaxPerDay('day');
@@ -356,7 +348,9 @@ export function DayBriefCard({
               />
             ) : null}
             <Button
-              label={failure && !message ? 'Réessayer' : 'Refaire le bilan'}
+              label={
+                failure && !message ? 'Réessayer' : message ? 'Refaire le bilan' : 'Faire le bilan'
+              }
               variant="outline"
               size={36}
               loading={busy}

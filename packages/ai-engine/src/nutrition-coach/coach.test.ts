@@ -390,6 +390,28 @@ describe('boucle du coach', () => {
     expect(JSON.stringify(sys)).toContain('coupée par la limite de longueur');
   });
 
+  it('dernier appel permis : réponse obligatoire, sans outil', async () => {
+    const s = setup();
+    const model = scriptedModel([
+      { tools: [{ name: 'get_nutrition_targets', input: { date: FIX.today } }] },
+      { text: 'Il te reste 1 851 kcal.' },
+    ]);
+    const r = await runCoachTurn({
+      model,
+      toolbox: s.toolbox,
+      history: [],
+      userMessage: 'Il me reste combien ?',
+      context: turnContext(FIX.today, {}),
+      effort: 'medium',
+      maxModelCalls: 2,
+      emit: () => undefined,
+    });
+    expect(r.text).not.toMatch(/pas pu terminer/);
+    expect(model.requests[0]!.noTools).toBeUndefined();
+    expect(model.requests[1]!.noTools).toBe(true);
+    expect(JSON.stringify(model.requests[1]!.messages.at(-1))).toContain('sans appeler d’outil');
+  });
+
   it('lit, répond avec les chiffres des outils', async () => {
     const { r, events, model } = await run([
       { tools: [{ name: 'get_nutrition_targets', input: { date: FIX.today } }] },

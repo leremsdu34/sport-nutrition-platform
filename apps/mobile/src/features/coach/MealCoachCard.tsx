@@ -1,8 +1,8 @@
 import type { CoachMessageRow } from '@tandem/api-client';
-import { briefMaxPerDay, MEAL_BRIEF_QUIET_MS, mealBriefDue } from '@tandem/domain';
+import { briefMaxPerDay, eveningMealBriefTime, mealBriefDue } from '@tandem/domain';
 import { Button, Card, CardHeader, Chip, ProvenanceBadge, Text } from '@tandem/ui';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { CoachInlineChat, CoachText, coachTextLines } from '@/features/coach/CoachInlineChat';
@@ -20,8 +20,8 @@ import { useSportContext } from '@/features/sport/hooks';
 /**
  * Coach IA de l'écran Nutrition, sous les repas (demande de Remi du 07/12/2026) : analyse en direct
  * des repas du jour, fondée sur le plan alimentaire, avec des aliments précis et leurs
- * quantités pour le repas suivant. Relancée automatiquement après chaque saisie (après une
- * courte pause, le temps de noter tout le repas). On échange avec le coach dans la carte même,
+ * quantités pour le repas suivant. Faite automatiquement une seule fois, à 20 h 30, une fois le
+ * repas du soir noté (demande de Remi du 11/12/2026), sinon à la demande. On échange avec le coach dans la carte même,
  * pour aujourd'hui comme pour un jour passé, et « Bilan de la journée » relie les aliments aux
  * objectifs et à l'entraînement du jour (demandes de Remi du 08/12/2026).
  */
@@ -72,7 +72,7 @@ function ConsentGate({ children, intro }: { children: ReactNode; intro: string }
 
 function TodayMealCoach({ today }: { today: string }) {
   return (
-    <ConsentGate intro="Active le coach IA : après chaque repas noté, il l’analyse par rapport à ton plan et te propose des aliments précis, avec les quantités, pour le repas suivant.">
+    <ConsentGate intro="Active le coach IA : chaque soir à 20 h 30, il analyse tes repas par rapport à ton plan et te propose des aliments précis, avec les quantités, pour le repas suivant.">
       <TodayMealCoachBody today={today} />
     </ConsentGate>
   );
@@ -108,24 +108,16 @@ function TodayMealCoachBody({ today }: { today: string }) {
       chat.open(conversationId);
   }, [conversationId, chat]);
 
-  const lastEntryAt = useMemo(
-    () =>
-      (entries.data ?? []).reduce<string | null>(
-        (m, e) => (!m || e.updated_at > m ? e.updated_at : m),
-        null,
-      ),
-    [entries.data],
-  );
+  const entryCount = entries.data?.length ?? 0;
   const analysis: CoachMessageRow | null = b?.message?.status === 'complete' ? b.message : null;
 
-  // Réveil à la fin de la pause qui suit la dernière saisie.
+  // Réveil à 20 h 30 si l'écran est ouvert avant.
   useEffect(() => {
-    if (!lastEntryAt) return;
-    const wait = Date.parse(lastEntryAt) + MEAL_BRIEF_QUIET_MS - Date.now();
+    const wait = eveningMealBriefTime(Date.now()) - Date.now();
     if (wait <= 0) return;
     const t = setTimeout(() => setNow(Date.now()), wait + 500);
     return () => clearTimeout(t);
-  }, [lastEntryAt]);
+  }, []);
 
   const active = allowed.consent && allowed.enabled && briefs.data !== undefined;
   const due =
@@ -137,7 +129,7 @@ function TodayMealCoachBody({ today }: { today: string }) {
     mealBriefDue({
       versions: b?.versions ?? 0,
       analyzedAt: analysis?.created_at ?? null,
-      lastEntryAt,
+      entries: entryCount,
       now,
     });
   useEffect(() => {
@@ -150,7 +142,7 @@ function TodayMealCoachBody({ today }: { today: string }) {
   let body;
   if (analysis) {
     body = <CoachText text={analysis.content} />;
-  } else if (busy || (!failure && allowed.enabled && (briefs.isPending || !b))) {
+  } else if (busy || (!failure && allowed.enabled && briefs.isPending)) {
     body = (
       <View className="flex-row items-center gap-s8">
         <ActivityIndicator accessibilityLabel="Analyse en préparation" />
@@ -159,6 +151,13 @@ function TodayMealCoachBody({ today }: { today: string }) {
     );
   } else if (failure) {
     body = <Text variant="secondary">{failure}</Text>;
+  } else if (allowed.enabled) {
+    body = (
+      <Text variant="secondary">
+        Ton coach analyse tes repas du jour à 20 h 30, une fois le dîner noté. Tu peux lui demander
+        l’analyse maintenant ou lui poser une question ci-dessous.
+      </Text>
+    );
   } else {
     body = (
       <Text variant="secondary">
@@ -231,9 +230,15 @@ function TodayMealCoachBody({ today }: { today: string }) {
               accessibilityHint="Affiche ton bilan du jour : repas, objectifs et séance."
               onPress={openReview}
             />
-            {canRefresh && (analysis || failure) ? (
+            {canRefresh ? (
               <Button
-                label={failure && !analysis ? 'Réessayer' : 'Relancer l’analyse'}
+                label={
+                  failure && !analysis
+                    ? 'Réessayer'
+                    : analysis
+                      ? 'Relancer l’analyse'
+                      : 'Analyser mes repas'
+                }
                 variant="outline"
                 size={36}
                 onPress={() => void generate('meal')}

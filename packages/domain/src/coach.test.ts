@@ -6,7 +6,6 @@ import {
   briefRefreshDue,
   COACH_BRIEF_MAX_PER_DAY,
   MEAL_BRIEF_MAX_PER_DAY,
-  MEAL_BRIEF_QUIET_MS,
   mealBriefDue,
   sessionAnalysisDue,
   COACH_BRIEFS,
@@ -178,21 +177,20 @@ describe('synthèses du jour', () => {
   });
 });
 
-describe('coach repas : relance de l’analyse', () => {
-  const analyzedAt = '2026-12-05T12:00:00.000Z';
-  const entry = '2026-12-05T12:30:00.000Z';
-  const after = Date.parse(entry) + MEAL_BRIEF_QUIET_MS;
-  it('première analyse du jour, même sans saisie', () => {
-    expect(mealBriefDue({ versions: 0, analyzedAt: null, lastEntryAt: null, now: 0 })).toBe(true);
+describe('analyse des repas du soir (20 h 30)', () => {
+  const at = (h: number, m: number) => new Date(2026, 11, 5, h, m).getTime();
+  const base = { versions: 1, analyzedAt: null, entries: 3 };
+  it('jamais avant 20 h 30, ni sans repas noté', () => {
+    expect(mealBriefDue({ ...base, now: at(20, 29) })).toBe(false);
+    expect(mealBriefDue({ ...base, entries: 0, now: at(21, 0) })).toBe(false);
   });
-  it('après une saisie plus récente et la pause', () => {
-    const base = { versions: 2, analyzedAt, lastEntryAt: entry };
-    expect(mealBriefDue({ ...base, now: after })).toBe(true);
-    expect(mealBriefDue({ ...base, now: after - 1000 })).toBe(false);
-    expect(mealBriefDue({ ...base, lastEntryAt: '2026-12-05T11:00:00.000Z', now: after })).toBe(
-      false,
-    );
-    expect(mealBriefDue({ ...base, versions: MEAL_BRIEF_MAX_PER_DAY, now: after })).toBe(false);
+  it('une fois après 20 h 30', () => {
+    expect(mealBriefDue({ ...base, now: at(20, 30) })).toBe(true);
+    const morning = new Date(at(9, 0)).toISOString();
+    expect(mealBriefDue({ ...base, analyzedAt: morning, now: at(21, 0) })).toBe(true);
+    const evening = new Date(at(20, 31)).toISOString();
+    expect(mealBriefDue({ ...base, analyzedAt: evening, now: at(22, 0) })).toBe(false);
+    expect(mealBriefDue({ ...base, versions: MEAL_BRIEF_MAX_PER_DAY, now: at(21, 0) })).toBe(false);
   });
 });
 

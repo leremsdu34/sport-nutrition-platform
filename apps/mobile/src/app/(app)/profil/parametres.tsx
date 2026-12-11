@@ -255,9 +255,9 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
           onValueChange={(v) => setNotify((n) => ({ ...n, coach_auto_review: v }))}
         />
         <Text variant="caption">
-          Chaque jour, à l’ouverture de l’app, les coachs préparent ton état de forme, ton bilan
-          entraînement et ton bilan alimentation, puis les actualisent quand de nouvelles données
-          arrivent (si le coach IA est activé). Chaque version compte pour un message.
+          Analyses automatiques du coach IA, une seule fois chacune : le bilan du jour dès que ta
+          nuit est reçue, l’analyse de chaque séance enregistrée, et l’analyse de tes repas à 20 h
+          30. Le reste du temps, le coach ne travaille qu’à ta demande.
         </Text>
         <Text variant="caption">Rappels du matin</Text>
         <ChipGroup

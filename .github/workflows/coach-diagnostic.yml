@@ -9,6 +9,9 @@ on:
       cases:
         description: Cas réels à lancer (identifiants séparés par des virgules)
         default: lecture-reste-jour,sport-seance-du-jour
+      route:
+        description: Chaîne de modèles d'une priorité (1 séances, 2 repas, 3 bilans), vide = COACH_MODEL
+        default: ''
       usage:
         description: Mesure de l'usage IA sur 30 jours (agrégats seulement) au lieu du diagnostic
         type: choice
@@ -33,7 +36,7 @@ jobs:
         run: |
           start=$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)
           sql="select timestamp, event_message from function_logs where regexp_contains(event_message, 'coach (turn|persist|conversation)|Gemini|Error') order by timestamp desc limit 30"
-          curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" \
+          curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
             --data-urlencode "sql=$sql" --data-urlencode "iso_timestamp_start=$start" \
             | jq -r '.result[]? | "\(.timestamp) \(.event_message)"' | cut -c1-400 || true
@@ -63,6 +66,7 @@ jobs:
         env:
           EVAL_ONLY: ${{ inputs.cases || 'lecture-reste-jour,sport-seance-du-jour' }}
           EVAL_BATCH: '1'
+          EVAL_ROUTE: ${{ inputs.route }}
         run: |
           pnpm --filter @tandem/ai-engine eval || true
           jq '{passed,total,runs:[.runs[]|{id,grade,tools,toolErrors,text}]}' packages/ai-engine/eval-report.json || true
@@ -103,5 +107,30 @@ jobs:
       PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
     steps:
       - uses: actions/checkout@v4
+      - name: Journaux récents des fonctions du coach (6 h, messages techniques seulement)
+        run: |
+          start=$(date -u -d '-6 hours' +%Y-%m-%dT%H:%M:%SZ)
+          end=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          for sql in \
+            "select timestamp, event_message from function_logs where regexp_contains(event_message, 'coach|Gemini|gemini|rror|shutdown|limit|timing') order by timestamp desc limit 80" \
+            "select timestamp, event_message from function_edge_logs order by timestamp desc limit 60"; do
+            curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              --data-urlencode "sql=$sql" --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" \
+              > /tmp/logs.json || true
+            jq -r '(.result[]? | "\(.timestamp) \(.event_message)")' /tmp/logs.json | cut -c1-300 || true
+            jq -c 'del(.result)' /tmp/logs.json | cut -c1-300 || head -c 300 /tmp/logs.json
+            echo ----
+          done
+      - name: Tours du coach depuis 24 h (statut, modèle, longueur ; texte seulement pour les erreurs)
+        run: |
+          q="select m.created_at, c.coach, c.brief, m.role, m.status, m.model, m.automatic, char_length(m.content) as len, case when m.status <> 'complete' and m.role = 'assistant' then left(m.content, 200) end as erreur from public.coach_messages m join public.coach_conversations c on c.id = m.conversation_id where m.created_at > now() - interval '24 hours' order by m.created_at desc limit 60"
+          curl -sS -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
+            -d "$(jq -n --arg q "$q" '{query: $q}')" | jq -r '.[]? | [.created_at, .coach, .brief, .role, .status, .model, .automatic, .len, .erreur] | map(tostring) | join(" | ")' || true
+          q2="select created_at, coach, model, requests, input_tokens, output_tokens, outcome from public.ai_usage where created_at > now() - interval '24 hours' order by created_at desc limit 40"
+          curl -sS -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
+            -d "$(jq -n --arg q "$q2" '{query: $q}')" | jq -r '.[]? | map(tostring) | join(" | ")' || true
       - name: Usage du coach IA (30 jours)
         run: ./scripts/ai-usage/report.sh
