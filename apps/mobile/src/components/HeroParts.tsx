@@ -48,3 +48,38 @@ export function Initials({ color }: { color?: string }) {
     </Text>
   );
 }
+
+/** Pastille translucide de l'en-tête « Immersif » (navigation entre jours ou semaines). */
+export function HeroPill({
+  label,
+  a11y,
+  onPress,
+  disabled = false,
+  grow = false,
+}: {
+  label: string;
+  a11y: string;
+  onPress: () => void;
+  disabled?: boolean;
+  grow?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
+      accessibilityLiveRegion={grow ? 'polite' : undefined}
+      onPress={onPress}
+      disabled={disabled}
+      className={`h-[40px] items-center justify-center rounded-pill px-s16 active:opacity-80 ${grow ? 'flex-1' : 'w-[48px]'}`}
+      style={{ backgroundColor: `${onHero}2E`, borderWidth: 1, borderColor: `${onHero}66` }}
+    >
+      <Text
+        className="font-bold text-[16px] leading-[20px]"
+        style={{ color: onHero }}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
