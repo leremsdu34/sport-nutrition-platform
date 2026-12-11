@@ -352,6 +352,87 @@ describe('quotas gratuits par modèle', () => {
     expect(urls.map((u) => /models\/(\w+):/.exec(u)![1])).toEqual(['b']);
   });
 
+  it('modèle trop lent : modèle suivant, écarté ensuite ; une réponse longue en flux n’est pas coupée', async () => {
+    const urls: string[] = [];
+    const enc = new TextEncoder();
+    const fetchMock = (async (url: string, init: { signal: AbortSignal }) => {
+      urls.push(url);
+      if (url.includes('models/lent:'))
+        // Ne répond jamais : seul le délai d'attente l'arrête.
+        return new Promise((_r, reject) =>
+          init.signal.addEventListener('abort', () => reject(init.signal.reason)),
+        );
+      // Flux de 4 fragments espacés de 30 ms : plus long que le délai d'attente (40 ms) au
+      // total, mais jamais silencieux plus de 40 ms.
+      const parts = ['Un ', 'deux ', 'trois ', 'quatre'];
+      const body = new ReadableStream<Uint8Array>({
+        async start(c) {
+          for (const [k, t] of parts.entries()) {
+            await new Promise((r) => setTimeout(r, 30));
+            const chunk = {
+              candidates: [
+                {
+                  content: { role: 'model', parts: [{ text: t }] },
+                  ...(k === parts.length - 1 ? { finishReason: 'STOP' } : {}),
+                },
+              ],
+            };
+            c.enqueue(enc.encode(`data: ${JSON.stringify(chunk)}\r\n\r\n`));
+          }
+          c.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }) as unknown as typeof fetch;
+    const req = {
+      system: 'S',
+      messages: [{ role: 'user' as const, text: 'Salut' }],
+      tools: NUTRITION_COACH_TOOLS,
+      effort: 'medium' as const,
+      maxTokens: 1000,
+    };
+    const opts = {
+      model: 'lent',
+      fallbacks: ['vite'],
+      fetch: fetchMock,
+      retryDelayMs: 0,
+      timeoutMs: 40,
+      idleTimeoutMs: 40,
+    };
+    let text = '';
+    const res = await createGeminiModel('k', opts)(req, (t) => (text += t));
+    expect(text).toBe('Un deux trois quatre');
+    expect(res.stopReason).toBe('end_turn');
+    expect(urls.map((u) => /models\/(\w+):/.exec(u)![1])).toEqual(['lent', 'vite']);
+    urls.length = 0;
+    await createGeminiModel('k', opts)(req, () => undefined);
+    expect(urls.map((u) => /models\/(\w+):/.exec(u)![1])).toEqual(['vite']);
+  });
+
+  it('flux silencieux trop longtemps : erreur propre', async () => {
+    const fetchMock = (async (_u: string, init: { signal: AbortSignal }) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          init.signal.addEventListener('abort', () => c.error(init.signal.reason));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }) as unknown as typeof fetch;
+    const m = createGeminiModel('k', { fetch: fetchMock, idleTimeoutMs: 30, retryDelayMs: 0 });
+    await expect(
+      m(
+        {
+          system: 'S',
+          messages: [{ role: 'user', text: 'Salut' }],
+          tools: NUTRITION_COACH_TOOLS,
+          effort: 'medium',
+          maxTokens: 1000,
+        },
+        () => undefined,
+      ),
+    ).rejects.toThrow(/flux interrompu/);
+  });
+
   it('réflexion sans plafond quand thinkingBudget vaut null', async () => {
     const bodies: { generationConfig: Record<string, unknown> }[] = [];
     const fetchMock = (async (_u: string, init: { body: string }) => {
