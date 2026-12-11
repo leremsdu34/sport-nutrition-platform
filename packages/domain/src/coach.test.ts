@@ -95,7 +95,7 @@ describe('bilan automatique de la semaine', () => {
 
 const briefsSql = readFileSync(
   fileURLToPath(
-    new URL('../../../supabase/migrations/20261222090000_coach_day_brief.sql', import.meta.url),
+    new URL('../../../supabase/migrations/20261223090000_coach_day_brief.sql', import.meta.url),
   ),
   'utf8',
 );
