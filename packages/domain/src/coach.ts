@@ -368,11 +368,6 @@ export function briefMaxPerDay(brief: CoachBrief): number {
         ? SESSION_ANALYSIS_MAX_PER_DAY
         : COACH_BRIEF_MAX_WITH_RELAUNCH;
 }
-/**
- * Pause après la dernière saisie avant l'analyse automatique du repas : le temps de noter
- * tous les aliments d'un repas, pour une seule analyse.
- */
-export const MEAL_BRIEF_QUIET_MS = 45_000;
 /** Délai minimal entre deux actualisations automatiques d'une même synthèse. */
 export const COACH_BRIEF_REFRESH_MIN_MS = 2 * 60 * 60_000;
 
@@ -464,23 +459,35 @@ export function briefRefreshDue(input: {
 }
 
 /**
- * Coach repas : relancer l'analyse ? Aucune version aujourd'hui, ou une saisie (création ou
- * modification) plus récente que la dernière analyse, après la pause MEAL_BRIEF_QUIET_MS,
- * sous la limite du jour.
+ * Analyse des repas automatique : une seule fois par jour, à 20 h 30 (heure de l'appareil), une
+ * fois le repas du soir noté (demande de Remi du 11/12/2026 : plus d'analyse après chaque
+ * saisie). Le reste de la journée, l'analyse se fait à la demande.
+ */
+export const EVENING_MEAL_BRIEF_AT = { hour: 20, minute: 30 } as const;
+
+/** Heure (ms) de l'analyse du soir le jour de `now`, en heure locale. */
+export function eveningMealBriefTime(now: number): number {
+  const d = new Date(now);
+  d.setHours(EVENING_MEAL_BRIEF_AT.hour, EVENING_MEAL_BRIEF_AT.minute, 0, 0);
+  return d.getTime();
+}
+
+/**
+ * Coach repas : lancer l'analyse du soir ? Après 20 h 30, au moins un repas noté aujourd'hui,
+ * aucune analyse faite depuis 20 h 30, sous la limite du jour.
  */
 export function mealBriefDue(input: {
   versions: number;
   /** Date (ISO) de la dernière analyse réussie. */
   analyzedAt: string | null;
-  /** Dernière saisie du jour créée ou modifiée (ISO). */
-  lastEntryAt: string | null;
+  /** Nombre d'aliments notés aujourd'hui. */
+  entries: number;
   now: number;
 }): boolean {
-  if (input.versions === 0) return true;
+  const at = eveningMealBriefTime(input.now);
+  if (input.now < at || input.entries === 0) return false;
   if (input.versions >= MEAL_BRIEF_MAX_PER_DAY) return false;
-  if (!input.lastEntryAt || !input.analyzedAt || input.lastEntryAt <= input.analyzedAt)
-    return false;
-  return input.now - Date.parse(input.lastEntryAt) >= MEAL_BRIEF_QUIET_MS;
+  return !input.analyzedAt || Date.parse(input.analyzedAt) < at;
 }
 
 // ---------- Limites d'usage du coach ----------

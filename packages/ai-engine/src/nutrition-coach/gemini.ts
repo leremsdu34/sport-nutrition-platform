@@ -225,7 +225,7 @@ export function createGeminiModel(
   const turnBudget = opts.turnBudgetMs ?? TURN_BUDGET_MS;
   // Attente cumulée des modèles qui n'ont pas répondu, sur tout le tour (plusieurs appels).
   let waited = 0;
-  return async (req, onText) => {
+  const callModel: ModelCall = async (req, onText) => {
     const body = {
       // Partie stable d'abord (prompt, outils, profil et mémoire), contexte du tour en dernier :
       // le cache implicite de Gemini réutilise ce préfixe d'un appel à l'autre.
@@ -244,6 +244,7 @@ export function createGeminiModel(
           })),
         },
       ],
+      ...(req.noTools ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
       generationConfig: {
         maxOutputTokens: req.maxTokens,
         ...(req.effort === 'medium' && thinking && budget !== null
@@ -317,15 +318,21 @@ export function createGeminiModel(
         if (res.status !== 503 && res.status !== 500) break;
         if (attempt === 0 && delay) await new Promise((r) => setTimeout(r, delay));
       }
-      const passing = failure && [429, 404, 500, 503, 504].includes(failure.status);
+      // 400 propre à un modèle (réglage ou limite qu'il n'accepte pas) : le suivant peut
+      // répondre ; le dernier modèle renvoie l'erreur.
+      const passing =
+        failure &&
+        ([429, 404, 500, 503, 504].includes(failure.status) ||
+          (failure.status === 400 && i < chain.length - 1));
       if (!passing) break;
-      console.warn('gemini fallback', model, failure?.status);
+      console.warn('gemini fallback', model, failure?.status, failure?.detail.slice(0, 160));
     }
     if (!res || !res.ok || failure) {
       const f = failure ?? { status: 500, detail: '' };
       throw new ModelError(`Gemini ${f.status}${f.detail ? ` : ${f.detail}` : ''}`, f.status);
     }
     const parts: GeminiPart[] = [];
+    let emitted = false;
     let n = 0;
     const blocks: AssistantBlock[] = [];
     const take = (chunk: GeminiResponse) => {
@@ -343,6 +350,7 @@ export function createGeminiModel(
           const last = blocks[blocks.length - 1];
           if (last?.type === 'text') last.text += p.text;
           else blocks.push({ type: 'text', text: p.text });
+          emitted = true;
           onText(p.text);
         }
       }
@@ -378,9 +386,21 @@ export function createGeminiModel(
       if (stream && !reason && !blocks.some((b) => b.type === 'tool_use'))
         throw new ModelError('Gemini flux incomplet', 504);
     } catch (e) {
-      if (e instanceof ModelError) throw e;
+      const err =
+        e instanceof ModelError
+          ? e
+          : new ModelError(`Gemini flux interrompu : ${e instanceof Error ? e.message : e}`, 504);
+      // Rien n'a encore été montré : le modèle suivant reprend la demande (surcharge en cours
+      // de flux), et celui-ci est écarté quelques minutes.
+      if (!emitted && current < chain.length - 1) {
+        clearTimeout(timer);
+        exhausted.set(model, Date.now() + QUOTA_PAUSE_MS);
+        console.warn('gemini fallback', model, 'flux', err.message.slice(0, 120));
+        current += 1;
+        return callModel(req, onText);
+      }
       // Flux coupé (délai, réseau) : le tour échoue proprement.
-      throw new ModelError(`Gemini flux interrompu : ${e instanceof Error ? e.message : e}`, 504);
+      throw err;
     } finally {
       clearTimeout(timer);
     }
@@ -408,4 +428,5 @@ export function createGeminiModel(
       },
     };
   };
+  return callModel;
 }

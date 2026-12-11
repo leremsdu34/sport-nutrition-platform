@@ -9,6 +9,9 @@ on:
       cases:
         description: Cas réels à lancer (identifiants séparés par des virgules)
         default: lecture-reste-jour,sport-seance-du-jour
+      route:
+        description: Chaîne de modèles d'une priorité (1 séances, 2 repas, 3 bilans), vide = COACH_MODEL
+        default: ''
       usage:
         description: Mesure de l'usage IA sur 30 jours (agrégats seulement) au lieu du diagnostic
         type: choice
@@ -33,7 +36,7 @@ jobs:
         run: |
           start=$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)
           sql="select timestamp, event_message from function_logs where regexp_contains(event_message, 'coach (turn|persist|conversation)|Gemini|Error') order by timestamp desc limit 30"
-          curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" \
+          curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
             --data-urlencode "sql=$sql" --data-urlencode "iso_timestamp_start=$start" \
             | jq -r '.result[]? | "\(.timestamp) \(.event_message)"' | cut -c1-400 || true
@@ -63,6 +66,7 @@ jobs:
         env:
           EVAL_ONLY: ${{ inputs.cases || 'lecture-reste-jour,sport-seance-du-jour' }}
           EVAL_BATCH: '1'
+          EVAL_ROUTE: ${{ inputs.route }}
         run: |
           pnpm --filter @tandem/ai-engine eval || true
           jq '{passed,total,runs:[.runs[]|{id,grade,tools,toolErrors,text}]}' packages/ai-engine/eval-report.json || true
@@ -110,7 +114,7 @@ jobs:
           for sql in \
             "select timestamp, event_message from function_logs where regexp_contains(event_message, 'coach|Gemini|gemini|rror|shutdown|limit|timing') order by timestamp desc limit 80" \
             "select timestamp, event_message from function_edge_logs order by timestamp desc limit 60"; do
-            curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" \
+            curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs" \
               -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
               --data-urlencode "sql=$sql" --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" \
               > /tmp/logs.json || true

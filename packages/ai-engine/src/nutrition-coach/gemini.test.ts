@@ -216,7 +216,7 @@ describe('adaptateur Gemini', () => {
     ).rejects.toMatchObject({ status: 503 });
   });
 
-  it('erreur de requête (400) : pas de repli', async () => {
+  it('erreur de requête (400) : modèle suivant, puis erreur au dernier', async () => {
     let calls = 0;
     const m = createGeminiModel('k', {
       retryDelayMs: 0,
@@ -237,7 +237,78 @@ describe('adaptateur Gemini', () => {
         () => undefined,
       ),
     ).rejects.toMatchObject({ status: 400 });
-    expect(calls).toBe(1);
+    // Chaîne par défaut : le modèle principal puis un modèle de repli.
+    expect(calls).toBe(2);
+  });
+
+  it('flux coupé avant tout texte : le modèle suivant reprend la demande', async () => {
+    resetGeminiQuotaMemory();
+    const urls: string[] = [];
+    const fetchMock = (async (url: string) => {
+      urls.push(url);
+      if (url.includes('models/a:'))
+        return new Response(
+          'data: {"candidates":[{"content":{"role":"model","parts":[]}}]}\r\n\r\n',
+          {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          },
+        );
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            { content: { role: 'model', parts: [{ text: 'OK' }] }, finishReason: 'STOP' },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+    let text = '';
+    const res = await createGeminiModel('k', {
+      model: 'a',
+      fallbacks: ['b'],
+      fetch: fetchMock,
+      retryDelayMs: 0,
+    })(
+      {
+        system: 'S',
+        messages: [{ role: 'user' as const, text: 'Salut' }],
+        tools: NUTRITION_COACH_TOOLS,
+        effort: 'medium' as const,
+        maxTokens: 1000,
+      },
+      (t) => (text += t),
+    );
+    expect(text).toBe('OK');
+    expect(res.stopReason).toBe('end_turn');
+    expect(urls.map((u) => /models\/(\w+):/.exec(u)![1])).toEqual(['a', 'b']);
+  });
+
+  it('dernier appel permis : outils interdits (mode NONE)', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchMock = (async (_u: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            { content: { role: 'model', parts: [{ text: 'OK' }] }, finishReason: 'STOP' },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+    await createGeminiModel('k', { fetch: fetchMock, stream: false })(
+      {
+        system: 'S',
+        messages: [{ role: 'user' as const, text: 'Salut' }],
+        tools: NUTRITION_COACH_TOOLS,
+        effort: 'medium' as const,
+        maxTokens: 1000,
+        noTools: true,
+      },
+      () => undefined,
+    );
+    expect(bodies[0]!.toolConfig).toEqual({ functionCallingConfig: { mode: 'NONE' } });
   });
 
   it('diffusion au fil de l’eau : texte par morceaux, contenu brut gardé, usage du dernier morceau', async () => {

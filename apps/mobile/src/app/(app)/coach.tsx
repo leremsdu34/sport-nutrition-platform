@@ -40,6 +40,7 @@ import {
   type Attachment,
   type PendingTurn,
 } from '@/features/coach/hooks';
+import { useAutoGrow } from '@/components/autoGrow';
 import { COACH_AI_PROVIDER } from '@/features/coach/labels';
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { SportScreen } from '@/features/sport/components';
@@ -159,6 +160,8 @@ function Chat({
   const day = useDayBrief();
   const generate = useGenerateBrief();
   const [draft, setDraft] = useState(initialDraft);
+  // Le champ grandit avec le message (jusqu'à environ 12 lignes), puis défile.
+  const grow = useAutoGrow(draft, 44, 300);
   const [history, setHistory] = useState(false);
   const [waitingDay, setWaitingDay] = useState(false);
   // Le fil suit les nouveaux messages tant qu'on est en bas (pas quand on relit plus haut).
@@ -401,14 +404,16 @@ function Chat({
               onChangeText={setDraft}
               onFocus={() => listRef.current?.scrollToEnd({ animated: true })}
               multiline
-              numberOfLines={1}
               maxLength={2000}
+              style={grow.style}
+              scrollEnabled={grow.scrollEnabled}
+              onContentSizeChange={grow.onContentSizeChange}
               returnKeyType="send"
               enterKeyHint="send"
               submitBehavior="submit"
               blurOnSubmit
               onSubmitEditing={() => submit()}
-              className="max-h-[132px] min-h-[44px] flex-1 rounded-[22px] border border-line bg-bg px-s16 py-[11px] font-sans text-body text-ink"
+              className="flex-1 rounded-[22px] border border-line bg-bg px-s16 py-[11px] font-sans text-body text-ink"
             />
             <Pressable
               accessibilityRole="button"

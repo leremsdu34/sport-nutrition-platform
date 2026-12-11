@@ -77,6 +77,7 @@ export function createAnthropicModel(
         ],
         messages: toAnthropic(req.messages),
         tools: req.tools as unknown as BetaToolUnion[],
+        ...(req.noTools ? { tool_choice: { type: 'none' as const } } : {}),
         thinking: { type: 'adaptive' },
         output_config: { effort: req.effort },
         cache_control: { type: 'ephemeral' },

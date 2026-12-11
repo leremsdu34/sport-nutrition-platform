@@ -3360,9 +3360,10 @@ ${prefetched.join("\n")}` : input.context;
   let model = null;
   let text2 = "";
   let retried = false;
-  const call = async () => {
+  const call = async (last = false) => {
     const res = await input.model(
       {
+        ...last ? { noTools: true } : {},
         system: input.system ?? NUTRITION_COACH_SYSTEM,
         ...stableContext ? { stableContext } : {},
         messages,
@@ -3399,7 +3400,17 @@ ${prefetched.join("\n")}` : input.context;
     version: `${NUMBER_CHECK.id}@${NUMBER_CHECK.version}`
   });
   for (let i = 0; i < maxCalls; i++) {
-    const res = await call();
+    const last = i === maxCalls - 1;
+    if (last && i > 0) {
+      const note = "Tu as lu assez de donn\xE9es : r\xE9ponds maintenant, en entier, avec ce que tu as d\xE9j\xE0 lu, sans appeler d\u2019outil.";
+      const prev = messages[messages.length - 1];
+      if (prev?.role === "system")
+        messages[messages.length - 1] = { role: "system", text: `${prev.text}
+
+${note}` };
+      else messages.push({ role: "system", text: note });
+    }
+    const res = await call(last && i > 0);
     messages.push(res.message);
     if (res.stopReason === "refusal") {
       input.emit({ type: "reset" });
@@ -3441,9 +3452,9 @@ ${prefetched.join("\n")}` : input.context;
       retried = true;
       messages.pop();
       const note = "Ta r\xE9ponse a \xE9t\xE9 coup\xE9e par la limite de longueur : r\xE9\xE9cris-la en entier, sans rappeler d\u2019outil inutile.";
-      const last = messages[messages.length - 1];
-      if (last?.role === "system")
-        messages[messages.length - 1] = { role: "system", text: `${last.text}
+      const last2 = messages[messages.length - 1];
+      if (last2?.role === "system")
+        messages[messages.length - 1] = { role: "system", text: `${last2.text}
 
 ${note}` };
       else messages.push({ role: "system", text: note });
@@ -3459,9 +3470,9 @@ ${note}` };
       retried = true;
       messages.pop();
       const note = `Contr\xF4le des chiffres : ta r\xE9ponse contenait des nombres qui ne viennent d\u2019aucun outil ni du message de l\u2019utilisateur (${check.unsupported.join(", ")}). R\xE9\xE9cris ta r\xE9ponse compl\xE8te : appelle l\u2019outil qui fournit ces valeurs, ou retire-les.`;
-      const last = messages[messages.length - 1];
-      if (last?.role === "system")
-        messages[messages.length - 1] = { role: "system", text: `${last.text}
+      const last2 = messages[messages.length - 1];
+      if (last2?.role === "system")
+        messages[messages.length - 1] = { role: "system", text: `${last2.text}
 
 ${note}` };
       else messages.push({ role: "system", text: note });
@@ -3534,6 +3545,7 @@ function createAnthropicModel(apiKey, opts = {}) {
         ],
         messages: toAnthropic(req.messages),
         tools: req.tools,
+        ...req.noTools ? { tool_choice: { type: "none" } } : {},
         thinking: { type: "adaptive" },
         output_config: { effort: req.effort },
         cache_control: { type: "ephemeral" },
@@ -3681,7 +3693,7 @@ function createGeminiModel(apiKey, opts = {}) {
   const idleMs = opts.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
   const turnBudget = opts.turnBudgetMs ?? TURN_BUDGET_MS;
   let waited = 0;
-  return async (req, onText) => {
+  const callModel = async (req, onText) => {
     const body = {
       // Partie stable d'abord (prompt, outils, profil et mémoire), contexte du tour en dernier :
       // le cache implicite de Gemini réutilise ce préfixe d'un appel à l'autre.
@@ -3698,6 +3710,7 @@ function createGeminiModel(apiKey, opts = {}) {
           }))
         }
       ],
+      ...req.noTools ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } } : {},
       generationConfig: {
         maxOutputTokens: req.maxTokens,
         ...req.effort === "medium" && thinking && budget !== null ? { thinkingConfig: { thinkingBudget: budget } } : {}
@@ -3756,15 +3769,16 @@ function createGeminiModel(apiKey, opts = {}) {
         if (res.status !== 503 && res.status !== 500) break;
         if (attempt === 0 && delay) await new Promise((r) => setTimeout(r, delay));
       }
-      const passing = failure && [429, 404, 500, 503, 504].includes(failure.status);
+      const passing = failure && ([429, 404, 500, 503, 504].includes(failure.status) || failure.status === 400 && i < chain.length - 1);
       if (!passing) break;
-      console.warn("gemini fallback", model, failure?.status);
+      console.warn("gemini fallback", model, failure?.status, failure?.detail.slice(0, 160));
     }
     if (!res || !res.ok || failure) {
       const f = failure ?? { status: 500, detail: "" };
       throw new ModelError(`Gemini ${f.status}${f.detail ? ` : ${f.detail}` : ""}`, f.status);
     }
     const parts = [];
+    let emitted = false;
     let n2 = 0;
     const blocks = [];
     const take = (chunk) => {
@@ -3782,6 +3796,7 @@ function createGeminiModel(apiKey, opts = {}) {
           const last = blocks[blocks.length - 1];
           if (last?.type === "text") last.text += p.text;
           else blocks.push({ type: "text", text: p.text });
+          emitted = true;
           onText(p.text);
         }
       }
@@ -3815,8 +3830,15 @@ function createGeminiModel(apiKey, opts = {}) {
       if (stream && !reason && !blocks.some((b) => b.type === "tool_use"))
         throw new ModelError("Gemini flux incomplet", 504);
     } catch (e) {
-      if (e instanceof ModelError) throw e;
-      throw new ModelError(`Gemini flux interrompu : ${e instanceof Error ? e.message : e}`, 504);
+      const err = e instanceof ModelError ? e : new ModelError(`Gemini flux interrompu : ${e instanceof Error ? e.message : e}`, 504);
+      if (!emitted && current < chain.length - 1) {
+        clearTimeout(timer);
+        exhausted.set(model, Date.now() + QUOTA_PAUSE_MS);
+        console.warn("gemini fallback", model, "flux", err.message.slice(0, 120));
+        current += 1;
+        return callModel(req, onText);
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
     }
@@ -3835,6 +3857,7 @@ function createGeminiModel(apiKey, opts = {}) {
       }
     };
   };
+  return callModel;
 }
 
 // packages/ai-engine/src/nutrition-coach/provider.ts

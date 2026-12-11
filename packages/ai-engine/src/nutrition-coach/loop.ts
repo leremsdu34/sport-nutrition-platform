@@ -55,6 +55,11 @@ export interface ModelRequest {
   tools: readonly ToolDefinition[];
   effort: Effort;
   maxTokens: number;
+  /**
+   * Dernier appel permis du tour : le modèle doit répondre sans appeler d'outil (sinon le tour
+   * se terminait sur « Je n'ai pas pu terminer cette réponse »).
+   */
+  noTools?: boolean;
 }
 
 export interface ModelUsage {
@@ -196,9 +201,10 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
   let text = '';
   let retried = false;
 
-  const call = async () => {
+  const call = async (last = false) => {
     const res = await input.model(
       {
+        ...(last ? { noTools: true } : {}),
         system: input.system ?? NUTRITION_COACH_SYSTEM,
         ...(stableContext ? { stableContext } : {}),
         messages,
@@ -242,7 +248,18 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
   });
 
   for (let i = 0; i < maxCalls; i++) {
-    const res = await call();
+    const last = i === maxCalls - 1;
+    if (last && i > 0) {
+      // Dernier appel : réponse obligatoire avec ce qui a déjà été lu (incident du 11/12/2026,
+      // bilan du jour terminé en erreur après 6 lectures).
+      const note =
+        'Tu as lu assez de données : réponds maintenant, en entier, avec ce que tu as déjà lu, sans appeler d’outil.';
+      const prev = messages[messages.length - 1];
+      if (prev?.role === 'system')
+        messages[messages.length - 1] = { role: 'system', text: `${prev.text}\n\n${note}` };
+      else messages.push({ role: 'system', text: note });
+    }
+    const res = await call(last && i > 0);
     messages.push(res.message);
 
     if (res.stopReason === 'refusal') {
