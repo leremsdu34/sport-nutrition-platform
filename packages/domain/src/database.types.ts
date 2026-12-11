@@ -265,7 +265,7 @@ export interface Database {
         Relationships: [];
       };
       coach_messages: {
-        Row: { id: string; user_id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; status: 'complete' | 'error' | 'refused'; tools_used: string[]; number_check: Json | null; model: string | null; prompt_version: string | null; document_ids: string[]; automatic: boolean; created_at: string };
+        Row: { id: string; user_id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; status: 'complete' | 'error' | 'refused'; tools_used: string[]; number_check: Json | null; model: string | null; prompt_version: string | null; document_ids: string[]; automatic: boolean; activity_id: string | null; created_at: string };
         Insert: never;
         Update: never;
         Relationships: [];
