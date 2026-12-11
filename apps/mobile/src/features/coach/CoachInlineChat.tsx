@@ -1,7 +1,7 @@
 import type { CoachMessageRow } from '@tandem/api-client';
 import { Button, Text } from '@tandem/ui';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
 import { CoachBubble, TypingDots, UserBubble, hhmm } from '@/features/coach/ChatBubbles';
@@ -23,7 +23,6 @@ export function CoachInlineChat({
   chat,
   conversationId,
   since = null,
-  quickQuestions,
   placeholder,
   send,
   variant,
@@ -32,7 +31,8 @@ export function CoachInlineChat({
   chat: ReturnType<typeof useCoachChat>;
   conversationId: string | null;
   since?: string | null;
-  quickQuestions: readonly string[];
+  /** Plus affichées (demande de Remi du 11/12/2026 : pas de questions suggérées). */
+  quickQuestions?: readonly string[];
   placeholder: string;
   /** Envoi d'une question (écran et journée fixés par la carte). */
   send: (question: string) => Promise<boolean>;
@@ -112,23 +112,6 @@ export function CoachInlineChat({
         <ProposalCard key={p.id} p={p} />
       ))}
 
-      <View className="flex-row flex-wrap gap-s8">
-        {quickQuestions.map((q) => (
-          <Pressable
-            key={q}
-            accessibilityRole="button"
-            accessibilityHint="Pose cette question au coach."
-            accessibilityState={{ disabled: chat.busy }}
-            disabled={chat.busy}
-            onPress={() => void ask(q)}
-            className={`min-h-touch justify-center rounded-control bg-surface-2 px-s12 py-s8 ${
-              chat.busy ? 'opacity-50' : 'active:opacity-80'
-            }`}
-          >
-            <Text variant="caption">{q}</Text>
-          </Pressable>
-        ))}
-      </View>
       <TextField
         label="Échange avec ton coach"
         value={question}

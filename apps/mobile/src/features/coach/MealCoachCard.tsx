@@ -30,15 +30,6 @@ export function MealCoachCard({ date }: { date: string }) {
   return date === today ? <TodayMealCoach today={today} /> : <DayCoach key={date} date={date} />;
 }
 
-const QUICK_QUESTIONS = [
-  'Que manger à mon prochain repas ?',
-  'Propose-moi une variante de mon prochain repas.',
-] as const;
-const PAST_QUESTIONS = [
-  'Mes repas étaient-ils adaptés à ma séance ?',
-  'Que changer pour une journée comme celle-ci ?',
-] as const;
-
 const DAY_REVIEW_MESSAGE = 'Fais-moi le bilan de ma journée.';
 
 /** Texte du coach pour la carte (conservé pour les tests et l'Accueil). */
@@ -228,7 +219,6 @@ function TodayMealCoachBody({ today }: { today: string }) {
         chat={chat}
         conversationId={shownConversation}
         since={analysis?.created_at ?? null}
-        quickQuestions={QUICK_QUESTIONS}
         placeholder="Par quoi remplacer le riz ce soir ?"
         send={(q) => send(q)}
         variant="nutrition"
@@ -291,7 +281,6 @@ function DayCoachBody({ date }: { date: string }) {
       <CoachInlineChat
         chat={chat}
         conversationId={chat.conversationId ?? conversationId}
-        quickQuestions={PAST_QUESTIONS}
         placeholder="Mon dîner était-il assez riche en glucides ?"
         send={(q) => send(q)}
         variant="nutrition"
