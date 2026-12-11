@@ -381,24 +381,27 @@ var COACH_TOOL_LABELS = {
 function autoReviewWeek(today, weekStartsOn) {
   return addDays(startOfWeek(today, weekStartsOn), -7);
 }
-var COACH_BRIEFS = ["form", "training", "nutrition", "meal"];
+var COACH_BRIEFS = ["form", "training", "nutrition", "meal", "day"];
 var COACH_BRIEF_COACH = {
   form: "sport",
   training: "sport",
   nutrition: "nutrition",
-  meal: "nutrition"
+  meal: "nutrition",
+  day: "global"
 };
 var COACH_BRIEF_MAX_WITH_RELAUNCH = 8;
+var DAY_BRIEF_MAX_PER_DAY = 3;
 var MEAL_BRIEF_MAX_PER_DAY = 12;
 function briefMaxPerDay(brief) {
-  return brief === "meal" ? MEAL_BRIEF_MAX_PER_DAY : COACH_BRIEF_MAX_WITH_RELAUNCH;
+  return brief === "meal" ? MEAL_BRIEF_MAX_PER_DAY : brief === "day" ? DAY_BRIEF_MAX_PER_DAY : COACH_BRIEF_MAX_WITH_RELAUNCH;
 }
 var COACH_BRIEF_REFRESH_MIN_MS = 2 * 60 * 6e4;
 var BRIEF_TITLES = {
   form: "\xC9tat de forme",
   training: "Bilan entra\xEEnement",
   nutrition: "Bilan alimentation",
-  meal: "Coach repas"
+  meal: "Coach repas",
+  day: "Bilan du jour"
 };
 function coachBriefTitle(brief, date2) {
   const d = /* @__PURE__ */ new Date(`${date2}T12:00:00Z`);
@@ -409,6 +412,15 @@ function coachDayTitle(date2) {
   const d = /* @__PURE__ */ new Date(`${date2}T12:00:00Z`);
   const day = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
   return `Journ\xE9e du ${day}`;
+}
+var COACH_LIMITS = {
+  dailyMessages: 40,
+  monthlyTokens: 15e6
+};
+function renewalLabel(now) {
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const month = next.toLocaleDateString("fr-FR", { month: "long", timeZone: "UTC" });
+  return `1er ${month}`;
 }
 
 // packages/domain/src/meal-photo.ts
@@ -3533,6 +3545,7 @@ function createAnthropicModel(apiKey, opts = {}) {
 // packages/ai-engine/src/nutrition-coach/gemini.ts
 var GEMINI_COACH_MODEL = "gemini-flash-latest";
 var GEMINI_FALLBACK_MODELS = ["gemini-flash-lite-latest"];
+var GEMINI_THINKING_BUDGET = { medium: 1024 };
 var CALL_TIMEOUT_MS = 4e4;
 var BASE = "https://generativelanguage.googleapis.com/v1beta";
 function toGeminiSchema(s) {
@@ -3635,6 +3648,7 @@ function createGeminiModel(apiKey, opts = {}) {
   const delay = opts.retryDelayMs ?? 800;
   const stream = opts.stream ?? true;
   let current = 0;
+  let thinking = opts.thinking ?? true;
   return async (req, onText) => {
     const body = {
       // Partie stable d'abord (prompt, outils, profil et mémoire), contexte du tour en dernier :
@@ -3652,7 +3666,10 @@ function createGeminiModel(apiKey, opts = {}) {
           }))
         }
       ],
-      generationConfig: { maxOutputTokens: req.maxTokens }
+      generationConfig: {
+        maxOutputTokens: req.maxTokens,
+        ...req.effort === "medium" && thinking ? { thinkingConfig: { thinkingBudget: GEMINI_THINKING_BUDGET.medium } } : {}
+      }
     };
     let res = null;
     let failure = null;
@@ -3684,6 +3701,12 @@ function createGeminiModel(apiKey, opts = {}) {
         } catch {
         }
         failure = { status: res.status, detail };
+        if (res.status === 400 && /thinking/i.test(detail) && body.generationConfig.thinkingConfig) {
+          delete body.generationConfig.thinkingConfig;
+          thinking = false;
+          attempt -= 1;
+          continue;
+        }
         if (res.status !== 503 && res.status !== 500) break;
         if (attempt === 0 && delay) await new Promise((r) => setTimeout(r, delay));
       }
@@ -8109,8 +8132,8 @@ function allowOriginHeader(origin2, allowed) {
 
 // packages/ai-engine/src/nutrition-coach/handler.ts
 var COACH_DEFAULT_LIMITS = {
-  dailyMessages: 40,
-  monthlyTokens: 3e6,
+  dailyMessages: COACH_LIMITS.dailyMessages,
+  monthlyTokens: COACH_LIMITS.monthlyTokens,
   historyMessages: 20,
   retentionMonths: 12
 };
@@ -8187,7 +8210,18 @@ var MEAL_BRIEF_INSTRUCTIONS = [
   "Tous les repas sont not\xE9s (next_meal vaut null) : remplace la partie 2 par une phrase de bilan de la journ\xE9e (\xE9nergie et prot\xE9ines par rapport \xE0 l\u2019objectif) et un petit-d\xE9jeuner pr\xE9cis pour demain, avec quantit\xE9s.",
   "Interdits : tout conseil sans aliment ni quantit\xE9 (\xAB mange \xE9quilibr\xE9 \xBB, \xAB pense aux l\xE9gumes \xBB, \xAB hydrate-toi bien \xBB) ; tout reproche ; toute carte de proposition ; toute question \xE0 la fin."
 ].join("\n");
+var DAY_BRIEF_INSTRUCTIONS = [
+  "Bilan du jour, pr\xE9par\xE9 automatiquement par l\u2019app une seule fois par jour et affich\xE9 \xE0 l\u2019Accueil en trois cartes (Forme, Entra\xEEnement, Alimentation). get_recovery_data, get_training_status et get_meal_analysis du jour sont d\xE9j\xE0 lus : appuie-toi d\u2019abord sur eux. Si rien n\u2019est encore not\xE9 aujourd\u2019hui, lis get_meal_analysis de la veille (date d\u2019hier) pour juger l\u2019alimentation d\u2019hier. N\u2019appelle get_training_calendar que s\u2019il te manque une s\xE9ance des 7 derniers jours ou des 2 prochains.",
+  "\xC9cris exactement, en texte simple (pas de gras, pas de titre Markdown) :",
+  "Une premi\xE8re ligne : le verdict du jour en une phrase.",
+  "\xAB Forme : \xBB puis 2 phrases au plus : sommeil, FC de repos et VFC mesur\xE9s, compar\xE9s aux r\xE9f\xE9rences personnelles de l\u2019utilisateur (jamais \xE0 une norme), et ce que cela permet aujourd\u2019hui. Sans mesure r\xE9cente, dis-le et base-toi sur la charge. Ne demande pas de questionnaire de ressenti.",
+  "\xAB Entra\xEEnement : \xBB puis 2 phrases au plus : charge r\xE9cente par rapport \xE0 l\u2019habituelle (get_training_status), la s\xE9ance du jour (type, heure, dur\xE9e en heures et minutes, \xAB 1 h 03 \xBB) et si elle reste adapt\xE9e ou s\u2019il vaut mieux l\u2019all\xE9ger, et ce qui vient ensuite. Sans s\xE9ance pr\xE9vue, dis-le.",
+  "\xAB Alimentation : \xBB puis une phrase sur la veille (ou le d\xE9but de journ\xE9e) par rapport aux objectifs (\xE9nergie, prot\xE9ines, glucides, avec les chiffres de l\u2019outil) et ce que la journ\xE9e demande (type de journ\xE9e, s\xE9ance), puis 2 ou 3 lignes qui commencent par \xAB - \xBB, chacune avec le prochain repas, un aliment pr\xE9cis et sa quantit\xE9 en grammes (\xAB - Au d\xE9jeuner, 150 g de riz cuit et 120 g de blanc de poulet \xBB) ; pars du plan alimentaire et des aliments habituels ; v\xE9rifie un total avec calculate_nutrition_summary avant de le citer.",
+  "Interdits : tout conseil sans aliment ni quantit\xE9, tout reproche, toute carte de proposition, toute question \xE0 la fin. Si un changement de programme ou d\u2019objectif para\xEEt utile, dis-le en une phrase et invite \xE0 en parler avec toi."
+].join("\n");
+var DAY_BRIEF_PREFETCH = ["get_recovery_data", "get_training_status", "get_meal_analysis"];
 var BRIEF_INSTRUCTIONS = {
+  day: DAY_BRIEF_INSTRUCTIONS,
   form: "Synth\xE8se de l\u2019\xE9tat de forme du jour, pr\xE9par\xE9e automatiquement par l\u2019app. Lis get_recovery_data (sommeil des derni\xE8res nuits, FC de repos, VFC et pas mesur\xE9s par la montre via Health Connect, compar\xE9s \xE0 leurs r\xE9f\xE9rences), get_training_status (charge r\xE9cente et habituelle) et get_training_calendar sur les 7 derniers jours et les 2 prochains (s\xE9ances faites et pr\xE9vues). Rapproche la r\xE9cup\xE9ration mesur\xE9e des s\xE9ances pass\xE9es et de celles pr\xE9vues aujourd\u2019hui et demain : dis si la s\xE9ance du jour reste adapt\xE9e (intensit\xE9, dur\xE9e) ou s\u2019il vaut mieux l\u2019all\xE9ger. Sans mesure de sommeil ni de r\xE9cup\xE9ration r\xE9cente, dis-le simplement et base-toi sur la charge. Il n\u2019y a plus de questionnaire de ressenti : ne le demande pas.",
   training: "Bilan entra\xEEnement du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. R\xE9sume la r\xE9gularit\xE9 et la charge (pr\xE9vu / r\xE9alis\xE9, s\xE9ances import\xE9es de la montre comprises), signale une s\xE9ance sans effort not\xE9, puis donne la prochaine s\xE9ance et une piste concr\xE8te. Le premier jour de la semaine, fais aussi le point sur la semaine \xE9coul\xE9e.",
   meal: MEAL_BRIEF_INSTRUCTIONS,
@@ -8199,6 +8233,12 @@ function briefContext(brief, today, refresh, time = null) {
       `${MEAL_BRIEF_INSTRUCTIONS}
 (L\u2019utilisateur ne l\u2019a pas tap\xE9 ; jour : ${today}${time ? `, heure locale : ${time}` : ""}.)`,
       refresh ? "Actualisation : une saisie vient d\u2019\xEAtre faite depuis ton analyse pr\xE9c\xE9dente. Analyse le repas qui vient d\u2019\xEAtre not\xE9, sans r\xE9p\xE9ter l\u2019analyse pr\xE9c\xE9dente." : ""
+    ].filter(Boolean).join("\n");
+  if (brief === "day")
+    return [
+      `${DAY_BRIEF_INSTRUCTIONS}
+(Jour : ${today}${time ? `, heure locale : ${time}` : ""}.)`,
+      refresh ? "Nouvelle version demand\xE9e par l\u2019utilisateur : relis les outils et donne le bilan complet \xE0 jour, en disant en une demi-phrase ce qui a chang\xE9." : ""
     ].filter(Boolean).join("\n");
   return [
     `${BRIEF_INSTRUCTIONS[brief]} (l\u2019utilisateur ne l\u2019a pas tap\xE9 ; jour : ${today}).`,
@@ -8373,7 +8413,13 @@ function createCoachHandler(deps, spec) {
     };
   };
   const fail = (req, status, code, details) => new Response(
-    JSON.stringify({ error: { code, message: MESSAGES[code], ...details ? { details } : {} } }),
+    JSON.stringify({
+      error: {
+        code,
+        message: code === "MONTHLY_LIMIT" ? `La limite mensuelle du coach est atteinte. Elle se renouvelle le ${renewalLabel(now())}.` : MESSAGES[code],
+        ...details ? { details } : {}
+      }
+    }),
     {
       status,
       headers: { ...cors(req), "Content-Type": "application/json" }
@@ -8402,21 +8448,29 @@ function createCoachHandler(deps, spec) {
     } catch {
       return fail(req, 400, "VALIDATION_ERROR");
     }
-    const { data: consent } = await client.rpc("has_consent", { p_type: "ai_coach" });
-    if (consent !== true) return fail(req, 403, "CONSENT_REQUIRED");
-    if (env.disabled || !env.apiKey) return fail(req, 503, "COACH_UNAVAILABLE");
+    const started = Date.now();
     const service = serviceClient();
     const at = now();
     const dayStart = new Date(
       Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())
     ).toISOString();
     const monthStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
-    const { count: todayCount } = await service.from("coach_messages").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("role", "user").gte("created_at", dayStart);
+    const [{ data: consent }, { count: todayCount }, { data: usageRows }, { data: profile }] = await Promise.all([
+      client.rpc("has_consent", { p_type: "ai_coach" }),
+      service.from("coach_messages").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("role", "user").gte("created_at", dayStart),
+      service.from("ai_usage").select("input_tokens, output_tokens").eq("user_id", userId).gte("created_at", monthStart),
+      client.from("user_profiles").select("timezone").eq("user_id", userId).maybeSingle()
+    ]);
+    if (consent !== true) return fail(req, 403, "CONSENT_REQUIRED");
+    if (env.disabled || !env.apiKey) return fail(req, 503, "COACH_UNAVAILABLE");
     if ((todayCount ?? 0) >= env.dailyMessageLimit) return fail(req, 429, "DAILY_LIMIT");
-    const { data: usageRows } = await service.from("ai_usage").select("input_tokens, output_tokens").eq("user_id", userId).gte("created_at", monthStart);
     const monthTokens = (usageRows ?? []).reduce((s, r) => s + r.input_tokens + r.output_tokens, 0);
-    if (monthTokens >= env.monthlyTokenLimit) return fail(req, 429, "MONTHLY_LIMIT");
-    const { data: profile } = await client.from("user_profiles").select("timezone").eq("user_id", userId).maybeSingle();
+    if (monthTokens >= env.monthlyTokenLimit)
+      return fail(req, 429, "MONTHLY_LIMIT", {
+        month_tokens: monthTokens,
+        monthly_limit: env.monthlyTokenLimit,
+        renews: renewalLabel(at)
+      });
     const timeZone = profile?.timezone ?? "Europe/Paris";
     const today = localDate(at, timeZone);
     const time = localTime2(at, timeZone);
@@ -8475,13 +8529,15 @@ function createCoachHandler(deps, spec) {
       conversationId = conv.id;
     }
     const convId = conversationId;
-    const { data: past } = await service.from("coach_messages").select("role, content").eq("conversation_id", convId).eq("status", "complete").order("created_at", { ascending: false }).limit(COACH_DEFAULT_LIMITS.historyMessages);
+    const documentIds = [...new Set(body.document_ids ?? [])];
+    const [{ data: past }, { data: docs }] = await Promise.all([
+      service.from("coach_messages").select("role, content").eq("conversation_id", convId).eq("status", "complete").order("created_at", { ascending: false }).limit(COACH_DEFAULT_LIMITS.historyMessages),
+      documentIds.length ? client.from("coach_documents").select("id, conversation_id").in("id", documentIds) : Promise.resolve({ data: [] })
+    ]);
     const history = alternate(
       (past ?? []).reverse()
     );
-    const documentIds = [...new Set(body.document_ids ?? [])];
     if (documentIds.length) {
-      const { data: docs } = await client.from("coach_documents").select("id, conversation_id").in("id", documentIds);
       const usable = (docs ?? []).filter(
         (d) => d.conversation_id === null || d.conversation_id === convId
       );
@@ -8489,23 +8545,25 @@ function createCoachHandler(deps, spec) {
         return fail(req, 400, "VALIDATION_ERROR", ["document_ids"]);
       await service.from("coach_documents").update({ conversation_id: convId }).eq("user_id", userId).in("id", documentIds);
     }
-    await service.from("coach_messages").insert({
-      user_id: userId,
-      conversation_id: convId,
-      role: "user",
-      content: body.message,
-      status: "complete",
-      document_ids: documentIds,
-      automatic: body.automatic === true
-    });
-    const { data: convDocs } = await service.from("coach_documents").select("name, kind, title, content, truncated, created_at").eq("conversation_id", convId).order("created_at", { ascending: false }).limit(COACH_DOCUMENT_MAX_PER_MESSAGE);
-    const documentsBlock = documentsContext(convDocs ?? []);
-    const autoBlock = brief ? briefContext(brief, today, history.length > 0, time) : autoWeek ? `Bilan pr\xE9par\xE9 automatiquement par l\u2019app (l\u2019utilisateur ne l\u2019a pas tap\xE9) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette p\xE9riode-l\xE0 (pas les 7 derniers jours). Commence par une phrase qui dit que c\u2019est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concr\xE8te pour la semaine qui vient.` : "";
     const proposalCols = "coach, kind, status, title, created_at, decided_at";
-    const { data: ownProposals } = await service.from("coach_proposals").select(proposalCols).eq("user_id", userId).eq("conversation_id", convId).order("created_at", { ascending: false }).limit(PROPOSAL_CONTEXT.conversation);
     const since = new Date(at);
     since.setUTCDate(since.getUTCDate() - PROPOSAL_CONTEXT.otherCoachDays);
-    const { data: otherProposals } = await service.from("coach_proposals").select(proposalCols).eq("user_id", userId).neq("coach", spec.kind).eq("status", "accepted").gte("decided_at", since.toISOString()).order("decided_at", { ascending: false }).limit(PROPOSAL_CONTEXT.otherCoach);
+    const [, { data: convDocs }, { data: ownProposals }, { data: otherProposals }] = await Promise.all([
+      service.from("coach_messages").insert({
+        user_id: userId,
+        conversation_id: convId,
+        role: "user",
+        content: body.message,
+        status: "complete",
+        document_ids: documentIds,
+        automatic: body.automatic === true
+      }),
+      service.from("coach_documents").select("name, kind, title, content, truncated, created_at").eq("conversation_id", convId).order("created_at", { ascending: false }).limit(COACH_DOCUMENT_MAX_PER_MESSAGE),
+      service.from("coach_proposals").select(proposalCols).eq("user_id", userId).eq("conversation_id", convId).order("created_at", { ascending: false }).limit(PROPOSAL_CONTEXT.conversation),
+      service.from("coach_proposals").select(proposalCols).eq("user_id", userId).neq("coach", spec.kind).eq("status", "accepted").gte("decided_at", since.toISOString()).order("decided_at", { ascending: false }).limit(PROPOSAL_CONTEXT.otherCoach)
+    ]);
+    const documentsBlock = documentsContext(convDocs ?? []);
+    const autoBlock = brief ? briefContext(brief, today, history.length > 0, time) : autoWeek ? `Bilan pr\xE9par\xE9 automatiquement par l\u2019app (l\u2019utilisateur ne l\u2019a pas tap\xE9) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette p\xE9riode-l\xE0 (pas les 7 derniers jours). Commence par une phrase qui dit que c\u2019est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concr\xE8te pour la semaine qui vient.` : "";
     const proposalsBlock = proposalsContext(
       spec.kind,
       (ownProposals ?? []).slice().reverse(),
@@ -8545,6 +8603,7 @@ function createCoachHandler(deps, spec) {
 
 `));
         emit({ type: "conversation", conversationId: convId });
+        const modelStart = Date.now();
         let result2 = null;
         let upstream = "UPSTREAM_ERROR";
         try {
@@ -8555,10 +8614,14 @@ function createCoachHandler(deps, spec) {
             tools: brief || autoWeek ? automaticTools(spec.tools) : spec.tools,
             numberGuard: spec.numberGuard ?? "nutrition",
             sessionTools: spec.sessionTools ?? [],
-            // Coach repas : l'analyse des repas du jour est jointe d'office.
+            // Coach repas : l'analyse des repas du jour est jointe d'office ; bilan du jour :
+            // forme, charge et repas lus d'avance (un seul appel au modèle le plus souvent).
             prefetch: [
-              ...spec.prefetch ?? [],
-              ...(mealConversation || focusDay || dayReview) && !spec.prefetch?.includes("get_meal_analysis") ? ["get_meal_analysis"] : []
+              .../* @__PURE__ */ new Set([
+                ...spec.prefetch ?? [],
+                ...mealConversation || focusDay || dayReview ? ["get_meal_analysis"] : [],
+                ...brief === "day" || body.preset === "daily_review" && spec.reviewPrefetch ? spec.reviewPrefetch ?? DAY_BRIEF_PREFETCH : []
+              ])
             ],
             history,
             userMessage: body.message,
@@ -8578,8 +8641,9 @@ function createCoachHandler(deps, spec) {
           if (e instanceof ModelError && e.status === 429) upstream = "DAILY_LIMIT";
           console.error("coach turn failed", e instanceof Error ? e.message : e);
         }
+        const status = result2?.status ?? "error";
+        const modelDone = Date.now();
         try {
-          const status = result2?.status ?? "error";
           const { data: msg } = await service.from("coach_messages").insert({
             user_id: userId,
             conversation_id: convId,
@@ -8593,38 +8657,13 @@ function createCoachHandler(deps, spec) {
             automatic: body.automatic === true
           }).select("id").single();
           const messageId = msg?.id ?? "";
-          if (result2?.proposals.length && messageId) {
-            await service.from("coach_proposals").update({ message_id: messageId }).in(
+          await Promise.all([
+            result2?.proposals.length && messageId ? service.from("coach_proposals").update({ message_id: messageId }).in(
               "id",
               result2.proposals.map((p) => p.id)
-            );
-          }
-          await service.from("coach_conversations").update({ last_message_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", convId);
-          await service.from("ai_usage").insert({
-            user_id: userId,
-            conversation_id: convId,
-            coach: spec.kind,
-            model: (result2?.model ?? "unknown").slice(0, 64),
-            prompt_version: spec.prompt.version,
-            requests: result2?.usage.requests ?? 0,
-            input_tokens: result2?.usage.input ?? 0,
-            output_tokens: result2?.usage.output ?? 0,
-            cache_read_tokens: result2?.usage.cacheRead ?? 0,
-            cache_creation_tokens: result2?.usage.cacheCreation ?? 0,
-            outcome: status
-          });
-          if (result2?.toolsUsed.length) {
-            await service.from("audit_logs").insert({
-              user_id: userId,
-              actor: `coach.${spec.kind}`,
-              action: "coach.data_read",
-              target: convId,
-              metadata: { tools: result2.toolsUsed, prompt_version: spec.prompt.version }
-            });
-          }
-          const cutoff = new Date(at);
-          cutoff.setUTCMonth(cutoff.getUTCMonth() - COACH_DEFAULT_LIMITS.retentionMonths);
-          await service.from("coach_conversations").delete().eq("user_id", userId).lt("last_message_at", cutoff.toISOString());
+            ) : null,
+            service.from("coach_conversations").update({ last_message_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", convId)
+          ]);
           if (!result2 || result2.status === "error") {
             emit({
               type: "error",
@@ -8637,9 +8676,54 @@ function createCoachHandler(deps, spec) {
         } catch (e) {
           console.error("coach persist failed", e instanceof Error ? e.message : e);
           emit({ type: "error", code: "INTERNAL_ERROR", message: MESSAGES.INTERNAL_ERROR });
-        } finally {
-          controller.close();
         }
+        const housekeeping = (async () => {
+          try {
+            await service.from("ai_usage").insert({
+              user_id: userId,
+              conversation_id: convId,
+              coach: spec.kind,
+              model: (result2?.model ?? "unknown").slice(0, 64),
+              prompt_version: spec.prompt.version,
+              requests: result2?.usage.requests ?? 0,
+              input_tokens: result2?.usage.input ?? 0,
+              output_tokens: result2?.usage.output ?? 0,
+              cache_read_tokens: result2?.usage.cacheRead ?? 0,
+              cache_creation_tokens: result2?.usage.cacheCreation ?? 0,
+              outcome: status
+            });
+            if (result2?.toolsUsed.length) {
+              await service.from("audit_logs").insert({
+                user_id: userId,
+                actor: `coach.${spec.kind}`,
+                action: "coach.data_read",
+                target: convId,
+                metadata: { tools: result2.toolsUsed, prompt_version: spec.prompt.version }
+              });
+            }
+            const cutoff = new Date(at);
+            cutoff.setUTCMonth(cutoff.getUTCMonth() - COACH_DEFAULT_LIMITS.retentionMonths);
+            await service.from("coach_conversations").delete().eq("user_id", userId).lt("last_message_at", cutoff.toISOString());
+          } catch (e) {
+            console.error("coach housekeeping failed", e instanceof Error ? e.message : e);
+          }
+          console.log(
+            "coach timing",
+            JSON.stringify({
+              coach: spec.kind,
+              brief,
+              preset: body.preset ?? null,
+              prepare_ms: modelStart - started,
+              model_ms: modelDone - modelStart,
+              total_ms: Date.now() - started,
+              calls: result2?.usage.requests ?? 0,
+              model: result2?.model ?? null
+            })
+          );
+        })();
+        if (deps.waitUntil) deps.waitUntil(housekeeping);
+        else await housekeeping;
+        controller.close();
       }
     });
     return new Response(stream, {
@@ -8876,7 +8960,7 @@ function globalTurnContext(today, req) {
   if (req.screen) lines2.push(`L\u2019utilisateur \xE9crit depuis l\u2019\xE9cran \xAB ${req.screen} \xBB.`);
   if (req.preset === "daily_review") {
     lines2.push(
-      "Bilan du jour demand\xE9 : lis get_meal_analysis (repas, objectifs, type de journ\xE9e, s\xE9ances avec leur heure), get_training_status et get_training_calendar sur aujourd\u2019hui et demain. Relie les repas \xE0 la s\xE9ance du jour (glucides avant, prot\xE9ines et glucides apr\xE8s) et dis si la s\xE9ance reste adapt\xE9e \xE0 la r\xE9cup\xE9ration ; termine par une piste concr\xE8te pour le prochain repas (aliments et grammes) et une pour la prochaine s\xE9ance."
+      "Bilan du jour demand\xE9 : get_meal_analysis (repas, objectifs, type de journ\xE9e, s\xE9ances avec leur heure), get_training_status et get_recovery_data sont d\xE9j\xE0 lus ; lis get_training_calendar seulement s\u2019il te manque une s\xE9ance. Relie les repas \xE0 la s\xE9ance du jour (glucides avant, prot\xE9ines et glucides apr\xE8s) et dis si la s\xE9ance reste adapt\xE9e \xE0 la r\xE9cup\xE9ration ; termine par une piste concr\xE8te pour le prochain repas (aliments et grammes) et une pour la prochaine s\xE9ance."
     );
   } else if (req.preset === "weekly_review") {
     lines2.push(
@@ -8941,6 +9025,8 @@ function createGlobalCoachHandler(deps) {
       "get_session_analysis"
     ],
     prefetch: ["get_user_profile", "get_coach_memory"],
+    // Bilan du jour (bouton ou synthèse de l'Accueil) : forme, charge et repas lus d'avance.
+    reviewPrefetch: DAY_BRIEF_PREFETCH,
     // Séances et repas de la semaine dans le même tour : deux cartes, plus de lectures.
     maxModelCalls: GLOBAL_MAX_MODEL_CALLS
   });

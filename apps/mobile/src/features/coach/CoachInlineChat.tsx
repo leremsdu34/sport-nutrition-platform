@@ -1,51 +1,14 @@
 import type { CoachMessageRow } from '@tandem/api-client';
 import { Button, Text } from '@tandem/ui';
 import { useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
+import { CoachBubble, TypingDots, UserBubble, hhmm } from '@/features/coach/ChatBubbles';
 import { useMessages, useProposals, type useCoachChat } from '@/features/coach/hooks';
 import { ProposalCard } from '@/features/coach/ProposalCard';
 
-/** Texte du coach pour une carte : sans gras ni titres ; « - » devient une ligne à puce. */
-export function coachTextLines(text: string): { bullet: boolean; text: string }[] {
-  return text
-    .replace(/\*\*(.+?)\*\*/g, '$1')
-    .replace(/^#+\s*/gm, '')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      const m = /^[-*•]\s+(.*)$/.exec(l);
-      return m ? { bullet: true, text: m[1] as string } : { bullet: false, text: l };
-    });
-}
-
-/** Texte du coach : lignes et puces ; une ligne « Titre : » seule devient un intertitre. */
-export function CoachText({ text }: { text: string }) {
-  return (
-    <View className="gap-s4">
-      {coachTextLines(text).map((l, i) =>
-        l.bullet ? (
-          <View key={i} className="flex-row gap-s8 pl-s4">
-            <Text variant="body">•</Text>
-            <Text variant="body" className="flex-1">
-              {l.text}
-            </Text>
-          </View>
-        ) : /^[^.!?]{2,30}\s?:$/.test(l.text) ? (
-          <Text key={i} variant="label" className="pt-s4">
-            {l.text}
-          </Text>
-        ) : (
-          <Text key={i} variant="body">
-            {l.text}
-          </Text>
-        ),
-      )}
-    </View>
-  );
-}
+export { CoachText, coachTextLines } from '@/features/coach/ChatBubbles';
 
 /** Messages montrés repliés : les plus récents d'abord visibles, le reste à la demande. */
 const VISIBLE_MESSAGES = 6;
@@ -113,29 +76,27 @@ export function CoachInlineChat({
       ) : null}
       {visible.map((m) =>
         m.role === 'user' ? (
-          <View
-            key={m.id}
-            className="max-w-[92%] self-end rounded-control bg-surface-2 px-s12 py-s8"
-          >
-            <Text variant="body">{m.content}</Text>
-          </View>
+          <UserBubble key={m.id} text={m.content} time={hhmm(m.created_at)} />
         ) : (
-          <CoachText key={m.id} text={m.content} />
+          <CoachBubble key={m.id} text={m.content} time={hhmm(m.created_at)} />
         ),
       )}
       {chat.pending ? (
         <View className="gap-s8" accessibilityLiveRegion="polite">
           {visible.some((m) => m.role === 'user' && m.content === chat.pending?.userText) ? null : (
-            <View className="max-w-[92%] self-end rounded-control bg-surface-2 px-s12 py-s8">
-              <Text variant="body">{chat.pending.userText}</Text>
-            </View>
+            <UserBubble text={chat.pending.userText} />
           )}
-          {chat.pending.text ? <CoachText text={chat.pending.text} /> : null}
-          {chat.pending.status || (!chat.pending.text && !chat.pending.error) ? (
-            <View className="flex-row items-center gap-s8">
-              <ActivityIndicator accessibilityLabel="Réponse en cours" />
-              <Text variant="caption">{chat.pending.status ?? 'Ton coach réfléchit…'}</Text>
-            </View>
+          {chat.pending.text || chat.pending.status || !chat.pending.error ? (
+            <CoachBubble text={chat.pending.text || undefined}>
+              {chat.pending.status || (!chat.pending.text && !chat.pending.error) ? (
+                <View className="gap-s4">
+                  <TypingDots />
+                  {chat.pending.status ? (
+                    <Text variant="caption">{chat.pending.status}</Text>
+                  ) : null}
+                </View>
+              ) : null}
+            </CoachBubble>
           ) : null}
           {chat.pending.error ? (
             <View className="gap-s8">

@@ -1,13 +1,21 @@
 import { CoachRequestError, sendCoachMessage, type DailyBrief } from '@tandem/api-client';
 import {
-  briefRefreshDue,
   COACH_BRIEF_COACH,
   briefMaxPerDay,
-  HOME_BRIEFS,
+  splitDayBrief,
   type CoachBrief,
+  type DayBriefSection,
 } from '@tandem/domain';
-import { Button, Card, Chip, ProvenanceBadge, Text } from '@tandem/ui';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Button,
+  Card,
+  Chip,
+  ProvenanceBadge,
+  Text,
+  type GradientName,
+  type IconName,
+} from '@tandem/ui';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetch as expoFetch } from 'expo/fetch';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -15,6 +23,7 @@ import { ActivityIndicator, Platform, View } from 'react-native';
 import { create } from 'zustand';
 
 import { GradientBadge } from '@/components/Gradient';
+import { CoachText } from '@/features/coach/CoachInlineChat';
 import { useAiConsent, useCoachService, coachKeys } from '@/features/coach/hooks';
 import { healthConnect } from '@/features/integrations/health-connect';
 import { useSources } from '@/features/integrations/hooks';
@@ -23,38 +32,37 @@ import { useSportContext } from '@/features/sport/hooks';
 import { useSessionStore } from '@/lib/session';
 
 /**
- * Synthèses du jour préparées par les coachs (Accueil) : état de forme et bilan entraînement
- * (coach sportif), bilan alimentation (coach alimentaire). À la première ouverture du jour,
- * l'app les demande une à une ; elle les actualise quand de nouvelles données arrivent
- * (nuit importée de Health Connect, séance, aliment noté), au plus toutes les 2 heures et
- * COACH_BRIEF_MAX_PER_DAY fois par jour (contrôlé aussi par le serveur). Les demandes partent
- * avec le jeton de l'utilisateur : RLS, consentement IA et limites du coach s'appliquent.
+ * Bilan du jour (Accueil), demande de Remi du 11/12/2026 : UN seul bilan par jour (forme,
+ * entraînement, alimentation), fait par le coach unique à la première ouverture du jour,
+ * une fois la nuit importée de Health Connect. Les trois cartes de l'Accueil en affichent
+ * chacune une partie : aucune nouvelle demande au coach, ni à l'ouverture ni quand des
+ * données arrivent. « Refaire le bilan » en demande une nouvelle version (deux au plus par
+ * jour, contrôlé aussi par le serveur). Les demandes partent avec le jeton de l'utilisateur :
+ * RLS, consentement IA et limites du coach s'appliquent.
  */
 
 const MESSAGES: Record<CoachBrief, string> = {
+  day: 'Fais-moi le bilan du jour : forme, entraînement et alimentation.',
   form: 'Fais-moi la synthèse de mon état de forme du jour.',
   training: 'Fais-moi le bilan de mon entraînement.',
   nutrition: 'Fais-moi le bilan de mon alimentation.',
   meal: 'Analyse mon dernier repas et dis-moi quoi manger au prochain.',
 };
 
-export const briefLabels: Record<CoachBrief, string> = {
+/** Titre des cartes de l'Accueil, une par partie du bilan du jour. */
+export const sectionLabels: Record<DayBriefSection, string> = {
   form: 'État de forme',
   training: 'Bilan entraînement',
   nutrition: 'Bilan alimentation',
-  meal: 'Ton coach IA',
 };
 
-/** Attente maximale de la synchronisation Health Connect avant l'état de forme. */
+/** Attente maximale de la synchronisation Health Connect avant le bilan du jour. */
 const SYNC_WAIT_MS = 45_000;
-/** Une synchronisation récente (moins de 30 min) suffit pour l'état de forme. */
+/** Une synchronisation récente (moins de 30 min) suffit pour le bilan du jour. */
 const FRESH_SYNC_MS = 30 * 60_000;
-/** Relecture de la dernière donnée arrivée, pour actualiser une synthèse. */
-const DATA_POLL_MS = 5 * 60_000;
 
 const briefKeys = {
   day: (date: string) => [...coachKeys.all, 'daily-briefs', date] as const,
-  data: (brief: CoachBrief, date: string) => ['brief-data', brief, date] as const,
 };
 
 type RunState = { running: CoachBrief | null; failed: Partial<Record<CoachBrief, string>> };
@@ -69,6 +77,19 @@ export function useDailyBriefs() {
     queryFn: () => s!.listDailyBriefs(today),
     enabled: s !== null && ready,
   });
+}
+
+/** Bilan du jour (dernière version réussie), découpé en ses trois parties. */
+export function useDayBrief() {
+  const briefs = useDailyBriefs();
+  const b: DailyBrief | undefined = briefs.data?.find((x) => x.brief === 'day');
+  const message = b?.message?.status === 'complete' ? b.message : null;
+  return {
+    isPending: briefs.isPending,
+    brief: b,
+    message,
+    sections: message ? splitDayBrief(message.content) : null,
+  };
 }
 
 /** Réglage « Synthèses préparées par les coachs » et consentement IA. */
@@ -130,6 +151,7 @@ export function useGenerateBrief() {
         // Coach repas : l'analyse s'affiche avec les questions de la même conversation.
         void qc.invalidateQueries({ queryKey: ['coach', 'messages'] });
         void qc.invalidateQueries({ queryKey: coachKeys.conversations(coach) });
+        void qc.invalidateQueries({ queryKey: coachKeys.usage });
       }
     },
     [session, today, qc],
@@ -158,66 +180,28 @@ function useHealthSyncSettled(): boolean {
   return waited || last > openedAt - FRESH_SYNC_MS;
 }
 
-/** Dernière donnée utile arrivée pour chaque synthèse (pour l'actualiser). */
-function useBriefData(enabled: boolean) {
-  const s = useCoachService();
-  const { today } = useSportContext();
-  const results = useQueries({
-    queries: HOME_BRIEFS.map((brief) => ({
-      queryKey: briefKeys.data(brief, today),
-      queryFn: () => s!.briefDataAt(brief, today),
-      enabled: s !== null && enabled,
-      refetchInterval: DATA_POLL_MS,
-    })),
-  });
-  return Object.fromEntries(HOME_BRIEFS.map((b, i) => [b, results[i]])) as Record<
-    (typeof HOME_BRIEFS)[number],
-    (typeof results)[number]
-  >;
-}
-
-/** Préparation et actualisation automatiques des synthèses (layout de l'app). */
+/** Bilan du jour fait automatiquement, une fois, à la première ouverture (layout de l'app). */
 export function useAutoDailyBriefs() {
   const allowed = useBriefsAllowed();
   const briefs = useDailyBriefs();
   const settled = useHealthSyncSettled();
-  const active = allowed.consent && allowed.enabled;
-  const data = useBriefData(active && briefs.data !== undefined);
   const generate = useGenerateBrief();
   const running = useBriefRun((st) => st.running);
-  const failed = useBriefRun((st) => st.failed);
-  const [now, setNow] = useState(() => Date.now());
+  const failed = useBriefRun((st) => st.failed.day);
+  const b = briefs.data?.find((x) => x.brief === 'day');
+  // Aucune version réussie aujourd'hui (ou échec la dernière fois, retenté à la prochaine
+  // ouverture de l'app) : le bilan est demandé ; jamais d'actualisation automatique.
+  const due =
+    allowed.consent &&
+    allowed.enabled &&
+    briefs.data !== undefined &&
+    settled &&
+    !running &&
+    !failed &&
+    (!b || b.versions === 0);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), DATA_POLL_MS);
-    return () => clearInterval(t);
-  }, []);
-
-  const next = (() => {
-    if (!active || !briefs.data || running) return null;
-    for (const brief of HOME_BRIEFS) {
-      if (failed[brief]) continue;
-      if (brief === 'form' && !settled) continue;
-      const b = briefs.data.find((x) => x.brief === brief);
-      // Aucune version réussie (échec la dernière fois) : nouvelle tentative.
-      if (!b || b.versions === 0) return brief;
-      const lastDataAt = data[brief].data ?? null;
-      if (
-        b.message?.status === 'complete' &&
-        briefRefreshDue({
-          generatedAt: b.message.created_at,
-          lastDataAt,
-          versions: b.versions,
-          now,
-        })
-      )
-        return brief;
-    }
-    return null;
-  })();
-
-  useEffect(() => {
-    if (next) void generate(next);
-  }, [next, generate]);
+    if (due) void generate('day');
+  }, [due, generate]);
 }
 
 /** Texte simple pour une carte : sans Markdown (gras, titres, puces). */
@@ -234,46 +218,59 @@ function updatedAt(iso: string): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+const SECTION_STYLE: Record<
+  DayBriefSection,
+  { gradient: GradientName; icon: IconName; chip: ReactNode }
+> = {
+  form: {
+    gradient: 'recovery',
+    icon: 'recuperation',
+    chip: <Chip label="Forme" variant="recovery" />,
+  },
+  training: { gradient: 'sky', icon: 'sport', chip: <Chip label="Sport" variant="sport" /> },
+  nutrition: {
+    gradient: 'nutrition',
+    icon: 'meal',
+    chip: <Chip label="Nutrition" variant="nutrition" />,
+  },
+};
+
 /**
- * Carte d'une synthèse du jour : texte du coach, heure de mise à jour, « En parler » (ouvre la
- * conversation) et « Actualiser ». `children` : chiffres mesurés affichés sous le texte.
+ * Carte d'une partie du bilan du jour (Accueil) : le texte du coach pour cette partie, l'heure
+ * du bilan, « En parler » (ouvre la conversation du bilan) et « Refaire le bilan ».
+ * `children` : chiffres mesurés affichés sous le texte. `verdict` : la phrase d'ouverture du
+ * bilan, montrée sur la première carte.
  */
-export function BriefCard({
-  brief,
+export function DayBriefCard({
+  section,
   variant = 'standard',
+  verdict = false,
   children,
 }: {
-  brief: CoachBrief;
+  section: DayBriefSection;
   variant?: 'standard' | 'recovery';
+  verdict?: boolean;
   children?: ReactNode;
 }) {
-  const briefs = useDailyBriefs();
+  const day = useDayBrief();
   const allowed = useBriefsAllowed();
   const generate = useGenerateBrief();
   const running = useBriefRun((st) => st.running);
-  const failure = useBriefRun((st) => st.failed[brief]);
-  const b: DailyBrief | undefined = briefs.data?.find((x) => x.brief === brief);
-  const message = b?.message?.status === 'complete' ? b.message : null;
-  const coach = COACH_BRIEF_COACH[brief];
-  const busy = running === brief;
-  const chip =
-    brief === 'form' ? (
-      <Chip label="Forme" variant="recovery" />
-    ) : brief === 'training' ? (
-      <Chip label="Sport" variant="sport" />
-    ) : (
-      <Chip label="Nutrition" variant="nutrition" />
-    );
+  const failure = useBriefRun((st) => st.failed.day);
+  const { message, sections, brief: b } = day;
+  const busy = running === 'day';
+  const style = SECTION_STYLE[section];
+  const text = sections?.[section] ?? '';
 
   let body: ReactNode;
-  if (allowed.pending || briefs.isPending) {
-    body = <ActivityIndicator accessibilityLabel={`Chargement : ${briefLabels[brief]}`} />;
+  if (allowed.pending || day.isPending) {
+    body = <ActivityIndicator accessibilityLabel={`Chargement : ${sectionLabels[section]}`} />;
   } else if (!allowed.consent) {
     body = (
       <>
         <Text variant="secondary">
-          Active le coach IA pour recevoir chaque jour cette synthèse, préparée automatiquement à
-          partir de tes données.
+          Active le coach IA pour recevoir chaque jour ton bilan, préparé automatiquement à partir
+          de tes données.
         </Text>
         <Button
           label="Activer le coach IA"
@@ -285,53 +282,61 @@ export function BriefCard({
     );
   } else if (!allowed.enabled && !message) {
     body = (
-      <Text variant="secondary">
-        Synthèses automatiques désactivées (Profil, Paramètres, Rappels).
-      </Text>
+      <Text variant="secondary">Bilan automatique désactivé (Profil, Paramètres, Rappels).</Text>
     );
   } else if (message) {
-    body = <Text variant="body">{plainBrief(message.content)}</Text>;
+    body = (
+      <>
+        {verdict && sections?.intro ? (
+          <Text variant="body" className="font-semibold">
+            {plainBrief(sections.intro)}
+          </Text>
+        ) : null}
+        {text ? (
+          <CoachText text={text} />
+        ) : (
+          <Text variant="secondary">Rien de particulier dans ton bilan du jour sur ce point.</Text>
+        )}
+      </>
+    );
   } else if (busy || !failure) {
     body = (
       <View className="flex-row items-center gap-s8">
-        <ActivityIndicator accessibilityLabel={`${briefLabels[brief]} en préparation`} />
-        <Text variant="secondary">Ton coach prépare ta synthèse…</Text>
+        <ActivityIndicator accessibilityLabel="Bilan du jour en préparation" />
+        <Text variant="secondary">Ton coach prépare ton bilan du jour…</Text>
       </View>
     );
   } else {
     body = <Text variant="secondary">{failure}</Text>;
   }
 
-  // Relance à la main (demande de Remi du 08/12/2026) : toujours proposée à côté de « En
-  // parler », jusqu'à la limite du jour (relances comprises, contrôlée aussi par le serveur).
-  const atLimit = (b?.versions ?? 0) >= briefMaxPerDay(brief);
+  const atLimit = (b?.versions ?? 0) >= briefMaxPerDay('day');
   const othersRunning = running !== null && !busy;
 
   return (
-    <Card variant={variant} className="flex-1 gap-s12">
+    <Card variant={variant} className="gap-s12 md:flex-1">
       {/* En-tête « Immersif » : pastille en dégradé, titre et domaine (09/12/2026). */}
       <View className="flex-row items-center gap-s12">
-        <GradientBadge
-          name={brief === 'form' ? 'recovery' : brief === 'training' ? 'sky' : 'nutrition'}
-          icon={brief === 'form' ? 'recuperation' : brief === 'training' ? 'sport' : 'meal'}
-          size={44}
-        />
+        <GradientBadge name={style.gradient} icon={style.icon} size={44} />
         <Text variant="card-title" accessibilityRole="header" className="flex-1">
-          {briefLabels[brief]}
+          {sectionLabels[section]}
         </Text>
-        {chip}
+        {style.chip}
       </View>
       {body}
       {message && busy ? (
         <View className="flex-row items-center gap-s8">
-          <ActivityIndicator accessibilityLabel="Actualisation en cours" />
-          <Text variant="caption">Ton coach refait son analyse avec tes dernières données…</Text>
+          <ActivityIndicator accessibilityLabel="Nouveau bilan en cours" />
+          <Text variant="caption">Ton coach refait ton bilan avec tes dernières données…</Text>
         </View>
       ) : null}
       {children}
       {message ? (
         <View className="flex-row flex-wrap items-center gap-s8">
-          <ProvenanceBadge kind="computed" source={`coach IA · ${updatedAt(message.created_at)}`} />
+          <ProvenanceBadge
+            kind="computed"
+            source={`bilan du jour · coach IA · ${updatedAt(message.created_at)}`}
+          />
         </View>
       ) : null}
       {allowed.consent ? (
@@ -340,32 +345,30 @@ export function BriefCard({
             {b ? (
               <Button
                 label="En parler"
-                variant={coach === 'sport' ? 'sport' : 'nutrition'}
+                variant={section === 'nutrition' ? 'nutrition' : 'sport'}
                 size={36}
                 onPress={() =>
                   router.push({
                     pathname: '/coach',
-                    params: { coach, conversation: b.conversation.id },
+                    params: { coach: 'global', conversation: b.conversation.id },
                   })
                 }
               />
             ) : null}
             <Button
-              label={failure && !message ? 'Réessayer' : 'Relancer l’analyse'}
+              label={failure && !message ? 'Réessayer' : 'Refaire le bilan'}
               variant="outline"
               size={36}
               loading={busy}
               disabled={atLimit || othersRunning}
-              accessibilityHint="Ton coach refait son analyse avec tes dernières données."
-              onPress={() => void generate(brief)}
+              accessibilityHint="Ton coach refait ton bilan du jour avec tes dernières données."
+              onPress={() => void generate('day')}
             />
           </View>
           {atLimit ? (
-            <Text variant="caption">Relances du jour épuisées : nouvelle analyse demain.</Text>
+            <Text variant="caption">Bilans du jour épuisés : nouveau bilan demain.</Text>
           ) : othersRunning ? (
-            <Text variant="caption">
-              Une autre analyse est en cours, relance possible juste après.
-            </Text>
+            <Text variant="caption">Une autre analyse est en cours, réessaie juste après.</Text>
           ) : null}
         </View>
       ) : null}

@@ -19,6 +19,14 @@ import type { ToolDefinition } from './tools';
  */
 export const GEMINI_COACH_MODEL = 'gemini-flash-latest';
 export const GEMINI_FALLBACK_MODELS: readonly string[] = ['gemini-flash-lite-latest'];
+/**
+ * Réflexion bornée pour les échanges courants (effort « medium ») : la réflexion dynamique des
+ * modèles Flash récents allongeait chaque appel de plusieurs secondes (demande de Remi du
+ * 11/12/2026 : un coach plus rapide). Les bilans de la semaine (effort « high ») gardent la
+ * réflexion par défaut. thinkingBudget est accepté par Gemini 2.5 et 3 ; un modèle qui le
+ * refuse est rappelé sans.
+ */
+export const GEMINI_THINKING_BUDGET = { medium: 1024 } as const;
 /** Délai d'un appel : la fonction a environ 150 s en tout pour plusieurs appels. */
 const CALL_TIMEOUT_MS = 40_000;
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -165,6 +173,8 @@ export function createGeminiModel(
     retryDelayMs?: number;
     /** Diffusion au fil de l'eau (par défaut) ; false : réponse complète. */
     stream?: boolean;
+    /** Réflexion bornée pour l'effort « medium » (par défaut). */
+    thinking?: boolean;
   } = {},
 ): ModelCall {
   const doFetch = opts.fetch ?? fetch;
@@ -175,6 +185,8 @@ export function createGeminiModel(
   const stream = opts.stream ?? true;
   // Modèle courant : après un repli, le tour continue sur le modèle qui a répondu.
   let current = 0;
+  // Réflexion bornée envoyée tant qu'aucun modèle ne l'a refusée (opts.thinking = false : jamais).
+  let thinking = opts.thinking ?? true;
   return async (req, onText) => {
     const body = {
       // Partie stable d'abord (prompt, outils, profil et mémoire), contexte du tour en dernier :
@@ -194,7 +206,12 @@ export function createGeminiModel(
           })),
         },
       ],
-      generationConfig: { maxOutputTokens: req.maxTokens },
+      generationConfig: {
+        maxOutputTokens: req.maxTokens,
+        ...(req.effort === 'medium' && thinking
+          ? { thinkingConfig: { thinkingBudget: GEMINI_THINKING_BUDGET.medium } }
+          : {}),
+      } as Record<string, unknown>,
     };
     let res: Response | null = null;
     let failure: { status: number; detail: string } | null = null;
@@ -229,6 +246,17 @@ export function createGeminiModel(
           // corps illisible
         }
         failure = { status: res.status, detail };
+        // Réglage de réflexion refusé par ce modèle : même modèle, sans ce réglage.
+        if (
+          res.status === 400 &&
+          /thinking/i.test(detail) &&
+          body.generationConfig.thinkingConfig
+        ) {
+          delete body.generationConfig.thinkingConfig;
+          thinking = false;
+          attempt -= 1;
+          continue;
+        }
         // 429 (quota du modèle) et 404 (modèle retiré) : modèle suivant sans nouvel essai.
         if (res.status !== 503 && res.status !== 500) break;
         if (attempt === 0 && delay) await new Promise((r) => setTimeout(r, delay));

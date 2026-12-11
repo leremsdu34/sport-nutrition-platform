@@ -323,45 +323,47 @@ export function autoReviewWeek(today: string, weekStartsOn: 1 | 7): string {
 // ---------- Synthèses du jour (Accueil) ----------
 
 /**
- * Synthèses préparées chaque jour par les coachs à l'ouverture de l'app (migration
- * coach_daily_briefs) : état de forme et bilan entraînement (coach sportif), bilan
- * alimentation (coach alimentaire). Liste vérifiée par le CHECK de coach_conversations.brief.
+ * Synthèses préparées par les coachs (migrations coach_daily_briefs, coach_meal_brief,
+ * coach_day_brief). Liste vérifiée par le CHECK de coach_conversations.brief.
+ *  - `day` : LE bilan du jour (demande de Remi du 11/12/2026, « un seul bilan par jour ») :
+ *    forme, entraînement et alimentation dans une seule réponse du coach unique, faite une fois
+ *    par jour. L'Accueil en affiche les trois parties sans redemander au coach.
+ *  - `meal` : analyse en direct des repas du jour (écran Nutrition), après chaque saisie.
+ *  - `form`, `training`, `nutrition` : anciennes synthèses séparées (avant le 11/12/2026),
+ *    gardées pour l'historique ; l'app ne les demande plus.
  */
-export const COACH_BRIEFS = ['form', 'training', 'nutrition', 'meal'] as const;
+export const COACH_BRIEFS = ['form', 'training', 'nutrition', 'meal', 'day'] as const;
 export type CoachBrief = (typeof COACH_BRIEFS)[number];
 
-/**
- * Synthèses de l'Accueil. `meal` (analyse en direct des repas du jour, coach alimentaire) vit
- * sur l'écran Nutrition, sous les repas : elle est actualisée après chaque saisie, pas à l'ouverture.
- */
-export const HOME_BRIEFS = [
-  'form',
-  'training',
-  'nutrition',
-] as const satisfies readonly CoachBrief[];
+/** Synthèses de l'Accueil : le bilan du jour unique. */
+export const HOME_BRIEFS = ['day'] as const satisfies readonly CoachBrief[];
 
 export const COACH_BRIEF_COACH: Record<CoachBrief, CoachKind> = {
   form: 'sport',
   training: 'sport',
   nutrition: 'nutrition',
   meal: 'nutrition',
+  day: 'global',
 };
 
-/** Actualisations automatiques au plus par synthèse et par jour (première version comprise). */
+/** Anciennes synthèses : actualisations automatiques au plus par jour. */
 export const COACH_BRIEF_MAX_PER_DAY = 4;
-/**
- * Versions au plus par synthèse et par jour, relances à la main comprises (bouton « Relancer
- * l'analyse » de l'Accueil, demande de Remi du 08/12/2026). Contrôlé aussi par le serveur.
- */
+/** Anciennes synthèses : versions au plus par jour, relances à la main comprises. */
 export const COACH_BRIEF_MAX_WITH_RELAUNCH = 8;
+/**
+ * Bilan du jour : fait une fois, automatiquement, à la première ouverture du jour ; deux
+ * relances à la main au plus (bouton « Refaire le bilan »), jamais d'actualisation automatique.
+ */
+export const DAY_BRIEF_MAX_PER_DAY = 3;
 /** Analyses automatiques des repas au plus par jour (une par saisie, après une pause). */
 export const MEAL_BRIEF_MAX_PER_DAY = 12;
-/**
- * Versions au plus par jour, selon la synthèse (relances à la main comprises ; l'actualisation
- * automatique des synthèses de l'Accueil s'arrête à COACH_BRIEF_MAX_PER_DAY).
- */
+/** Versions au plus par jour, selon la synthèse (relances à la main comprises). */
 export function briefMaxPerDay(brief: CoachBrief): number {
-  return brief === 'meal' ? MEAL_BRIEF_MAX_PER_DAY : COACH_BRIEF_MAX_WITH_RELAUNCH;
+  return brief === 'meal'
+    ? MEAL_BRIEF_MAX_PER_DAY
+    : brief === 'day'
+      ? DAY_BRIEF_MAX_PER_DAY
+      : COACH_BRIEF_MAX_WITH_RELAUNCH;
 }
 /**
  * Pause après la dernière saisie avant l'analyse automatique du repas : le temps de noter
@@ -371,11 +373,55 @@ export const MEAL_BRIEF_QUIET_MS = 45_000;
 /** Délai minimal entre deux actualisations automatiques d'une même synthèse. */
 export const COACH_BRIEF_REFRESH_MIN_MS = 2 * 60 * 60_000;
 
+/** Parties du bilan du jour, dans l'ordre, avec le titre que le coach écrit. */
+export const DAY_BRIEF_SECTIONS = [
+  { key: 'form', title: 'Forme' },
+  { key: 'training', title: 'Entraînement' },
+  { key: 'nutrition', title: 'Alimentation' },
+] as const;
+export type DayBriefSection = (typeof DAY_BRIEF_SECTIONS)[number]['key'];
+
+const fold = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+/**
+ * Découpe le bilan du jour en ses trois parties (« Forme : », « Entraînement : »,
+ * « Alimentation : » en début de ligne, gras ou titre Markdown tolérés). Le texte qui précède
+ * la première partie (verdict du jour) est rendu à part. Une partie absente vaut ''.
+ */
+export function splitDayBrief(text: string): Record<DayBriefSection, string> & { intro: string } {
+  const out = { intro: '', form: '', training: '', nutrition: '' };
+  let current: DayBriefSection | 'intro' = 'intro';
+  for (const raw of text.split('\n')) {
+    const line = raw
+      .replace(/\*\*/g, '')
+      .replace(/^#+\s*/, '')
+      .trim();
+    const head = /^([^:]{3,20})\s?:\s*(.*)$/.exec(line);
+    const section = head
+      ? DAY_BRIEF_SECTIONS.find((s) => fold(head[1] as string) === fold(s.title))
+      : undefined;
+    if (section && head) {
+      current = section.key;
+      if (head[2]) out[current] += `${head[2]}\n`;
+    } else {
+      out[current] += `${raw}\n`;
+    }
+  }
+  for (const k of Object.keys(out) as (keyof typeof out)[]) out[k] = out[k].trim();
+  return out;
+}
+
 const BRIEF_TITLES: Record<CoachBrief, string> = {
   form: 'État de forme',
   training: 'Bilan entraînement',
   nutrition: 'Bilan alimentation',
   meal: 'Coach repas',
+  day: 'Bilan du jour',
 };
 
 /** Titre de la conversation d'une synthèse : « État de forme du 5 décembre ». */
@@ -431,4 +477,49 @@ export function mealBriefDue(input: {
   if (!input.lastEntryAt || !input.analyzedAt || input.lastEntryAt <= input.analyzedAt)
     return false;
   return input.now - Date.parse(input.lastEntryAt) >= MEAL_BRIEF_QUIET_MS;
+}
+
+// ---------- Limites d'usage du coach ----------
+
+/**
+ * Limites d'usage du coach IA par utilisateur (valeurs par défaut des Edge Functions, que
+ * COACH_DAILY_MESSAGES et COACH_MONTHLY_TOKENS peuvent remplacer). Jetons du mois : entrée
+ * facturée plein tarif (hors jetons relus dans le cache) et sortie, tous coachs confondus.
+ * 11/12/2026 : 3 M atteints dès le 9 décembre (synthèses séparées actualisées plusieurs fois
+ * par jour, analyses de séance) ; limite portée à 15 M avec le bilan du jour unique.
+ */
+export const COACH_LIMITS = {
+  dailyMessages: 40,
+  monthlyTokens: 15_000_000,
+} as const;
+
+export interface CoachUsage {
+  /** Jetons consommés depuis le 1er du mois (UTC). */
+  monthTokens: number;
+  monthlyLimit: number;
+  /** Messages envoyés aujourd'hui (UTC), questions et demandes automatiques comprises. */
+  todayMessages: number;
+  dailyLimit: number;
+}
+
+/** Part de la limite mensuelle utilisée (0 à 1) et date de renouvellement (AAAA-MM-JJ). */
+export function coachUsageSummary(
+  u: CoachUsage,
+  now: Date,
+): { ratio: number; remaining: number; renewsOn: string; reached: boolean } {
+  const ratio = u.monthlyLimit > 0 ? Math.min(1, u.monthTokens / u.monthlyLimit) : 1;
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  return {
+    ratio,
+    remaining: Math.max(0, u.monthlyLimit - u.monthTokens),
+    renewsOn: next.toISOString().slice(0, 10),
+    reached: u.monthTokens >= u.monthlyLimit,
+  };
+}
+
+/** Date de renouvellement de la limite mensuelle, en toutes lettres : « 1er janvier ». */
+export function renewalLabel(now: Date): string {
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const month = next.toLocaleDateString('fr-FR', { month: 'long', timeZone: 'UTC' });
+  return `1er ${month}`;
 }

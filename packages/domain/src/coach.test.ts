@@ -9,6 +9,13 @@ import {
   MEAL_BRIEF_QUIET_MS,
   mealBriefDue,
   COACH_BRIEFS,
+  COACH_BRIEF_COACH,
+  COACH_LIMITS,
+  HOME_BRIEFS,
+  briefMaxPerDay,
+  coachUsageSummary,
+  renewalLabel,
+  splitDayBrief,
   COACH_KINDS,
   coachBriefTitle,
   MEMORY_CATEGORIES,
@@ -88,7 +95,7 @@ describe('bilan automatique de la semaine', () => {
 
 const briefsSql = readFileSync(
   fileURLToPath(
-    new URL('../../../supabase/migrations/20261217090000_coach_meal_brief.sql', import.meta.url),
+    new URL('../../../supabase/migrations/20261222090000_coach_day_brief.sql', import.meta.url),
   ),
   'utf8',
 );
@@ -102,6 +109,48 @@ describe('synthèses du jour', () => {
     expect(coachBriefTitle('form', '2026-12-05')).toBe('État de forme du 5 décembre');
     expect(coachBriefTitle('nutrition', '2026-12-05')).toBe('Bilan alimentation du 5 décembre');
     expect(coachBriefTitle('meal', '2026-12-05')).toBe('Coach repas du 5 décembre');
+    expect(coachBriefTitle('day', '2026-12-11')).toBe('Bilan du jour du 11 décembre');
+  });
+  it('bilan du jour : une seule demande, coach unique, deux relances', () => {
+    expect(HOME_BRIEFS).toEqual(['day']);
+    expect(COACH_BRIEF_COACH.day).toBe('global');
+    expect(briefMaxPerDay('day')).toBe(3);
+    expect(briefMaxPerDay('meal')).toBe(12);
+  });
+  it('bilan du jour : découpage en trois parties', () => {
+    const text = [
+      'Journée favorable : récupération bonne et séance adaptée.',
+      '',
+      '**Forme :** VFC à 62 ms, au-dessus de ta référence de 55 ms.',
+      'Sommeil de 7 h 40.',
+      '## Entraînement :',
+      'Fractionné 6 × 800 m à 18 h 30 : garde-le.',
+      'Alimentation : 1 450 kcal sur 2 600.',
+      '- Au dîner, 120 g de riz cuit.',
+    ].join('\n');
+    const s = splitDayBrief(text);
+    expect(s.intro).toBe('Journée favorable : récupération bonne et séance adaptée.');
+    expect(s.form).toBe('VFC à 62 ms, au-dessus de ta référence de 55 ms.\nSommeil de 7 h 40.');
+    expect(s.training).toBe('Fractionné 6 × 800 m à 18 h 30 : garde-le.');
+    expect(s.nutrition).toBe('1 450 kcal sur 2 600.\n- Au dîner, 120 g de riz cuit.');
+    expect(splitDayBrief('Rien à signaler.').intro).toBe('Rien à signaler.');
+  });
+  it('usage : part de la limite et renouvellement', () => {
+    const now = new Date('2026-12-11T09:00:00Z');
+    const u = {
+      monthTokens: 3_000_000,
+      monthlyLimit: COACH_LIMITS.monthlyTokens,
+      todayMessages: 3,
+      dailyLimit: 40,
+    };
+    expect(coachUsageSummary(u, now)).toEqual({
+      ratio: 0.2,
+      remaining: 12_000_000,
+      renewsOn: '2027-01-01',
+      reached: false,
+    });
+    expect(coachUsageSummary({ ...u, monthTokens: 16_000_000 }, now).reached).toBe(true);
+    expect(renewalLabel(now)).toBe('1er janvier');
   });
   it('actualisation : nouvelles données, délai et limite', () => {
     const generatedAt = '2026-12-05T07:00:00.000Z';
