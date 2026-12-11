@@ -52,6 +52,8 @@ export interface RecentFood {
   quantity: number;
   unit: FoodEntryRow['unit'];
   portionLabel: string | null;
+  /** Nombre de saisies de l'aliment parmi les 200 dernières (aliments habituels). */
+  count: number;
 }
 export type HydrationRow = Tables['hydration_logs']['Row'];
 
@@ -216,9 +218,10 @@ export function createNutritionService(client: TandemClient) {
 
     /**
      * Aliments récemment saisis, du plus récent au plus ancien, sans doublon, avec la dernière
-     * quantité notée pour les ressaisir d'un geste (demande de Remi du 08/12/2026).
+     * quantité notée pour les ressaisir d'un geste (demande de Remi du 08/12/2026) et le nombre
+     * de saisies, pour les proposer en premier pendant la recherche (11/12/2026).
      */
-    async recentFoods(limit = 20): Promise<RecentFood[]> {
+    async recentFoods(limit = 60): Promise<RecentFood[]> {
       const rows = (await client
         .from('food_entries')
         .select('food_item_id, quantity, unit, portion_label')
@@ -226,20 +229,21 @@ export function createNutritionService(client: TandemClient) {
         .order('created_at', { ascending: false })
         .limit(200)
         .then(unwrap)) as Pick<FoodEntryRow, 'food_item_id' | 'quantity' | 'unit' | 'portion_label'>[];
-      const seen = new Set<string>();
-      const out: RecentFood[] = [];
+      const byId = new Map<string, RecentFood>();
       for (const r of rows) {
-        if (!r.food_item_id || seen.has(r.food_item_id)) continue;
-        seen.add(r.food_item_id);
-        out.push({
-          foodItemId: r.food_item_id,
-          quantity: Number(r.quantity),
-          unit: r.unit,
-          portionLabel: r.portion_label,
-        });
-        if (out.length >= limit) break;
+        if (!r.food_item_id) continue;
+        const seen = byId.get(r.food_item_id);
+        if (seen) seen.count += 1;
+        else
+          byId.set(r.food_item_id, {
+            foodItemId: r.food_item_id,
+            quantity: Number(r.quantity),
+            unit: r.unit,
+            portionLabel: r.portion_label,
+            count: 1,
+          });
       }
-      return out;
+      return [...byId.values()].slice(0, limit);
     },
 
     // ---------- Journal ----------
