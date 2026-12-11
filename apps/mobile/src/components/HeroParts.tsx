@@ -1,6 +1,6 @@
 import { Text, semantic } from '@tandem/ui';
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable } from 'react-native';
 
 import { useProfile } from '@/features/profile/hooks';
 import { useSessionStore } from '@/lib/session';
@@ -81,41 +81,5 @@ export function HeroPill({
         {label}
       </Text>
     </Pressable>
-  );
-}
-
-/** Chiffre clé posé sur l'en-tête en dégradé (tuile translucide). */
-export function HeroStat({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <View
-      className="min-w-0 flex-1 gap-[2px] rounded-control px-s12 py-s8"
-      style={{ backgroundColor: `${onHero}2E`, borderWidth: 1, borderColor: `${onHero}59` }}
-      accessible
-      accessibilityLabel={`${label} : ${value}${note ? `, ${note}` : ''}`}
-    >
-      <Text
-        className="text-[12px] leading-[16px]"
-        style={{ color: onHero, opacity: 0.9 }}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
-      <Text
-        className="font-extrabold text-[19px] leading-[24px]"
-        style={{ color: onHero }}
-        numberOfLines={1}
-      >
-        {value}
-      </Text>
-      {note ? (
-        <Text
-          className="text-[12px] leading-[16px]"
-          style={{ color: onHero, opacity: 0.9 }}
-          numberOfLines={1}
-        >
-          {note}
-        </Text>
-      ) : null}
-    </View>
   );
 }

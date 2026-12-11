@@ -3,21 +3,21 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { HeroPill, HeroStat } from '@/components/HeroParts';
 import { HeroScreen } from '@/components/HeroScreen';
-
 import { SportCoachCard } from '@/features/coach/SportCoachCard';
-import { openPlanned, WeekAgenda } from '@/features/sport/WeekAgenda';
-import { QueryState } from '@/features/sport/components';
+import { ActivityItem, QueryState } from '@/features/sport/components';
+import { DayHeroCard, DayStat, HeroWeek, UpcomingCard } from '@/features/sport/SportDay';
 import { durationText } from '@/features/sport/format';
 import { useActivities, usePlanned, useSportContext } from '@/features/sport/hooks';
-import { longDate, shortDate, sportLabels } from '@/features/sport/labels';
+import { longDate } from '@/features/sport/labels';
 
 /**
- * Sport : agenda de la semaine (proposition B choisie par Remi le 11/12/2026), chiffres du jour
- * choisi dans l'en-tête, puis le coach entraînement en grande conversation.
+ * Sport : séance du jour en vedette (proposition A choisie par Remi le 11/12/2026). En-tête :
+ * la semaine et la séance du jour choisi ; dessous, les chiffres du jour (pas de la semaine),
+ * les prochaines séances et le coach entraînement en grande conversation. Pas d'alimentation
+ * dans cet onglet ; calendrier, historique, records et exercices sont derrière la roue crantée.
  */
-export default function SportWeekScreen() {
+export default function SportScreen() {
   const ctx = useSportContext();
   const router = useRouter();
   const [weekOffset, setWeekOffset] = useState(0);
@@ -26,23 +26,22 @@ export default function SportWeekScreen() {
   const start = addDays(startOfWeek(ctx.today, ctx.weekStartsOn), weekOffset * 7);
   const dates = weekDates(start);
   const end = dates[6] as string;
-  const planned = usePlanned(start, end);
-  const activities = useActivities({ from: start, to: end });
   const day =
     selected && dates.includes(selected) ? selected : dates.includes(ctx.today) ? ctx.today : start;
+  // La semaine affichée et les deux suivantes, pour « Prochaines séances ».
+  const planned = usePlanned(start, addDays(end, 14));
+  const activities = useActivities({ from: start, to: end });
 
-  const weekLabel = weekOffset === 0 ? 'Cette semaine' : `Semaine du ${shortDate(start)}`;
-  const isToday = day === ctx.today;
-  // Chiffres du jour choisi, pas de la semaine (demande de Remi du 11/12/2026).
-  const dayDone = (activities.data ?? []).filter((a) => a.local_date === day);
-  const dayOpen = openPlanned(
-    (planned.data ?? []).filter((p) => p.scheduled_on === day),
-    dayDone,
-  );
-  const first = dayOpen[0];
+  const plannedRows = planned.data ?? [];
+  const activityRows = activities.data ?? [];
+  const dayDone = activityRows.filter((a) => a.local_date === day);
   const doneSeconds = dayDone.reduce((t, a) => t + a.duration_s, 0);
   const unplanned = dayDone.filter((a) => a.planned_session_id == null).length;
-  const dayName = isToday ? 'Aujourd’hui' : longDate(day).replace(/^./, (c) => c.toUpperCase());
+  const isToday = day === ctx.today;
+  const moveWeek = (n: number) => {
+    setWeekOffset((w) => w + n);
+    setSelected(null);
+  };
 
   return (
     <HeroScreen
@@ -56,90 +55,54 @@ export default function SportWeekScreen() {
         },
       ]}
       hero={
-        <View className="gap-s12">
-          <View className="gap-s8 md:flex-row">
-            <HeroStat
-              label={dayName}
-              value={
-                first
-                  ? (first.title ?? sportLabels[first.sport])
-                  : dayDone.length
-                    ? 'Fait'
-                    : 'Repos'
-              }
-              note={
-                first
-                  ? [
-                      first.planned_duration_min
-                        ? durationText(first.planned_duration_min * 60)
-                        : null,
-                      first.start_time ? first.start_time.slice(0, 5) : null,
-                      dayOpen.length > 1 ? `+${dayOpen.length - 1}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || 'Séance prévue'
-                  : 'Séance prévue'
-              }
+        <View className="gap-s16">
+          <HeroWeek
+            dates={dates}
+            today={ctx.today}
+            selected={day}
+            onSelect={setSelected}
+            planned={plannedRows}
+            activities={activityRows}
+            onPrev={() => moveWeek(-1)}
+            onNext={() => moveWeek(1)}
+          />
+          {planned.data && activities.data ? (
+            <DayHeroCard
+              date={day}
+              today={ctx.today}
+              planned={plannedRows}
+              activities={activityRows}
             />
-            <View className="flex-row gap-s8 md:flex-[2]">
-              <HeroStat
-                label="Temps d’entraînement"
-                value={doneSeconds ? durationText(doneSeconds) : '—'}
-                note={isToday ? 'aujourd’hui' : 'ce jour-là'}
-              />
-              <HeroStat
-                label="Hors programme"
-                value={String(unplanned)}
-                note={isToday ? 'aujourd’hui' : 'ce jour-là'}
-              />
-            </View>
-          </View>
-          <View className="flex-row items-center gap-s8">
-            <HeroPill
-              label="‹"
-              a11y="Semaine précédente"
-              onPress={() => setWeekOffset((w) => w - 1)}
-            />
-            <HeroPill
-              label={weekLabel}
-              a11y={weekOffset === 0 ? 'Cette semaine' : `${weekLabel}, revenir à cette semaine`}
-              onPress={() => setWeekOffset(0)}
-              disabled={weekOffset === 0}
-              grow
-            />
-            <HeroPill
-              label="›"
-              a11y="Semaine suivante"
-              onPress={() => setWeekOffset((w) => w + 1)}
-            />
-          </View>
+          ) : null}
         </View>
       }
     >
-      <View className="gap-s12 md:flex-row md:items-start">
-        <View className="md:flex-[3]">
-          <QueryState query={planned} label="ton planning">
-            {(plannedRows) => (
-              <QueryState query={activities} label="tes activités">
-                {(activityRows) => (
-                  <WeekAgenda
-                    dates={dates}
-                    today={ctx.today}
-                    selected={day}
-                    onSelect={setSelected}
-                    planned={plannedRows}
-                    activities={activityRows}
-                    units={ctx.units}
-                  />
-                )}
-              </QueryState>
+      <QueryState query={planned} label="ton planning">
+        {() => (
+          <QueryState query={activities} label="tes activités">
+            {() => (
+              <View className="gap-s12 md:flex-row md:items-start">
+                <View className="gap-s12 md:flex-[3]">
+                  <View className="flex-row gap-s8">
+                    <DayStat
+                      label={isToday ? 'Temps aujourd’hui' : 'Temps ce jour-là'}
+                      value={doneSeconds ? durationText(doneSeconds) : '—'}
+                    />
+                    <DayStat label="Hors programme" value={String(unplanned)} />
+                  </View>
+                  {dayDone.map((a) => (
+                    <ActivityItem key={a.id} activity={a} units={ctx.units} />
+                  ))}
+                  <UpcomingCard after={day} planned={plannedRows} />
+                </View>
+                <View className="md:flex-[2]">
+                  <SportCoachCard large />
+                </View>
+              </View>
             )}
           </QueryState>
-        </View>
-        <View className="md:flex-[2]">
-          <SportCoachCard large />
-        </View>
-      </View>
+        )}
+      </QueryState>
     </HeroScreen>
   );
 }
