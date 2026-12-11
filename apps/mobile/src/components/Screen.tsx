@@ -4,7 +4,11 @@ import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { KeyboardRevealProvider, useKeyboardAwareScroll } from '@/components/keyboard';
+import {
+  KeyboardRevealProvider,
+  ScreenScrollProvider,
+  useKeyboardAwareScroll,
+} from '@/components/keyboard';
 
 import { openQuickAdd } from '@/features/navigation/quick-add';
 import { useRootSection } from '@/features/navigation/routes';
@@ -19,7 +23,7 @@ import { HeroRoundButton, Initials, onHero } from '@/components/HeroParts';
  */
 export function Screen({ children }: { children: ReactNode }) {
   const root = useRootSection();
-  const { frameRef, scrollRef, inset, onScroll, reveal } = useKeyboardAwareScroll();
+  const { frameRef, scrollRef, inset, onScroll, reveal, scroll } = useKeyboardAwareScroll();
   return (
     <SafeAreaView className="flex-1 bg-bg" edges={['top', 'left', 'right']}>
       {root ? <TopBar title={root.title} showAvatar={root.name !== 'profil'} /> : null}
@@ -33,7 +37,9 @@ export function Screen({ children }: { children: ReactNode }) {
             root ? 'pt-s4 pb-[110px] md:pb-s40' : 'md:py-[28px]'
           }`}
         >
-          <KeyboardRevealProvider value={reveal}>{children}</KeyboardRevealProvider>
+          <ScreenScrollProvider value={scroll}>
+            <KeyboardRevealProvider value={reveal}>{children}</KeyboardRevealProvider>
+          </ScreenScrollProvider>
           {inset ? <View style={{ height: inset }} /> : null}
         </ScrollView>
       </View>

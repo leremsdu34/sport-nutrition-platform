@@ -6,7 +6,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GradientFill } from '@/components/Gradient';
 import { HeroRoundButton, Initials, onHero } from '@/components/HeroParts';
-import { KeyboardRevealProvider, useKeyboardAwareScroll } from '@/components/keyboard';
+import {
+  KeyboardRevealProvider,
+  ScreenScrollProvider,
+  useKeyboardAwareScroll,
+} from '@/components/keyboard';
 import { openQuickAdd } from '@/features/navigation/quick-add';
 
 export interface HeroAction {
@@ -37,7 +41,7 @@ export function HeroScreen({
 }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { frameRef, scrollRef, inset, onScroll, reveal } = useKeyboardAwareScroll();
+  const { frameRef, scrollRef, inset, onScroll, reveal, scroll } = useKeyboardAwareScroll();
   return (
     <View ref={frameRef} className="flex-1 bg-bg" collapsable={false}>
       <ScrollView
@@ -86,7 +90,9 @@ export function HeroScreen({
         </View>
         <View className="-mt-[34px] grow rounded-t-sheet bg-bg">
           <View className="w-full max-w-[1240px] gap-s12 self-center px-s16 pb-[130px] pt-s16 md:px-[28px] md:pb-s40">
-            <KeyboardRevealProvider value={reveal}>{children}</KeyboardRevealProvider>
+            <ScreenScrollProvider value={scroll}>
+              <KeyboardRevealProvider value={reveal}>{children}</KeyboardRevealProvider>
+            </ScreenScrollProvider>
             {inset ? <View style={{ height: inset }} /> : null}
           </View>
         </View>

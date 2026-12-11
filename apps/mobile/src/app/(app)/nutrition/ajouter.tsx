@@ -39,7 +39,7 @@ import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { ErrorText, SportScreen } from '@/features/sport/components';
 import { useSportContext } from '@/features/sport/hooks';
 import { MEAL_SLOTS, type MealSlot } from '@tandem/domain';
-import { sumNutrients } from '@tandem/nutrition-engine';
+import { rankHabitualFoods, sumNutrients } from '@tandem/nutrition-engine';
 
 type Tab = 'barcode' | 'search' | 'photo' | 'ai' | 'meals' | 'favorites' | 'recipes' | 'mine';
 const tabs: Record<Tab, { label: string; icon: IconName }> = {
@@ -173,7 +173,11 @@ function ModeTile({ tab, selected, onPress }: { tab: Tab; selected: boolean; onP
   );
 }
 
-/** Recherche : base, aliments personnels, puis Open Food Facts ; récents tant que rien n'est tapé. */
+/**
+ * Recherche : récents tant que rien n'est tapé ; pendant la frappe, les aliments déjà notés qui
+ * correspondent d'abord (les plus fréquents en tête, demande de Remi du 11/12/2026), puis la
+ * base et les aliments personnels, puis Open Food Facts.
+ */
 function SearchPane({
   shared,
   onPick,
@@ -186,6 +190,10 @@ function SearchPane({
   const router = useRouter();
   const [q, setQ] = useState('');
   const search = useFoodSearch(q);
+  const recent = useRecentRows();
+  const habitual = useMemo(() => (q.trim().length >= 2 ? rankHabitualFoods(q, recent.rows) : []), [q, recent.rows]);
+  const habitualIds = new Set(habitual.map((h) => h.food.id));
+  const results = (search.data ?? []).filter((f) => !habitualIds.has(f.id));
   return (
     <>
       <TextField
@@ -198,19 +206,26 @@ function SearchPane({
       />
       {q.trim().length >= 2 ? (
         <>
+          {habitual.length ? (
+            <>
+              <Text variant="label">Déjà notés</Text>
+              <RecentRows rows={habitual} onPick={onPick} quickAdd={quickAdd} />
+              {results.length ? <Text variant="label">Tous les aliments</Text> : null}
+            </>
+          ) : null}
           {search.isPending ? (
             <ActivityIndicator accessibilityLabel="Recherche en cours" />
           ) : search.isError ? (
             <Text variant="secondary" accessibilityRole="alert">
               La recherche a échoué. Réessaie.
             </Text>
-          ) : search.data?.length ? (
-            <View className="gap-s8" accessibilityLabel={`${search.data.length} résultats`}>
-              {search.data.map((f) => (
+          ) : results.length ? (
+            <View className="gap-s8" accessibilityLabel={`${results.length} résultats`}>
+              {results.map((f) => (
                 <FoodItem key={f.id} food={f} onPress={() => onPick(f)} />
               ))}
             </View>
-          ) : (
+          ) : habitual.length ? null : (
             <Text variant="secondary">Aucun aliment de base ni personnel pour « {q.trim()} ».</Text>
           )}
           <OffResults
@@ -425,34 +440,68 @@ function MealFavorites({ date, slot, label }: { date: string | null; slot: MealS
 
 type QuickAdd = { date: string; slot: MealSlot; label: string | null };
 
+/** Récent prêt à afficher : aliment, dernière quantité notée et nombre de saisies. */
+interface RecentRow {
+  r: RecentFood;
+  food: FoodItemRow;
+  source: LineSource;
+  last: ReturnType<typeof lastQuantityFor>;
+  resolved: ReturnType<typeof resolveLine> | null;
+  name: string;
+  brand: string | null;
+  count: number;
+}
+
+/** Aliments déjà notés, du plus récent au plus ancien, avec leur dernière quantité. */
+function useRecentRows() {
+  const recents = useRecentFoods();
+  const ids = useMemo(() => (recents.data ?? []).map((r) => r.foodItemId), [recents.data]);
+  const foods = useFoods(ids);
+  const portions = usePortions(ids);
+  const rows = useMemo<RecentRow[]>(() => {
+    const byId = new Map((foods.data ?? []).map((f) => [f.id, f]));
+    return (recents.data ?? []).flatMap((r) => {
+      const food = byId.get(r.foodItemId);
+      if (!food) return [];
+      const source: LineSource = {
+        kind: 'food',
+        food,
+        portions: (portions.data ?? []).filter((p) => p.food_item_id === food.id),
+      };
+      const last = lastQuantityFor(source, r);
+      const resolved = last ? resolveLine(source, last.quantity, last.unit, last.portion) : null;
+      return [{ r, food, source, last, resolved, name: food.name, brand: food.brand, count: r.count }];
+    });
+  }, [recents.data, foods.data, portions.data]);
+  return { isPending: recents.isPending || (ids.length > 0 && (foods.isPending || portions.isPending)), rows };
+}
+
+/** Nombre de récents montrés avant toute frappe. */
+const RECENTS_SHOWN = 20;
+
 /**
  * Récents avec leur dernière quantité : « + » les note tout de suite dans le repas ouvert, un
  * appui sur la ligne ouvre la quantité déjà préremplie (demande de Remi du 08/12/2026).
  */
 function RecentList({ onPick, quickAdd }: { onPick: (f: FoodItemRow) => void; quickAdd: QuickAdd | null }) {
-  const recents = useRecentFoods();
-  const ids = useMemo(() => (recents.data ?? []).map((r) => r.foodItemId), [recents.data]);
-  const foods = useFoods(ids);
-  const portions = usePortions(ids);
-  const add = useNutritionMutation((s, input: Parameters<typeof s.addEntries>[0]) => s.addEntries(input));
-  const [added, setAdded] = useState<Record<string, boolean>>({});
-  if (recents.isPending || (ids.length && (foods.isPending || portions.isPending)))
-    return <ActivityIndicator accessibilityLabel="Chargement des récents" />;
-  const byId = new Map((foods.data ?? []).map((f) => [f.id, f]));
-  const rows = (recents.data ?? []).flatMap((r) => {
-    const food = byId.get(r.foodItemId);
-    if (!food) return [];
-    const source: LineSource = {
-      kind: 'food',
-      food,
-      portions: (portions.data ?? []).filter((p) => p.food_item_id === food.id),
-    };
-    const last = lastQuantityFor(source, r);
-    const resolved = last ? resolveLine(source, last.quantity, last.unit, last.portion) : null;
-    return [{ r, food, source, last, resolved }];
-  });
+  const { isPending, rows } = useRecentRows();
+  if (isPending) return <ActivityIndicator accessibilityLabel="Chargement des récents" />;
   if (!rows.length)
     return <EmptyState title="Pas encore de saisie" body="Les aliments que tu notes apparaîtront ici." />;
+  return <RecentRows rows={rows.slice(0, RECENTS_SHOWN)} onPick={onPick} quickAdd={quickAdd} />;
+}
+
+function RecentRows({
+  rows,
+  onPick,
+  quickAdd,
+}: {
+  rows: RecentRow[];
+  onPick: (f: FoodItemRow) => void;
+  quickAdd: QuickAdd | null;
+}) {
+  const add = useNutritionMutation((s, input: Parameters<typeof s.addEntries>[0]) => s.addEntries(input));
+  const [added, setAdded] = useState<Record<string, boolean>>({});
   return (
     <View className="gap-s8">
       {rows.map(({ r, food, source, last, resolved }) => {

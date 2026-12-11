@@ -3,9 +3,11 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentRef,
+  type RefObject,
 } from 'react';
 import {
   Keyboard,
@@ -36,6 +38,17 @@ const RevealContext = createContext<() => void>(() => undefined);
 /** À appeler au focus d'un champ (ou quand il grandit) : le ramène au-dessus du clavier. */
 export const useRevealFocusedInput = () => useContext(RevealContext);
 export const KeyboardRevealProvider = RevealContext.Provider;
+
+/** Zone de défilement de l'écran (cadre, défilement, position), pour y ramener un élément. */
+export interface ScreenScroll {
+  frameRef: RefObject<ComponentRef<typeof View> | null>;
+  scrollRef: RefObject<ComponentRef<typeof ScrollView> | null>;
+  offset: RefObject<number>;
+}
+
+const ScrollContext = createContext<ScreenScroll | null>(null);
+export const ScreenScrollProvider = ScrollContext.Provider;
+export const useScreenScroll = () => useContext(ScrollContext);
 
 export function useKeyboardAwareScroll() {
   const frameRef = useRef<ComponentRef<typeof View>>(null);
@@ -85,5 +98,7 @@ export function useKeyboardAwareScroll() {
     offset.current = e.nativeEvent.contentOffset.y;
   }, []);
 
-  return { frameRef, scrollRef, inset, onScroll, reveal };
+  const scroll = useMemo<ScreenScroll>(() => ({ frameRef, scrollRef, offset }), []);
+
+  return { frameRef, scrollRef, inset, onScroll, reveal, scroll };
 }

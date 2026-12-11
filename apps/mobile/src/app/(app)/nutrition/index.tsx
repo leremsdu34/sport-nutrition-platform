@@ -45,6 +45,7 @@ import {
 } from '@/features/nutrition/hooks';
 import { Chevron, DaySummary, DayTargetsDetail, IconButton, StarButton, SwipeToDelete, TargetZoneList, ThinBar } from '@/features/nutrition/journal';
 import { carbLevelShort, DEFAULT_SLOTS, mealSlotLabels } from '@/features/nutrition/labels';
+import { useMealAnchor } from '@/features/nutrition/meal-anchor';
 import {
   dayTypeFor,
   favoriteLinesFromEntries,
@@ -429,6 +430,8 @@ function Day({
   const remove = useNutritionMutation((s, id: string) => s.deleteEntry(id));
   const setType = useNutritionMutation((s, id: string | null) => s.setPlanDayType(date, id));
   const log = useNutritionMutation((s, inputs: Parameters<typeof s.addEntries>[0]) => s.addEntries(inputs));
+  // Au retour de la saisie, l'écran reste sur le repas en cours (Remi, 11/12/2026).
+  const anchor = useMealAnchor();
 
   const planned = plan?.items ?? [];
   const loggedPlanIds = new Set(entries.map((e) => e.plan_item_id).filter(Boolean));
@@ -525,126 +528,132 @@ function Day({
         const kcalTarget = mt?.energy_kcal ?? null;
         const open = explained === key;
         return (
-          <Card key={key} className="gap-s8">
-            <View className="flex-row items-center gap-s12">
-              <MealIcon slot={m.slot} />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${title} : ${kcal} kilocalories${kcalTarget ? ` sur ${Math.round(kcalTarget)}` : ''}`}
-                accessibilityHint={open ? 'Masque le détail du repas' : 'Affiche le détail du repas'}
-                accessibilityState={{ expanded: open }}
-                onPress={() => setExplained(open ? null : key)}
-                className="flex-1 gap-s4 active:opacity-80"
-              >
-                <View className="flex-row items-center gap-s8">
-                  <Text variant="heading">{title}</Text>
-                  {/* L'explication de l'émoticône s'affiche seulement quand on la touche (Remi, 08/12/2026). */}
-                  <MealScoreFace
-                    score={detail?.score ?? null}
-                    size={26}
-                    onPress={() => setFaceOpen(faceOpen === key ? null : key)}
+          <View key={key} {...anchor.register(key)}>
+            <Card className="gap-s8">
+              <View className="flex-row items-center gap-s12">
+                <MealIcon slot={m.slot} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${title} : ${kcal} kilocalories${kcalTarget ? ` sur ${Math.round(kcalTarget)}` : ''}`}
+                  accessibilityHint={open ? 'Masque le détail du repas' : 'Affiche le détail du repas'}
+                  accessibilityState={{ expanded: open }}
+                  onPress={() => setExplained(open ? null : key)}
+                  className="flex-1 gap-s4 active:opacity-80"
+                >
+                  <View className="flex-row items-center gap-s8">
+                    <Text variant="heading">{title}</Text>
+                    {/* L'explication de l'émoticône s'affiche seulement quand on la touche (Remi, 08/12/2026). */}
+                    <MealScoreFace
+                      score={detail?.score ?? null}
+                      size={26}
+                      onPress={() => setFaceOpen(faceOpen === key ? null : key)}
+                    />
+                  </View>
+                  <Text variant="caption">
+                    {kcal.toLocaleString('fr-FR')}
+                    {kcalTarget ? ` / ${Math.round(kcalTarget).toLocaleString('fr-FR')}` : ''} kcal
+                  </Text>
+                  {kcalTarget ? <ThinBar ratio={kcal / kcalTarget} /> : null}
+                </Pressable>
+                {items.length && favoriteLinesFromEntries(items).length ? (
+                  <StarButton
+                    on={!!starred[key] || starring === key}
+                    label={`le ${title.toLowerCase()}`}
+                    onPress={() => setStarring(starring === key ? null : key)}
                   />
-                </View>
-                <Text variant="caption">
-                  {kcal.toLocaleString('fr-FR')}
-                  {kcalTarget ? ` / ${Math.round(kcalTarget).toLocaleString('fr-FR')}` : ''} kcal
-                </Text>
-                {kcalTarget ? <ThinBar ratio={kcal / kcalTarget} /> : null}
-              </Pressable>
-              {items.length && favoriteLinesFromEntries(items).length ? (
-                <StarButton
-                  on={!!starred[key] || starring === key}
-                  label={`le ${title.toLowerCase()}`}
-                  onPress={() => setStarring(starring === key ? null : key)}
+                ) : null}
+                <IconButton
+                  icon="plus"
+                  label={`Ajouter au ${title.toLowerCase()}`}
+                  onPress={() =>
+                    anchor.remember(key, () =>
+                      router.push({
+                        pathname: '/nutrition/ajouter',
+                        params: { date, slot: m.slot, ...(m.label ? { label: m.label } : {}) },
+                      }),
+                    )
+                  }
+                />
+              </View>
+              {mt || items.length ? (
+                <Chevron
+                  expanded={open}
+                  label={open ? `Masquer les objectifs du ${title.toLowerCase()}` : `Afficher les objectifs du ${title.toLowerCase()}`}
+                  onPress={() => setExplained(open ? null : key)}
                 />
               ) : null}
-              <IconButton
-                icon="plus"
-                label={`Ajouter au ${title.toLowerCase()}`}
-                onPress={() =>
-                  router.push({
-                    pathname: '/nutrition/ajouter',
-                    params: { date, slot: m.slot, ...(m.label ? { label: m.label } : {}) },
-                  })
-                }
-              />
-            </View>
-            {mt || items.length ? (
-              <Chevron
-                expanded={open}
-                label={open ? `Masquer les objectifs du ${title.toLowerCase()}` : `Afficher les objectifs du ${title.toLowerCase()}`}
-                onPress={() => setExplained(open ? null : key)}
-              />
-            ) : null}
-            {open ? (
-              // Objectifs détaillés du repas avec leurs zones (demande de Remi du 08/12/2026).
-              <View className="gap-s12">
-                {mp && mt ? (
-                  <>
-                    <Text variant="label">
-                      Objectifs du repas{' '}
-                      {fixedMeal(split, m.slot)
-                        ? '(fixés par toi)'
-                        : `(${split[m.slot as keyof typeof split] as number} % du jour)`}
-                    </Text>
-                    <TargetZoneList progress={mp} />
-                  </>
-                ) : items.length ? (
-                  <MacroTotals totals={t} compact />
-                ) : null}
-              </View>
-            ) : null}
-            {detail && mp ? (
-              <ScorePopup
-                visible={faceOpen === key}
-                title={title}
-                score={<MealScoreFace score={detail.score} size={32} />}
-                onClose={() => setFaceOpen(null)}
-              >
-                <MealScoreExplanation detail={detail} progress={mp} />
-              </ScorePopup>
-            ) : null}
-            {items.map((e) => (
-              <SwipeToDelete key={e.id} label={e.name} onDelete={() => remove.mutate(e.id)}>
+              {open ? (
+                // Objectifs détaillés du repas avec leurs zones (demande de Remi du 08/12/2026).
+                <View className="gap-s12">
+                  {mp && mt ? (
+                    <>
+                      <Text variant="label">
+                        Objectifs du repas{' '}
+                        {fixedMeal(split, m.slot)
+                          ? '(fixés par toi)'
+                          : `(${split[m.slot as keyof typeof split] as number} % du jour)`}
+                      </Text>
+                      <TargetZoneList progress={mp} />
+                    </>
+                  ) : items.length ? (
+                    <MacroTotals totals={t} compact />
+                  ) : null}
+                </View>
+              ) : null}
+              {detail && mp ? (
+                <ScorePopup
+                  visible={faceOpen === key}
+                  title={title}
+                  score={<MealScoreFace score={detail.score} size={32} />}
+                  onClose={() => setFaceOpen(null)}
+                >
+                  <MealScoreExplanation detail={detail} progress={mp} />
+                </ScorePopup>
+              ) : null}
+              {items.map((e) => (
+                <SwipeToDelete key={e.id} label={e.name} onDelete={() => remove.mutate(e.id)}>
+                  <FoodRow
+                    title={e.name}
+                    detail={
+                      open
+                        ? [e.brand, quantityText(e), macroLine(e)].filter(Boolean).join(' · ')
+                        : [quantityText(e), e.energy_kcal === null ? null : `${Math.round(e.energy_kcal)} kcal`]
+                            .filter(Boolean)
+                            .join(' · ')
+                    }
+                    badge={open ? <FoodSourceBadge source={e.source_code} isRecipe={!!e.recipe_id} /> : undefined}
+                    onPress={() =>
+                      anchor.remember(key, () =>
+                        router.push({ pathname: '/nutrition/quantite', params: { entryId: e.id, date } }),
+                      )
+                    }
+                    a11yHint="Modifier la quantité ; glisser vers la gauche pour supprimer"
+                  />
+                </SwipeToDelete>
+              ))}
+              {todo.map((i) => (
                 <FoodRow
-                  title={e.name}
-                  detail={
-                    open
-                      ? [e.brand, quantityText(e), macroLine(e)].filter(Boolean).join(' · ')
-                      : [quantityText(e), e.energy_kcal === null ? null : `${Math.round(e.energy_kcal)} kcal`]
-                          .filter(Boolean)
-                          .join(' · ')
-                  }
-                  badge={open ? <FoodSourceBadge source={e.source_code} isRecipe={!!e.recipe_id} /> : undefined}
-                  onPress={() =>
-                    router.push({ pathname: '/nutrition/quantite', params: { entryId: e.id, date } })
-                  }
-                  a11yHint="Modifier la quantité ; glisser vers la gauche pour supprimer"
+                  key={i.id}
+                  dashed
+                  title={lineName(i, library.foods, library.recipes)}
+                  detail={`Prévu · ${quantityText(i)}`}
+                  right={<Button label="Noter" variant="secondary" size={36} onPress={() => logPlanned([i])} />}
                 />
-              </SwipeToDelete>
-            ))}
-            {todo.map((i) => (
-              <FoodRow
-                key={i.id}
-                dashed
-                title={lineName(i, library.foods, library.recipes)}
-                detail={`Prévu · ${quantityText(i)}`}
-                right={<Button label="Noter" variant="secondary" size={36} onPress={() => logPlanned([i])} />}
-              />
-            ))}
-            {todo.length > 1 ? (
-              <Button label="Noter tout le repas prévu" variant="secondary" size={36} onPress={() => logPlanned(todo)} />
-            ) : null}
-            {starring === key && items.length ? (
-              <SaveMealFavorite
-                entries={items}
-                slot={m.slot}
-                title={title}
-                onClose={() => setStarring(null)}
-                onSaved={(n) => setStarred((x) => ({ ...x, [key]: n }))}
-              />
-            ) : null}
-          </Card>
+              ))}
+              {todo.length > 1 ? (
+                <Button label="Noter tout le repas prévu" variant="secondary" size={36} onPress={() => logPlanned(todo)} />
+              ) : null}
+              {starring === key && items.length ? (
+                <SaveMealFavorite
+                  entries={items}
+                  slot={m.slot}
+                  title={title}
+                  onClose={() => setStarring(null)}
+                  onSaved={(n) => setStarred((x) => ({ ...x, [key]: n }))}
+                />
+              ) : null}
+            </Card>
+          </View>
         );
       })}
       <Button
