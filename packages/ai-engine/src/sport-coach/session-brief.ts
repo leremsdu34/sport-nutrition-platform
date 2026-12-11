@@ -73,7 +73,7 @@ export function sessionBriefContext(a: SessionActivity, today: string, refresh: 
     refresh
       ? 'Nouvelle analyse demandée : la séance a pu être complétée depuis (effort, notes, fréquence cardiaque) ; refais l’analyse complète à jour et dis ce qui change.'
       : '',
-    'Ne propose aucune carte : si un changement de programme paraît utile, dis-le en une phrase et invite à en parler. 5 paragraphes courts au plus, durées « 1 h 03 », jamais « 63 min ».',
+    'Ne propose aucune carte : si un changement de programme paraît utile, dis-le en une phrase et invite à en parler. Pas de limite de longueur ; durées « 1 h 03 », jamais « 63 min ».',
   ]
     .filter(Boolean)
     .join('\n');

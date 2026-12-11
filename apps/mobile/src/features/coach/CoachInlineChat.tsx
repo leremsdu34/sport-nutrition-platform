@@ -27,6 +27,7 @@ export function CoachInlineChat({
   send,
   variant,
   footer,
+  large = false,
 }: {
   chat: ReturnType<typeof useCoachChat>;
   conversationId: string | null;
@@ -38,6 +39,11 @@ export function CoachInlineChat({
   send: (question: string) => Promise<boolean>;
   variant: 'nutrition' | 'sport';
   footer?: ReactNode;
+  /**
+   * Grande zone d'échange (demande de Remi du 11/12/2026, écran Sport) : champ de saisie plus
+   * haut et toute la conversation affichée, sans repli des anciens messages.
+   */
+  large?: boolean;
 }) {
   const messages = useMessages(conversationId);
   const proposals = useProposals(conversationId);
@@ -51,7 +57,7 @@ export function CoachInlineChat({
     );
     return list;
   }, [messages.data, since]);
-  const hidden = all ? 0 : Math.max(0, shown.length - VISIBLE_MESSAGES);
+  const hidden = all || large ? 0 : Math.max(0, shown.length - VISIBLE_MESSAGES);
   const visible = shown.slice(hidden);
   const ids = new Set(shown.map((m) => m.id));
   const shownProposals = (proposals.data ?? []).filter(
@@ -124,6 +130,7 @@ export function CoachInlineChat({
         submitBehavior="submit"
         onSubmitEditing={() => void ask(question)}
         editable={!chat.busy}
+        style={large ? { minHeight: 120, textAlignVertical: 'top' } : undefined}
       />
       <View className="flex-row flex-wrap gap-s8">
         <Button
