@@ -20,7 +20,8 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Modal, Pressable, View } from 'react-native';
 
 import { GradientBadge } from '@/components/Gradient';
-import { HeroScreen, onHero } from '@/components/HeroScreen';
+import { HeroPill } from '@/components/HeroParts';
+import { HeroScreen } from '@/components/HeroScreen';
 import { useHasTopBar } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { MealCoachCard } from '@/features/coach/MealCoachCard';
@@ -327,37 +328,6 @@ function MealIcon({ slot }: { slot: MealSlot }) {
     >
       <Text className="text-[22px] leading-[28px]">{mealEmoji[slot]}</Text>
     </View>
-  );
-}
-
-/** Bouton translucide de l'en-tête en dégradé (navigation entre les jours). */
-function HeroPill({
-  label,
-  a11y,
-  onPress,
-  disabled = false,
-  grow = false,
-}: {
-  label: string;
-  a11y: string;
-  onPress: () => void;
-  disabled?: boolean;
-  grow?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={a11y}
-      accessibilityLiveRegion={grow ? 'polite' : undefined}
-      onPress={onPress}
-      disabled={disabled}
-      className={`h-[40px] items-center justify-center rounded-pill px-s16 active:opacity-80 ${grow ? 'flex-1' : 'w-[48px]'}`}
-      style={{ backgroundColor: `${onHero}2E`, borderWidth: 1, borderColor: `${onHero}66` }}
-    >
-      <Text className="font-bold text-[16px] leading-[20px]" style={{ color: onHero }} numberOfLines={1}>
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 

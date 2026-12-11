@@ -327,9 +327,12 @@ export function Stat({
   value,
   provenance,
   source,
+  note,
 }: {
   label: string;
   value: string;
+  /** Précision sous la valeur (ex. « Réalisée »). */
+  note?: string;
   provenance?: Provenance;
   source?: string;
 }) {
@@ -337,6 +340,7 @@ export function Stat({
     <View className="min-w-[140px] flex-1 gap-s4 rounded-control bg-surface-2 p-s12">
       <Text variant="caption">{label}</Text>
       <Text className="font-display text-[22px] leading-[26px]">{value}</Text>
+      {note ? <Text variant="caption">{note}</Text> : null}
       {provenance ? <ProvenanceBadge kind={provenance} {...(source ? { source } : {})} /> : null}
     </View>
   );

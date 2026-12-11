@@ -1,9 +1,12 @@
 import { addDays, startOfWeek, weekDates } from '@tandem/domain';
 import { comparePeriod } from '@tandem/training-engine';
-import { Button, Card, EmptyState, ListRow, ProvenanceBadge, Text } from '@tandem/ui';
+import { Button, Card, EmptyState, ProvenanceBadge, Text } from '@tandem/ui';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+
+import { HeroPill } from '@/components/HeroParts';
+import { HeroScreen } from '@/components/HeroScreen';
 
 import { SportCoachCard } from '@/features/coach/SportCoachCard';
 import {
@@ -11,7 +14,6 @@ import {
   PlannedItem,
   QueryState,
   SectionCard,
-  SportScreen,
   Stat,
   WeekLegend,
   WeekStrip,
@@ -43,38 +45,30 @@ export default function SportWeekScreen() {
   const day =
     selected && dates.includes(selected) ? selected : dates.includes(ctx.today) ? ctx.today : start;
 
-  return (
-    <SportScreen title="Sport">
-      <Text variant="secondary">Où en est ma semaine ?</Text>
-      <View className="flex-row items-center justify-between gap-s8">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Semaine précédente"
-          onPress={() => setWeekOffset((w) => w - 1)}
-          className="min-h-touch min-w-touch items-center justify-center rounded-control active:opacity-70"
-        >
-          <Text variant="heading">‹</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Revenir à cette semaine"
-          onPress={() => setWeekOffset(0)}
-          disabled={weekOffset === 0}
-        >
-          <Text variant="heading">
-            {weekOffset === 0 ? 'Cette semaine' : `Semaine du ${shortDate(start)}`}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Semaine suivante"
-          onPress={() => setWeekOffset((w) => w + 1)}
-          className="min-h-touch min-w-touch items-center justify-center rounded-control active:opacity-70"
-        >
-          <Text variant="heading">›</Text>
-        </Pressable>
-      </View>
+  const weekLabel = weekOffset === 0 ? 'Cette semaine' : `Semaine du ${shortDate(start)}`;
+  const isToday = day === ctx.today;
 
+  return (
+    <HeroScreen
+      kicker={longDate(ctx.today).replace(/^./, (c) => c.toUpperCase())}
+      title="Sport"
+      actions={[
+        { icon: 'settings', label: 'Paramètres sport', onPress: () => router.push('/sport/parametres') },
+      ]}
+      hero={
+        <View className="flex-row items-center gap-s8">
+          <HeroPill label="‹" a11y="Semaine précédente" onPress={() => setWeekOffset((w) => w - 1)} />
+          <HeroPill
+            label={weekLabel}
+            a11y={weekOffset === 0 ? 'Cette semaine' : `${weekLabel}, revenir à cette semaine`}
+            onPress={() => setWeekOffset(0)}
+            disabled={weekOffset === 0}
+            grow
+          />
+          <HeroPill label="›" a11y="Semaine suivante" onPress={() => setWeekOffset((w) => w + 1)} />
+        </View>
+      }
+    >
       <QueryState query={planned} label="ton planning">
         {(plannedRows) => (
           <QueryState query={activities} label="tes activités">
@@ -83,8 +77,26 @@ export default function SportWeekScreen() {
               const dayCmp = cmp.days.find((d) => d.date === day);
               const dayPlanned = plannedRows.filter((p) => p.scheduled_on === day);
               const dayDone = activityRows.filter((a) => a.local_date === day);
-              const done = cmp.completedCount;
-              const toDo = cmp.plannedCount - cmp.cancelledCount;
+              // Chiffres du jour choisi, pas de la semaine (demande de Remi du 11/12/2026).
+              const today = comparePeriod([day], plannedRows, activityRows, ctx.today);
+              const todo = dayPlanned.filter((p) => p.status !== 'cancelled' && p.status !== 'replaced');
+              const linked = new Set(dayDone.map((a) => a.planned_session_id).filter(Boolean));
+              const sessionValue =
+                todo.length === 0
+                  ? 'Repos'
+                  : todo.length === 1
+                    ? (todo[0]?.title ?? sportLabels[todo[0]?.sport ?? 'running'])
+                    : `${today.completedCount} / ${todo.length}`;
+              const sessionCaption =
+                todo.length === 0
+                  ? null
+                  : todo.length === 1
+                    ? todo[0]?.status === 'completed' || linked.has(todo[0]?.id ?? '')
+                      ? 'Réalisée'
+                      : today.missedCount > 0
+                        ? 'Non réalisée'
+                        : 'À faire'
+                    : 'réalisées';
               return (
                 <>
                   <WeekStrip
@@ -97,36 +109,21 @@ export default function SportWeekScreen() {
                   <WeekLegend />
 
                   <Card variant="featured" className="gap-s12">
+                    <Text variant="heading">
+                      {isToday ? 'Aujourd’hui' : longDate(day).replace(/^./, (c) => c.toUpperCase())}
+                    </Text>
                     <View className="flex-row flex-wrap gap-s8">
                       <Stat
-                        label="Séances prévues réalisées"
-                        value={toDo > 0 ? `${done} / ${toDo}` : '—'}
+                        label={todo.length > 1 ? 'Séances prévues' : 'Séance prévue'}
+                        value={sessionValue}
+                        {...(sessionCaption ? { note: sessionCaption } : {})}
                       />
                       <Stat
                         label="Temps d’entraînement"
-                        value={durationText(cmp.doneMinutes * 60)}
+                        value={today.doneMinutes > 0 ? durationText(today.doneMinutes * 60) : '—'}
                       />
-                      <Stat label="Hors programme" value={String(cmp.unplannedCount)} />
+                      <Stat label="Hors programme" value={String(today.unplannedCount)} />
                     </View>
-                    <Text variant="caption">
-                      {cmp.missedCount > 0
-                        ? `${cmp.missedCount} séance${cmp.missedCount > 1 ? 's' : ''} prévue${cmp.missedCount > 1 ? 's' : ''} non réalisée${cmp.missedCount > 1 ? 's' : ''}. Tu peux la déplacer ou l’annuler.`
-                        : cmp.upcomingCount > 0
-                          ? `${cmp.upcomingCount} séance${cmp.upcomingCount > 1 ? 's' : ''} encore au programme.`
-                          : toDo === 0 && cmp.unplannedCount === 0
-                            ? 'Rien de prévu cette semaine pour l’instant.'
-                            : 'Tout ce qui était prévu est fait.'}
-                    </Text>
-                    {Object.entries(cmp.bySport).length ? (
-                      <Text variant="caption">
-                        {Object.entries(cmp.bySport)
-                          .map(
-                            ([s, v]) =>
-                              `${sportLabels[s as keyof typeof sportLabels]} ${v.done}${v.planned ? `/${v.planned}` : ''}`,
-                          )
-                          .join(' · ')}
-                      </Text>
-                    ) : null}
                     <ProvenanceBadge kind="computed" source="prévu / réalisé" />
                   </Card>
 
@@ -188,28 +185,6 @@ export default function SportWeekScreen() {
 
       <SportCoachCard />
 
-      <View className="gap-s8">
-        <ListRow
-          title="Calendrier"
-          summary="Vue mensuelle, déplacer ou annuler une séance"
-          onPress={() => router.push('/sport/calendrier')}
-        />
-        <ListRow
-          title="Historique et progression"
-          summary="Toutes tes activités, volumes par semaine"
-          onPress={() => router.push('/sport/historique')}
-        />
-        <ListRow
-          title="Records"
-          summary="Running et musculation"
-          onPress={() => router.push('/sport/records')}
-        />
-        <ListRow
-          title="Exercices"
-          summary="Bibliothèque, consignes et progression par exercice"
-          onPress={() => router.push('/sport/exercices')}
-        />
-      </View>
-    </SportScreen>
+    </HeroScreen>
   );
 }
