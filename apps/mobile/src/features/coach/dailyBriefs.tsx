@@ -36,6 +36,7 @@ const MESSAGES: Record<CoachBrief, string> = {
   training: 'Fais-moi le bilan de mon entraînement.',
   nutrition: 'Fais-moi le bilan de mon alimentation.',
   meal: 'Analyse mon dernier repas et dis-moi quoi manger au prochain.',
+  session: 'Analyse ma séance.',
 };
 
 export const briefLabels: Record<CoachBrief, string> = {
@@ -43,6 +44,7 @@ export const briefLabels: Record<CoachBrief, string> = {
   training: 'Bilan entraînement',
   nutrition: 'Bilan alimentation',
   meal: 'Ton coach IA',
+  session: 'Bilan de ta séance',
 };
 
 /** Attente maximale de la synchronisation Health Connect avant l'état de forme. */

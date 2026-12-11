@@ -5,6 +5,7 @@ import { View } from 'react-native';
 
 import { HeroScreen } from '@/components/HeroScreen';
 import { SportCoachCard } from '@/features/coach/SportCoachCard';
+import { LatestSessionAnalysis } from '@/features/coach/sessionAnalysis';
 import { ActivityItem, QueryState } from '@/features/sport/components';
 import { DayHeroCard, DayStat, HeroWeek, UpcomingCard } from '@/features/sport/SportDay';
 import { durationText } from '@/features/sport/format';
@@ -83,6 +84,8 @@ export default function SportScreen() {
             {() => (
               <View className="gap-s12 md:flex-row md:items-start">
                 <View className="gap-s12 md:flex-[3]">
+                  {/* Bilan du coach sur la dernière séance enregistrée (PR 52). */}
+                  <LatestSessionAnalysis />
                   <View className="flex-row gap-s8">
                     <DayStat
                       label={isToday ? 'Temps aujourd’hui' : 'Temps ce jour-là'}
