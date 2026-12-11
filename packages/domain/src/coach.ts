@@ -486,7 +486,9 @@ export function mealBriefDue(input: {
  * COACH_DAILY_MESSAGES et COACH_MONTHLY_TOKENS peuvent remplacer). Jetons du mois : entrée
  * facturée plein tarif (hors jetons relus dans le cache) et sortie, tous coachs confondus.
  * 11/12/2026 : 3 M atteints dès le 9 décembre (synthèses séparées actualisées plusieurs fois
- * par jour, analyses de séance) ; limite portée à 15 M avec le bilan du jour unique.
+ * par jour, analyses de séance) ; limite portée à 15 M avec le bilan du jour unique. Appliquées
+ * seulement avec un modèle payant : tant que Gemini est gratuit, seuls ses quotas comptent
+ * (demande de Remi du 11/12/2026, CoachEnv.enforceLimits).
  */
 export const COACH_LIMITS = {
   dailyMessages: 40,

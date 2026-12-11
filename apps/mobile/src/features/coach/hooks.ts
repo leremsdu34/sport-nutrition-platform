@@ -31,23 +31,11 @@ export const coachKeys = {
   proposals: (id: string) => ['coach', 'proposals', id] as const,
   documents: (id: string) => ['coach', 'documents', id] as const,
   memory: ['coach', 'memory'] as const,
-  usage: ['coach', 'usage'] as const,
 };
 
 export function useCoachService(): CoachService | null {
   const userId = useSessionStore((s) => s.session?.user.id);
   return useMemo(() => (supabase && userId ? createCoachService(supabase) : null), [userId]);
-}
-
-/** Usage du coach ce mois-ci (jetons) et aujourd'hui (messages), face aux limites. */
-export function useCoachUsage() {
-  const s = useCoachService();
-  return useQuery({
-    queryKey: coachKeys.usage,
-    queryFn: () => s!.coachUsage(),
-    enabled: s !== null,
-    staleTime: 60_000,
-  });
 }
 
 export function useAiConsent() {
@@ -218,7 +206,6 @@ export function useCoachChat(coach: CoachKind, initialConversation: string | nul
         }
         void qc.invalidateQueries({ queryKey: ['coach', 'conversations'] });
         void qc.invalidateQueries({ queryKey: ['coach', 'day-conversation'] });
-        void qc.invalidateQueries({ queryKey: coachKeys.usage });
         setPending((p) => (p && p.error ? p : null));
       } catch (e) {
         console.warn('coach', e instanceof Error ? e.message : e);

@@ -27,6 +27,16 @@ export const GEMINI_FALLBACK_MODELS: readonly string[] = ['gemini-flash-lite-lat
  * refuse est rappelé sans.
  */
 export const GEMINI_THINKING_BUDGET = { medium: 1024 } as const;
+/**
+ * Modèles dont le quota gratuit vient d'être épuisé (429) : sautés pendant QUOTA_PAUSE_MS dans
+ * cette instance de la fonction, pour ne pas perdre un aller-retour à chaque demande.
+ */
+const exhausted = new Map<string, number>();
+const QUOTA_PAUSE_MS = 10 * 60_000;
+/** Pour les tests : oublie les quotas épuisés retenus. */
+export function resetGeminiQuotaMemory(): void {
+  exhausted.clear();
+}
 /** Délai d'un appel : la fonction a environ 150 s en tout pour plusieurs appels. */
 const CALL_TIMEOUT_MS = 40_000;
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -175,6 +185,11 @@ export function createGeminiModel(
     stream?: boolean;
     /** Réflexion bornée pour l'effort « medium » (par défaut). */
     thinking?: boolean;
+    /**
+     * Plafond de réflexion pour l'effort « medium » (GEMINI_THINKING_BUDGET.medium par défaut) ;
+     * null : réflexion par défaut du modèle (analyse des séances).
+     */
+    thinkingBudget?: number | null;
   } = {},
 ): ModelCall {
   const doFetch = opts.fetch ?? fetch;
@@ -187,6 +202,8 @@ export function createGeminiModel(
   let current = 0;
   // Réflexion bornée envoyée tant qu'aucun modèle ne l'a refusée (opts.thinking = false : jamais).
   let thinking = opts.thinking ?? true;
+  const budget =
+    opts.thinkingBudget === undefined ? GEMINI_THINKING_BUDGET.medium : opts.thinkingBudget;
   return async (req, onText) => {
     const body = {
       // Partie stable d'abord (prompt, outils, profil et mémoire), contexte du tour en dernier :
@@ -208,8 +225,8 @@ export function createGeminiModel(
       ],
       generationConfig: {
         maxOutputTokens: req.maxTokens,
-        ...(req.effort === 'medium' && thinking
-          ? { thinkingConfig: { thinkingBudget: GEMINI_THINKING_BUDGET.medium } }
+        ...(req.effort === 'medium' && thinking && budget !== null
+          ? { thinkingConfig: { thinkingBudget: budget } }
           : {}),
       } as Record<string, unknown>,
     };
@@ -218,6 +235,8 @@ export function createGeminiModel(
     let model = chain[current]!;
     attempts: for (let i = current; i < chain.length; i++) {
       model = chain[i]!;
+      // Quota du jour épuisé il y a peu : modèle suivant directement (jamais le dernier).
+      if ((exhausted.get(model) ?? 0) > Date.now() && i < chain.length - 1) continue;
       // Deux essais par modèle sur une erreur passagère, puis le modèle suivant.
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -246,6 +265,7 @@ export function createGeminiModel(
           // corps illisible
         }
         failure = { status: res.status, detail };
+        if (res.status === 429) exhausted.set(model, Date.now() + QUOTA_PAUSE_MS);
         // Réglage de réflexion refusé par ce modèle : même modèle, sans ce réglage.
         if (
           res.status === 400 &&

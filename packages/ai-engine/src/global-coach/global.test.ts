@@ -1,6 +1,6 @@
 import { DAY_BRIEF_MAX_PER_DAY, type CoachStreamEvent } from '@tandem/domain';
 import { describe, expect, it } from 'vitest';
-import { createNutritionCoachHandler, type CoachEnv } from '../nutrition-coach/handler';
+import { createNutritionCoachHandler, envFrom, type CoachEnv } from '../nutrition-coach/handler';
 import { createToolbox } from '../nutrition-coach/toolbox';
 import { FakeDb, fakeClient } from '../testing/fake-supabase';
 import { createFixtureData, FIX } from '../testing/fixtures';
@@ -161,6 +161,25 @@ describe('bilan du jour unique (Accueil)', () => {
       createModel: () => scriptedModel([]),
     });
     expect((await handler(post('coach-nutrition', day))).status).toBe(400);
+  });
+
+  it('modèle gratuit : pas de limite de l’app, seuls les quotas de Gemini comptent', async () => {
+    expect(envFrom((k) => ({ GEMINI_API_KEY: 'k' })[k]).enforceLimits).toBe(false);
+    expect(envFrom((k) => ({ GEMINI_API_KEY: 'k', GEMINI_PAID: 'true' })[k]).enforceLimits).toBe(
+      true,
+    );
+    expect(
+      envFrom((k) => ({ COACH_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'k' })[k]).enforceLimits,
+    ).toBe(true);
+    const { d, handler } = global([{ text: 'Salut !' }], { enforceLimits: false });
+    d.rows('ai_usage').push({
+      user_id: USER,
+      input_tokens: 900_000,
+      output_tokens: 0,
+      created_at: '2026-12-01T08:00:00Z',
+    });
+    const ev = await events(await handler(post('coach-global', { message: 'Salut' })));
+    expect(ev.at(-1)?.type).toBe('done');
   });
 
   it('limite mensuelle atteinte : message avec la date de renouvellement', async () => {

@@ -28,7 +28,10 @@ const SESSION_PATTERNS: readonly RegExp[] = [
   // allures : 4:35/km, 4'35, 5:10 min/km
   /\b\d{1,2}[:'’]\d{2}(?:\s?(?:min)?\s?\/\s?km)?/g,
   // 6 × 800 m, 3x12, 10 × 1 min
-  new RegExp(`(?:${NUM})${SEP}?[x×]${SEP}?(?:${NUM})(?:${SEP}?(?:${SESSION_UNITS}))?(?![\\p{L}\\d])`, 'giu'),
+  new RegExp(
+    `(?:${NUM})${SEP}?[x×]${SEP}?(?:${NUM})(?:${SEP}?(?:${SESSION_UNITS}))?(?![\\p{L}\\d])`,
+    'giu',
+  ),
   // 45 min, 8 à 10 répétitions, 20-30 min, 10 000 m, 2 min 30
   new RegExp(
     `(?:(?:${NUM})${SEP}*(?:à|-|–|et|ou)${SEP}*)?(?:${NUM})${SEP}?(?:${SESSION_UNITS})(?![\\p{L}\\d])(?:${SEP}?\\d{1,2}(?![\\p{L}\\d]))?`,
@@ -95,7 +98,9 @@ export function checkNumbers(
   sources: readonly number[],
   profile: NumberGuardProfile = 'nutrition',
 ): NumberCheckResult {
-  const found = extractNumbers(answer, profile).filter((n) => !(Number.isInteger(n) && n >= 0 && n <= 10));
+  const found = extractNumbers(answer, profile).filter(
+    (n) => !(Number.isInteger(n) && n >= 0 && n <= 10),
+  );
   const unsupported = [...new Set(found.filter((n) => !supported(n, sources)))];
   return {
     ok: unsupported.length === 0,

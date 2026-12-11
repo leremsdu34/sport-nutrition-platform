@@ -1,8 +1,8 @@
 import type { CoachMessageRow, CoachProposalRow } from '@tandem/api-client';
-import { COACH_KINDS, coachUsageSummary, renewalLabel, type CoachKind } from '@tandem/domain';
+import { COACH_KINDS, type CoachKind } from '@tandem/domain';
 import { Button, Card, CardHeader, Icon, Text, semantic } from '@tandem/ui';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -33,7 +33,6 @@ import {
   useAttachments,
   useCoachChat,
   useCoachService,
-  useCoachUsage,
   useConversationDocuments,
   useConversations,
   useMessages,
@@ -288,7 +287,6 @@ function Chat({
               <Icon name="plus" size={20} strokeWidth={2.6} color={onHero} />
             </HeroRoundButton>
           </View>
-          <UsageMeter />
         </View>
       </View>
 
@@ -441,47 +439,6 @@ function Chat({
         </View>
       </View>
       {inset ? <View style={{ height: inset }} /> : null}
-    </View>
-  );
-}
-
-/**
- * Usage du coach ce mois-ci (demande de Remi du 11/12/2026) : part de la limite mensuelle
- * utilisée et date de renouvellement, sur l'en-tête.
- */
-function UsageMeter() {
-  const usage = useCoachUsage();
-  const summary = useMemo(
-    () => (usage.data ? coachUsageSummary(usage.data, new Date()) : null),
-    [usage.data],
-  );
-  if (!summary || !usage.data) return null;
-  const pct = Math.round(summary.ratio * 100);
-  const label = summary.reached
-    ? `Limite du mois atteinte · de retour le ${renewalLabel(new Date())}`
-    : `Coach ce mois-ci : ${pct} % utilisé · ${usage.data.todayMessages}/${usage.data.dailyLimit} messages aujourd’hui`;
-  return (
-    <View
-      className="gap-[6px]"
-      accessible
-      accessibilityLabel={`${label}. Renouvellement le ${renewalLabel(new Date())}.`}
-    >
-      <View
-        className="h-[6px] overflow-hidden rounded-pill"
-        style={{ backgroundColor: `${onHero}40` }}
-      >
-        <View
-          className="h-full rounded-pill"
-          style={{ width: `${Math.max(2, pct)}%`, backgroundColor: onHero }}
-        />
-      </View>
-      <Text
-        className="font-medium text-[12px] leading-[16px]"
-        style={{ color: onHero, opacity: 0.92 }}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
     </View>
   );
 }

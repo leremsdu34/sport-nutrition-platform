@@ -35,6 +35,7 @@ import type { NumberGuardProfile } from './number-guard';
 import { NUTRITION_COACH_SYSTEM, NUTRITION_PROMPT } from './prompt';
 import { NUTRITION_COACH_TOOLS, PROPOSAL_TOOLS, type ToolDefinition } from './tools';
 import { createModel, modelList, resolveProvider, type CoachProvider } from './provider';
+import { coachPriority, geminiChain, GEMINI_THINKING_BY_PRIORITY } from './routing';
 import { createToolbox, type NewProposal } from './toolbox';
 import { createSupabaseSportData, type SportCoachData } from '../sport-coach/data';
 import { createSportToolbox } from '../sport-coach/toolbox';
@@ -63,6 +64,12 @@ export interface CoachEnv {
   disabled: boolean;
   dailyMessageLimit: number;
   monthlyTokenLimit: number;
+  /**
+   * Limites de l'app (messages du jour, jetons du mois) appliquées ? Non tant que le modèle est
+   * gratuit (Gemini sans GEMINI_PAID=true, demande de Remi du 11/12/2026) : seuls les quotas
+   * de Google comptent. Absent : appliquées.
+   */
+  enforceLimits?: boolean;
   allowedOrigins: readonly string[];
 }
 
@@ -105,6 +112,7 @@ export function envFrom(get: (k: string) => string | undefined): CoachEnv {
     disabled: get('COACH_DISABLED') === 'true',
     dailyMessageLimit: int('COACH_DAILY_MESSAGES', COACH_DEFAULT_LIMITS.dailyMessages),
     monthlyTokenLimit: int('COACH_MONTHLY_TOKENS', COACH_DEFAULT_LIMITS.monthlyTokens),
+    enforceLimits: resolveProvider(get).provider !== 'gemini' || get('GEMINI_PAID') === 'true',
     allowedOrigins: parseAllowedOrigins(get('ALLOWED_ORIGINS')),
   };
 }
@@ -567,31 +575,36 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()),
     ).toISOString();
     const monthStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
+    const limited = env.enforceLimits !== false;
     // Lectures préalables en parallèle (un aller-retour au lieu de quatre) : consentement,
     // limites du jour et du mois, fuseau horaire.
     const [{ data: consent }, { count: todayCount }, { data: usageRows }, { data: profile }] =
       await Promise.all([
         client.rpc('has_consent', { p_type: 'ai_coach' }),
-        service
-          .from('coach_messages')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', userId)
-          .eq('role', 'user')
-          .gte('created_at', dayStart),
-        service
-          .from('ai_usage')
-          .select('input_tokens, output_tokens')
-          .eq('user_id', userId)
-          .gte('created_at', monthStart),
+        limited
+          ? service
+              .from('coach_messages')
+              .select('id', { count: 'exact', head: true })
+              .eq('user_id', userId)
+              .eq('role', 'user')
+              .gte('created_at', dayStart)
+          : Promise.resolve({ count: 0 }),
+        limited
+          ? service
+              .from('ai_usage')
+              .select('input_tokens, output_tokens')
+              .eq('user_id', userId)
+              .gte('created_at', monthStart)
+          : Promise.resolve({ data: [] as unknown[] }),
         client.from('user_profiles').select('timezone').eq('user_id', userId).maybeSingle(),
       ]);
     if (consent !== true) return fail(req, 403, 'CONSENT_REQUIRED');
     if (env.disabled || !env.apiKey) return fail(req, 503, 'COACH_UNAVAILABLE');
-    if ((todayCount ?? 0) >= env.dailyMessageLimit) return fail(req, 429, 'DAILY_LIMIT');
+    if (limited && (todayCount ?? 0) >= env.dailyMessageLimit) return fail(req, 429, 'DAILY_LIMIT');
     const monthTokens = (
       (usageRows ?? []) as { input_tokens: number; output_tokens: number }[]
     ).reduce((s, r) => s + r.input_tokens + r.output_tokens, 0);
-    if (monthTokens >= env.monthlyTokenLimit)
+    if (limited && monthTokens >= env.monthlyTokenLimit)
       return fail(req, 429, 'MONTHLY_LIMIT', {
         month_tokens: monthTokens,
         monthly_limit: env.monthlyTokenLimit,
@@ -820,13 +833,27 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       },
     });
     const apiKey = env.apiKey;
-    const model = (
-      deps.createModel ??
-      ((e: CoachEnv) => createModel(e.provider, apiKey, e.model, e.fallbackModels))
-    )(env);
     const effort: Effort = body.preset === 'weekly_review' && !brief ? 'high' : 'medium';
     // Bilan d'une journée demandé depuis l'écran Nutrition (analyse des repas jointe d'office).
     const dayReview = body.preset === 'daily_review' && body.screen === 'nutrition' && !brief;
+    // Modèle selon la demande : séances, puis repas, puis bilans (demande de Remi du 11/12/2026).
+    const priority = coachPriority({
+      coach: spec.kind,
+      brief,
+      preset: body.preset,
+      mealContext: mealConversation || dayReview,
+      documents: documentIds.length > 0,
+    });
+    const chain = geminiChain(priority, env.model, env.fallbackModels);
+    const model = (
+      deps.createModel ??
+      ((e: CoachEnv) =>
+        e.provider === 'gemini'
+          ? createModel(e.provider, apiKey, chain[0], chain.slice(1), {
+              thinkingBudget: GEMINI_THINKING_BY_PRIORITY[priority],
+            })
+          : createModel(e.provider, apiKey, e.model, e.fallbackModels))
+    )(env);
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
@@ -981,6 +1008,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
               model_ms: modelDone - modelStart,
               total_ms: Date.now() - started,
               calls: result?.usage.requests ?? 0,
+              priority,
               model: result?.model ?? null,
             }),
           );

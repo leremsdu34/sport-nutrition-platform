@@ -151,7 +151,6 @@ export function useGenerateBrief() {
         // Coach repas : l'analyse s'affiche avec les questions de la même conversation.
         void qc.invalidateQueries({ queryKey: ['coach', 'messages'] });
         void qc.invalidateQueries({ queryKey: coachKeys.conversations(coach) });
-        void qc.invalidateQueries({ queryKey: coachKeys.usage });
       }
     },
     [session, today, qc],

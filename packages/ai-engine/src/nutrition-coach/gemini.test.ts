@@ -1,8 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import { createGeminiModel, toGeminiContents, toGeminiSchema } from './gemini';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  createGeminiModel,
+  resetGeminiQuotaMemory,
+  toGeminiContents,
+  toGeminiSchema,
+} from './gemini';
 import { NUTRITION_COACH_TOOLS } from './tools';
 
 describe('adaptateur Gemini', () => {
+  beforeEach(() => resetGeminiQuotaMemory());
   it('convertit les schémas d’outils (types, nullables, énumérations)', () => {
     const meal = NUTRITION_COACH_TOOLS.find((t) => t.name === 'create_meal_proposal')!;
     const s = toGeminiSchema(meal.input_schema) as {
@@ -314,5 +320,62 @@ describe('adaptateur Gemini', () => {
         () => undefined,
       ),
     ).rejects.toMatchObject({ status: 504 });
+  });
+});
+
+describe('quotas gratuits par modèle', () => {
+  beforeEach(() => resetGeminiQuotaMemory());
+  it('un modèle épuisé (429) est sauté aux demandes suivantes', async () => {
+    const urls: string[] = [];
+    const ok = {
+      candidates: [{ content: { role: 'model', parts: [{ text: 'OK' }] }, finishReason: 'STOP' }],
+    };
+    const fetchMock = (async (url: string) => {
+      urls.push(url);
+      return url.includes('models/a:')
+        ? new Response('{"error":{"message":"quota"}}', { status: 429 })
+        : new Response(JSON.stringify(ok), { status: 200 });
+    }) as unknown as typeof fetch;
+    const req = {
+      system: 'S',
+      messages: [{ role: 'user' as const, text: 'Salut' }],
+      tools: NUTRITION_COACH_TOOLS,
+      effort: 'medium' as const,
+      maxTokens: 1000,
+    };
+    const opts = { model: 'a', fallbacks: ['b'], fetch: fetchMock, stream: false, retryDelayMs: 0 };
+    await createGeminiModel('k', opts)(req, () => undefined);
+    expect(urls.map((u) => /models\/(\w+):/.exec(u)![1])).toEqual(['a', 'b']);
+    urls.length = 0;
+    // Nouvelle demande (autre tour) : « a » n'est plus essayé.
+    await createGeminiModel('k', opts)(req, () => undefined);
+    expect(urls.map((u) => /models\/(\w+):/.exec(u)![1])).toEqual(['b']);
+  });
+
+  it('réflexion sans plafond quand thinkingBudget vaut null', async () => {
+    const bodies: { generationConfig: Record<string, unknown> }[] = [];
+    const fetchMock = (async (_u: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            { content: { role: 'model', parts: [{ text: 'OK' }] }, finishReason: 'STOP' },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+    const m = createGeminiModel('k', { fetch: fetchMock, stream: false, thinkingBudget: null });
+    await m(
+      {
+        system: 'S',
+        messages: [{ role: 'user', text: 'x' }],
+        tools: [],
+        effort: 'medium',
+        maxTokens: 10,
+      },
+      () => undefined,
+    );
+    expect(bodies[0]!.generationConfig).not.toHaveProperty('thinkingConfig');
   });
 });

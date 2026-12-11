@@ -144,7 +144,10 @@ const MAX_TOKENS: Record<Effort, number> = { medium: 8000, high: 16000 };
  * requête plutôt qu'au contexte du tour, pour que le cache du fournisseur les réutilise d'un tour
  * et d'une conversation à l'autre. Les lectures du jour (repas, entraînement) restent en fin.
  */
-export const STABLE_PREFETCH: ReadonlySet<string> = new Set(['get_user_profile', 'get_coach_memory']);
+export const STABLE_PREFETCH: ReadonlySet<string> = new Set([
+  'get_user_profile',
+  'get_coach_memory',
+]);
 
 const textMessage = (role: 'user' | 'assistant', text: string): TurnMessage =>
   role === 'user' ? { role, text } : { role, blocks: [{ type: 'text', text }], raw: null };
