@@ -381,19 +381,20 @@ var COACH_TOOL_LABELS = {
 function autoReviewWeek(today, weekStartsOn) {
   return addDays(startOfWeek(today, weekStartsOn), -7);
 }
-var COACH_BRIEFS = ["form", "training", "nutrition", "meal", "day"];
+var COACH_BRIEFS = ["form", "training", "nutrition", "meal", "session", "day"];
 var COACH_BRIEF_COACH = {
   form: "sport",
   training: "sport",
   nutrition: "nutrition",
   meal: "nutrition",
-  day: "global"
+  day: "global",
+  session: "sport"
 };
 var COACH_BRIEF_MAX_WITH_RELAUNCH = 8;
 var DAY_BRIEF_MAX_PER_DAY = 3;
 var MEAL_BRIEF_MAX_PER_DAY = 12;
 function briefMaxPerDay(brief) {
-  return brief === "meal" ? MEAL_BRIEF_MAX_PER_DAY : brief === "day" ? DAY_BRIEF_MAX_PER_DAY : COACH_BRIEF_MAX_WITH_RELAUNCH;
+  return brief === "meal" ? MEAL_BRIEF_MAX_PER_DAY : brief === "day" ? DAY_BRIEF_MAX_PER_DAY : brief === "session" ? SESSION_ANALYSIS_MAX_PER_DAY : COACH_BRIEF_MAX_WITH_RELAUNCH;
 }
 var COACH_BRIEF_REFRESH_MIN_MS = 2 * 60 * 6e4;
 var BRIEF_TITLES = {
@@ -401,7 +402,8 @@ var BRIEF_TITLES = {
   training: "Bilan entra\xEEnement",
   nutrition: "Bilan alimentation",
   meal: "Coach repas",
-  day: "Bilan du jour"
+  day: "Bilan du jour",
+  session: "Analyse des s\xE9ances"
 };
 function coachBriefTitle(brief, date2) {
   const d = /* @__PURE__ */ new Date(`${date2}T12:00:00Z`);
@@ -422,6 +424,11 @@ function renewalLabel(now) {
   const month = next.toLocaleDateString("fr-FR", { month: "long", timeZone: "UTC" });
   return `1er ${month}`;
 }
+var SESSION_ANALYSIS_MAX_PER_SESSION = 2;
+var SESSION_ANALYSIS_MAX_PER_DAY = 6;
+var SESSION_ANALYSIS_MIN_DURATION_S = 10 * 60;
+var SESSION_ANALYSIS_RECENT_MS = 36 * 60 * 6e4;
+var SESSION_ANALYSIS_MAX_AGE_DAYS = 60;
 
 // packages/domain/src/meal-photo.ts
 var MEAL_PHOTO_BUCKET = "meal-photos";
@@ -1047,7 +1054,9 @@ var coachMessageRequestSchema = z6.object({
    * Journée affichée à l'écran dont l'utilisateur parle (écran Nutrition, un autre jour
    * qu'aujourd'hui possible) : le coach lit les repas et les séances de ce jour-là.
    */
-  day: isoDate3.optional()
+  day: isoDate3.optional(),
+  /** Avec brief 'session' : la séance enregistrée à analyser (et seulement avec lui). */
+  activity_id: uuid2.optional()
 });
 var coachMemoryInputSchema = z6.object({
   category: z6.enum(MEMORY_CATEGORIES),
@@ -1585,9 +1594,9 @@ function createTrainingService(client) {
       return dates.length;
     },
     /** Déplacement d'une séance à une autre date (et heure). */
-    async movePlanned(id, scheduledOn, startTime) {
+    async movePlanned(id, scheduledOn, startTime2) {
       const patch = { scheduled_on: scheduledOn };
-      if (startTime !== void 0) patch.start_time = startTime;
+      if (startTime2 !== void 0) patch.start_time = startTime2;
       await client.from("planned_sessions").update(patch).eq("id", id).then(unwrap2);
     },
     async setPlannedStatus(id, status) {
@@ -2950,7 +2959,10 @@ var SESSION_PATTERNS = [
   // allures : 4:35/km, 4'35, 5:10 min/km
   /\b\d{1,2}[:'’]\d{2}(?:\s?(?:min)?\s?\/\s?km)?/g,
   // 6 × 800 m, 3x12, 10 × 1 min
-  new RegExp(`(?:${NUM})${SEP}?[x\xD7]${SEP}?(?:${NUM})(?:${SEP}?(?:${SESSION_UNITS}))?(?![\\p{L}\\d])`, "giu"),
+  new RegExp(
+    `(?:${NUM})${SEP}?[x\xD7]${SEP}?(?:${NUM})(?:${SEP}?(?:${SESSION_UNITS}))?(?![\\p{L}\\d])`,
+    "giu"
+  ),
   // 45 min, 8 à 10 répétitions, 20-30 min, 10 000 m, 2 min 30
   new RegExp(
     `(?:(?:${NUM})${SEP}*(?:\xE0|-|\u2013|et|ou)${SEP}*)?(?:${NUM})${SEP}?(?:${SESSION_UNITS})(?![\\p{L}\\d])(?:${SEP}?\\d{1,2}(?![\\p{L}\\d]))?`,
@@ -2991,7 +3003,9 @@ function supported(x, sources) {
   return false;
 }
 function checkNumbers(answer, sources, profile = "nutrition") {
-  const found = extractNumbers(answer, profile).filter((n2) => !(Number.isInteger(n2) && n2 >= 0 && n2 <= 10));
+  const found = extractNumbers(answer, profile).filter(
+    (n2) => !(Number.isInteger(n2) && n2 >= 0 && n2 <= 10)
+  );
   const unsupported = [...new Set(found.filter((n2) => !supported(n2, sources)))];
   return {
     ok: unsupported.length === 0,
@@ -3297,8 +3311,12 @@ var ModelError = class extends Error {
 };
 var REFUSAL_TEXT = "Je ne peux pas t\u2019aider sur ce point. Si c\u2019est une question de sant\xE9, un professionnel (m\xE9decin, di\xE9t\xE9ticien) sera de meilleur conseil.";
 var LIMIT_TEXT = "Je n\u2019ai pas pu terminer cette r\xE9ponse. Reformule ta question plus simplement ?";
+var prefetchName = (p) => typeof p === "string" ? p : p.name;
 var MAX_TOKENS = { medium: 8e3, high: 16e3 };
-var STABLE_PREFETCH = /* @__PURE__ */ new Set(["get_user_profile", "get_coach_memory"]);
+var STABLE_PREFETCH = /* @__PURE__ */ new Set([
+  "get_user_profile",
+  "get_coach_memory"
+]);
 var textMessage = (role, text2) => role === "user" ? { role, text: text2 } : { role, blocks: [{ type: "text", text: text2 }], raw: null };
 async function runCoachTurn(input) {
   const maxCalls = input.maxModelCalls ?? 10;
@@ -3306,7 +3324,10 @@ async function runCoachTurn(input) {
   const prefetched = [];
   const stable = [];
   const pre = await Promise.all(
-    (input.prefetch ?? []).map(async (name) => ({ name, out: await input.toolbox.run(name, {}) }))
+    (input.prefetch ?? []).map(async (p) => ({
+      name: prefetchName(p),
+      out: await input.toolbox.run(prefetchName(p), typeof p === "string" ? {} : p.input)
+    }))
   );
   for (const { name, out } of pre) {
     if (out.isError) continue;
@@ -3546,6 +3567,8 @@ function createAnthropicModel(apiKey, opts = {}) {
 var GEMINI_COACH_MODEL = "gemini-flash-latest";
 var GEMINI_FALLBACK_MODELS = ["gemini-flash-lite-latest"];
 var GEMINI_THINKING_BUDGET = { medium: 1024 };
+var exhausted = /* @__PURE__ */ new Map();
+var QUOTA_PAUSE_MS = 10 * 6e4;
 var CALL_TIMEOUT_MS = 4e4;
 var BASE = "https://generativelanguage.googleapis.com/v1beta";
 function toGeminiSchema(s) {
@@ -3649,6 +3672,7 @@ function createGeminiModel(apiKey, opts = {}) {
   const stream = opts.stream ?? true;
   let current = 0;
   let thinking = opts.thinking ?? true;
+  const budget = opts.thinkingBudget === void 0 ? GEMINI_THINKING_BUDGET.medium : opts.thinkingBudget;
   return async (req, onText) => {
     const body = {
       // Partie stable d'abord (prompt, outils, profil et mémoire), contexte du tour en dernier :
@@ -3668,7 +3692,7 @@ function createGeminiModel(apiKey, opts = {}) {
       ],
       generationConfig: {
         maxOutputTokens: req.maxTokens,
-        ...req.effort === "medium" && thinking ? { thinkingConfig: { thinkingBudget: GEMINI_THINKING_BUDGET.medium } } : {}
+        ...req.effort === "medium" && thinking && budget !== null ? { thinkingConfig: { thinkingBudget: budget } } : {}
       }
     };
     let res = null;
@@ -3676,6 +3700,7 @@ function createGeminiModel(apiKey, opts = {}) {
     let model = chain[current];
     attempts: for (let i = current; i < chain.length; i++) {
       model = chain[i];
+      if ((exhausted.get(model) ?? 0) > Date.now() && i < chain.length - 1) continue;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const method = stream ? "streamGenerateContent?alt=sse" : "generateContent";
@@ -3701,6 +3726,7 @@ function createGeminiModel(apiKey, opts = {}) {
         } catch {
         }
         failure = { status: res.status, detail };
+        if (res.status === 429) exhausted.set(model, Date.now() + QUOTA_PAUSE_MS);
         if (res.status === 400 && /thinking/i.test(detail) && body.generationConfig.thinkingConfig) {
           delete body.generationConfig.thinkingConfig;
           thinking = false;
@@ -3787,8 +3813,12 @@ var PROVIDER_KEY_ENV = {
   gemini: "GEMINI_API_KEY",
   anthropic: "ANTHROPIC_API_KEY"
 };
-function createModel(provider, apiKey, model, fallbacks) {
-  return provider === "anthropic" ? createAnthropicModel(apiKey, model ? { model } : {}) : createGeminiModel(apiKey, { ...model ? { model } : {}, ...fallbacks ? { fallbacks } : {} });
+function createModel(provider, apiKey, model, fallbacks, gemini = {}) {
+  return provider === "anthropic" ? createAnthropicModel(apiKey, model ? { model } : {}) : createGeminiModel(apiKey, {
+    ...model ? { model } : {},
+    ...fallbacks ? { fallbacks } : {},
+    ...gemini
+  });
 }
 function resolveProvider(get) {
   const asked = get("COACH_PROVIDER");
@@ -3798,6 +3828,29 @@ function resolveProvider(get) {
 function modelList(raw) {
   const list = (raw ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   return list.length ? list : null;
+}
+
+// packages/ai-engine/src/nutrition-coach/routing.ts
+var LITE = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"];
+var GEMINI_ROUTES = {
+  1: ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", ...LITE],
+  2: ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", ...LITE],
+  3: ["gemini-3.6-flash", "gemini-3.5-flash", ...LITE]
+};
+var GEMINI_THINKING_BY_PRIORITY = {
+  1: null,
+  2: 2048,
+  3: 1024
+};
+function coachPriority(i) {
+  if (i.brief === "day" || i.preset === "weekly_review") return 3;
+  if (i.brief === "meal" || i.mealContext) return 2;
+  if (i.coach === "sport" || i.brief === "session" || i.documents) return 1;
+  if (i.preset === "daily_review") return 3;
+  return 2;
+}
+function geminiChain(priority, forced, fallbacks) {
+  return [.../* @__PURE__ */ new Set([...forced ? [forced] : GEMINI_ROUTES[priority], ...fallbacks ?? []])];
 }
 
 // packages/body-composition-engine/src/algorithms.ts
@@ -8075,6 +8128,59 @@ var SPORT_PROPOSAL_TOOLS = [
   "propose_memory_update"
 ];
 
+// packages/ai-engine/src/sport-coach/session-brief.ts
+var SESSION_ACTIVITY_COLUMNS = "id, local_date, started_at, timezone, sport, title, running_type, strength_format, tennis_type, duration_s, rpe";
+var SPORTS = {
+  running: "course \xE0 pied",
+  strength_training: "musculation",
+  tennis: "tennis",
+  cycling: "v\xE9lo",
+  swimming: "natation",
+  hiking: "randonn\xE9e",
+  team_sports: "sport collectif",
+  yoga_mobility: "yoga / mobilit\xE9",
+  other: "autre sport"
+};
+function startTime(a) {
+  try {
+    return new Intl.DateTimeFormat("fr-FR", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone: a.timezone || "Europe/Paris"
+    }).format(new Date(a.started_at));
+  } catch {
+    return null;
+  }
+}
+function describeSession(a) {
+  const type = a.running_type ?? a.strength_format ?? a.tennis_type;
+  const time = startTime(a);
+  const title2 = a.title ? ` \xAB ${a.title.replace(/[«»<>]/g, "").slice(0, 80)} \xBB` : "";
+  return `${SPORTS[a.sport] ?? a.sport}${type ? ` (${type})` : ""}${title2}, le ${a.local_date}${time ? ` \xE0 ${time}` : ""}, ${formatHoursMinutes(a.duration_s / 60)}`;
+}
+function sessionBriefContext(a, today, refresh) {
+  return [
+    `Analyse de s\xE9ance pr\xE9par\xE9e automatiquement par l\u2019app juste apr\xE8s l\u2019enregistrement de cette s\xE9ance (l\u2019utilisateur ne l\u2019a pas tap\xE9) : ${describeSession(a)}.`,
+    `get_session_analysis du ${a.local_date}, get_meal_analysis du m\xEAme jour et get_training_calendar du ${today} au ${addDays(today, 7)} sont d\xE9j\xE0 lus. Si plusieurs s\xE9ances ont eu lieu ce jour-l\xE0, analyse seulement celle-ci (m\xEAme heure de d\xE9but) et ne cite les autres que pour la fatigue.`,
+    "Suis \xAB Analyser une s\xE9ance r\xE9alis\xE9e \xBB : le bilan en une phrase en gras ; la comparaison dat\xE9e avec la s\xE9ance semblable pr\xE9c\xE9dente (\xE9carts d\xE9j\xE0 calcul\xE9s) ; le fait marquant chiffr\xE9 ; le point \xE0 surveiller expliqu\xE9 simplement ; la suite concr\xE8te (prochaine s\xE9ance pr\xE9vue, ce qu\u2019on garde ou ajuste, garde-fou chiffr\xE9) et quoi manger pour r\xE9cup\xE9rer, aliments pr\xE9cis et grammes, total v\xE9rifi\xE9 par calculate_nutrition_summary. Juge la progression par rapport au niveau d\xE9crit (level_description) et \xE0 l\u2019historique.",
+    "Aucune s\xE9ance semblable avant : dis que c\u2019est la premi\xE8re de ce type dans l\u2019app et appuie-toi sur le niveau d\xE9crit. Le d\xE9tail bloc par bloc n\u2019est connu que par un document : sans document, ne l\u2019invente pas et dis en une phrase que l\u2019export des intervalles de la montre (PDF Garmin), joint dans cet \xE9change, affinera l\u2019analyse.",
+    a.rpe == null ? "L\u2019effort per\xE7u n\u2019est pas not\xE9 : termine par une seule question, qui le demande (note de 1 \xE0 10)." : "Pas de question \xE0 la fin, sauf si une donn\xE9e indispensable manque.",
+    refresh ? "Nouvelle analyse demand\xE9e : la s\xE9ance a pu \xEAtre compl\xE9t\xE9e depuis (effort, notes, fr\xE9quence cardiaque) ; refais l\u2019analyse compl\xE8te \xE0 jour et dis ce qui change." : "",
+    "Ne propose aucune carte : si un changement de programme para\xEEt utile, dis-le en une phrase et invite \xE0 en parler. 5 paragraphes courts au plus, dur\xE9es \xAB 1 h 03 \xBB, jamais \xAB 63 min \xBB."
+  ].filter(Boolean).join("\n");
+}
+function sessionQuestionContext(date2) {
+  return `Question pos\xE9e sous ton analyse des s\xE9ances du ${date2} (\xE9cran Sport). get_session_analysis et get_meal_analysis de ce jour sont d\xE9j\xE0 lus : appuie-toi dessus, chiffres \xE0 l\u2019appui ; pour un repas, aliments pr\xE9cis et grammes.`;
+}
+function sessionPrefetch(date2, today, withCalendar) {
+  return [
+    { name: "get_session_analysis", input: { date: date2 } },
+    "get_meal_analysis",
+    ...withCalendar ? [{ name: "get_training_calendar", input: { from: today, to: addDays(today, 7) } }] : []
+  ];
+}
+
 // packages/ai-engine/src/cross-coach.ts
 var TRAINING_TOOLS_FOR_NUTRITION = [
   "get_training_status",
@@ -8152,6 +8258,7 @@ function envFrom(get) {
     disabled: get("COACH_DISABLED") === "true",
     dailyMessageLimit: int2("COACH_DAILY_MESSAGES", COACH_DEFAULT_LIMITS.dailyMessages),
     monthlyTokenLimit: int2("COACH_MONTHLY_TOKENS", COACH_DEFAULT_LIMITS.monthlyTokens),
+    enforceLimits: resolveProvider(get).provider !== "gemini" || get("GEMINI_PAID") === "true",
     allowedOrigins: parseAllowedOrigins(get("ALLOWED_ORIGINS"))
   };
 }
@@ -8225,6 +8332,8 @@ var BRIEF_INSTRUCTIONS = {
   form: "Synth\xE8se de l\u2019\xE9tat de forme du jour, pr\xE9par\xE9e automatiquement par l\u2019app. Lis get_recovery_data (sommeil des derni\xE8res nuits, FC de repos, VFC et pas mesur\xE9s par la montre via Health Connect, compar\xE9s \xE0 leurs r\xE9f\xE9rences), get_training_status (charge r\xE9cente et habituelle) et get_training_calendar sur les 7 derniers jours et les 2 prochains (s\xE9ances faites et pr\xE9vues). Rapproche la r\xE9cup\xE9ration mesur\xE9e des s\xE9ances pass\xE9es et de celles pr\xE9vues aujourd\u2019hui et demain : dis si la s\xE9ance du jour reste adapt\xE9e (intensit\xE9, dur\xE9e) ou s\u2019il vaut mieux l\u2019all\xE9ger. Sans mesure de sommeil ni de r\xE9cup\xE9ration r\xE9cente, dis-le simplement et base-toi sur la charge. Il n\u2019y a plus de questionnaire de ressenti : ne le demande pas.",
   training: "Bilan entra\xEEnement du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. R\xE9sume la r\xE9gularit\xE9 et la charge (pr\xE9vu / r\xE9alis\xE9, s\xE9ances import\xE9es de la montre comprises), signale une s\xE9ance sans effort not\xE9, puis donne la prochaine s\xE9ance et une piste concr\xE8te. Le premier jour de la semaine, fais aussi le point sur la semaine \xE9coul\xE9e.",
   meal: MEAL_BRIEF_INSTRUCTIONS,
+  // Consigne propre à la séance analysée : voir sessionBriefContext (sport-coach/session-brief).
+  session: "Analyse de la s\xE9ance enregistr\xE9e, pr\xE9par\xE9e automatiquement par l\u2019app : suis \xAB Analyser une s\xE9ance r\xE9alis\xE9e \xBB.",
   nutrition: "Bilan alimentation du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_nutrition_targets, get_food_diary pour hier et aujourd\u2019hui, get_weekly_nutrition_summary sur les 7 derniers jours, get_training_schedule (s\xE9ances d\u2019hier, d\u2019aujourd\u2019hui et de demain) et get_body_composition (poids import\xE9). Dis comment s\u2019est pass\xE9e la journ\xE9e d\u2019hier par rapport aux objectifs (\xE9nergie, prot\xE9ines, glucides), ce que la journ\xE9e d\u2019aujourd\u2019hui demande compte tenu des s\xE9ances, et une piste concr\xE8te pour le prochain repas. Si rien n\u2019est not\xE9, ne le reproche pas : rappelle simplement l\u2019objectif du jour."
 };
 function briefContext(brief, today, refresh, time = null) {
@@ -8455,17 +8564,18 @@ function createCoachHandler(deps, spec) {
       Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())
     ).toISOString();
     const monthStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
+    const limited = env.enforceLimits !== false;
     const [{ data: consent }, { count: todayCount }, { data: usageRows }, { data: profile }] = await Promise.all([
       client.rpc("has_consent", { p_type: "ai_coach" }),
-      service.from("coach_messages").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("role", "user").gte("created_at", dayStart),
-      service.from("ai_usage").select("input_tokens, output_tokens").eq("user_id", userId).gte("created_at", monthStart),
+      limited ? service.from("coach_messages").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("role", "user").gte("created_at", dayStart) : Promise.resolve({ count: 0 }),
+      limited ? service.from("ai_usage").select("input_tokens, output_tokens").eq("user_id", userId).gte("created_at", monthStart) : Promise.resolve({ data: [] }),
       client.from("user_profiles").select("timezone").eq("user_id", userId).maybeSingle()
     ]);
     if (consent !== true) return fail(req, 403, "CONSENT_REQUIRED");
     if (env.disabled || !env.apiKey) return fail(req, 503, "COACH_UNAVAILABLE");
-    if ((todayCount ?? 0) >= env.dailyMessageLimit) return fail(req, 429, "DAILY_LIMIT");
+    if (limited && (todayCount ?? 0) >= env.dailyMessageLimit) return fail(req, 429, "DAILY_LIMIT");
     const monthTokens = (usageRows ?? []).reduce((s, r) => s + r.input_tokens + r.output_tokens, 0);
-    if (monthTokens >= env.monthlyTokenLimit)
+    if (limited && monthTokens >= env.monthlyTokenLimit)
       return fail(req, 429, "MONTHLY_LIMIT", {
         month_tokens: monthTokens,
         monthly_limit: env.monthlyTokenLimit,
@@ -8480,7 +8590,11 @@ function createCoachHandler(deps, spec) {
     let autoWeek = null;
     let brief = null;
     let briefConversation = null;
+    let sessionActivity = null;
+    let sessionAnalyses = 0;
     if (body.brief && !body.automatic) return fail(req, 400, "VALIDATION_ERROR", ["brief"]);
+    if (body.brief === "session" !== (body.activity_id !== void 0))
+      return fail(req, 400, "VALIDATION_ERROR", ["activity_id"]);
     if (body.automatic) {
       if (body.conversation_id || body.document_ids?.length)
         return fail(req, 400, "VALIDATION_ERROR", ["automatic"]);
@@ -8490,11 +8604,28 @@ function createCoachHandler(deps, spec) {
         return fail(req, 400, "VALIDATION_ERROR", ["brief"]);
       const { data: prefs } = await client.from("user_preferences").select("week_starts_on, coach_auto_review").eq("user_id", userId).maybeSingle();
       const pr = prefs;
-      if (pr?.coach_auto_review === false) return fail(req, 409, "ALREADY_DONE");
+      if (pr?.coach_auto_review === false && body.brief !== "session")
+        return fail(req, 409, "ALREADY_DONE");
+      if (body.brief === "session") {
+        const { data: act } = await client.from("activities").select(SESSION_ACTIVITY_COLUMNS).eq("id", body.activity_id).maybeSingle();
+        const a = act;
+        if (!a || a.local_date > today || a.local_date < addDays(today, -SESSION_ANALYSIS_MAX_AGE_DAYS))
+          return fail(req, 400, "VALIDATION_ERROR", ["activity_id"]);
+        sessionActivity = a;
+        const { count: done } = await service.from("coach_messages").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("activity_id", a.id).eq("role", "assistant").eq("status", "complete").eq("automatic", true);
+        sessionAnalyses = done ?? 0;
+        if (sessionAnalyses >= SESSION_ANALYSIS_MAX_PER_SESSION)
+          return fail(req, 409, "ALREADY_DONE");
+        const { count: todayAnalyses } = await service.from("coach_messages").select("id", { count: "exact", head: true }).eq("user_id", userId).not("activity_id", "is", null).eq("role", "assistant").eq("automatic", true).gte("created_at", dayStart);
+        if ((todayAnalyses ?? 0) >= SESSION_ANALYSIS_MAX_PER_DAY)
+          return fail(req, 409, "ALREADY_DONE");
+      }
       if (body.brief) {
         brief = body.brief;
-        const { data: existing } = await service.from("coach_conversations").select("id").eq("user_id", userId).eq("origin", "auto_daily").eq("brief", brief).eq("brief_date", today).maybeSingle();
-        if (existing) {
+        const { data: existing } = await service.from("coach_conversations").select("id").eq("user_id", userId).eq("origin", "auto_daily").eq("brief", brief).eq("brief_date", sessionActivity?.local_date ?? today).maybeSingle();
+        if (existing && sessionActivity) {
+          briefConversation = existing.id;
+        } else if (existing) {
           briefConversation = existing.id;
           const { count } = await service.from("coach_messages").select("id", { count: "exact", head: true }).eq("conversation_id", briefConversation).eq("role", "assistant").eq("status", "complete").eq("automatic", true);
           if ((count ?? 0) >= briefMaxPerDay(brief)) return fail(req, 409, "ALREADY_DONE");
@@ -8507,19 +8638,22 @@ function createCoachHandler(deps, spec) {
     }
     let conversationId = body.conversation_id ?? null;
     let mealConversation = brief === "meal";
+    let sessionDate = sessionActivity?.local_date ?? null;
     if (briefConversation) {
       conversationId = briefConversation;
     } else if (conversationId) {
-      const { data: conv } = await client.from("coach_conversations").select("id, brief").eq("id", conversationId).eq("coach", spec.kind).maybeSingle();
+      const { data: conv } = await client.from("coach_conversations").select("id, brief, brief_date").eq("id", conversationId).eq("coach", spec.kind).maybeSingle();
       if (!conv) return fail(req, 400, "VALIDATION_ERROR", ["conversation_id"]);
-      mealConversation = conv.brief === "meal";
+      const c = conv;
+      mealConversation = c.brief === "meal";
+      if (c.brief === "session" && c.brief_date) sessionDate = c.brief_date;
     } else {
       const { data: conv, error } = await service.from("coach_conversations").insert({
         user_id: userId,
         coach: spec.kind,
-        title: brief ? coachBriefTitle(brief, today) : autoWeek ? autoReviewTitle(autoWeek) : focusDay ? coachDayTitle(focusDay) : body.message.slice(0, 80),
+        title: brief ? coachBriefTitle(brief, sessionDate ?? today) : autoWeek ? autoReviewTitle(autoWeek) : focusDay ? coachDayTitle(focusDay) : body.message.slice(0, 80),
         ...autoWeek ? { origin: "auto_weekly", review_week: autoWeek } : {},
-        ...brief ? { origin: "auto_daily", brief, brief_date: today } : {}
+        ...brief ? { origin: "auto_daily", brief, brief_date: sessionDate ?? today } : {}
       }).select("id").single();
       if ((autoWeek || brief) && error?.code === "23505") return fail(req, 409, "ALREADY_DONE");
       if (error || !conv) {
@@ -8556,14 +8690,15 @@ function createCoachHandler(deps, spec) {
         content: body.message,
         status: "complete",
         document_ids: documentIds,
-        automatic: body.automatic === true
+        automatic: body.automatic === true,
+        ...sessionActivity ? { activity_id: sessionActivity.id } : {}
       }),
       service.from("coach_documents").select("name, kind, title, content, truncated, created_at").eq("conversation_id", convId).order("created_at", { ascending: false }).limit(COACH_DOCUMENT_MAX_PER_MESSAGE),
       service.from("coach_proposals").select(proposalCols).eq("user_id", userId).eq("conversation_id", convId).order("created_at", { ascending: false }).limit(PROPOSAL_CONTEXT.conversation),
       service.from("coach_proposals").select(proposalCols).eq("user_id", userId).neq("coach", spec.kind).eq("status", "accepted").gte("decided_at", since.toISOString()).order("decided_at", { ascending: false }).limit(PROPOSAL_CONTEXT.otherCoach)
     ]);
     const documentsBlock = documentsContext(convDocs ?? []);
-    const autoBlock = brief ? briefContext(brief, today, history.length > 0, time) : autoWeek ? `Bilan pr\xE9par\xE9 automatiquement par l\u2019app (l\u2019utilisateur ne l\u2019a pas tap\xE9) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette p\xE9riode-l\xE0 (pas les 7 derniers jours). Commence par une phrase qui dit que c\u2019est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concr\xE8te pour la semaine qui vient.` : "";
+    const autoBlock = sessionActivity ? sessionBriefContext(sessionActivity, today, sessionAnalyses > 0) : brief ? briefContext(brief, today, history.length > 0, time) : autoWeek ? `Bilan pr\xE9par\xE9 automatiquement par l\u2019app (l\u2019utilisateur ne l\u2019a pas tap\xE9) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette p\xE9riode-l\xE0 (pas les 7 derniers jours). Commence par une phrase qui dit que c\u2019est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concr\xE8te pour la semaine qui vient.` : "";
     const proposalsBlock = proposalsContext(
       spec.kind,
       (ownProposals ?? []).slice().reverse(),
@@ -8574,7 +8709,7 @@ function createCoachHandler(deps, spec) {
       userId,
       today,
       localTime: time,
-      focusDate: focusDay,
+      focusDate: focusDay ?? sessionDate,
       async saveProposal(p) {
         const { data: row, error } = await service.from("coach_proposals").insert({
           user_id: userId,
@@ -8593,9 +8728,19 @@ function createCoachHandler(deps, spec) {
       }
     });
     const apiKey = env.apiKey;
-    const model = (deps.createModel ?? ((e) => createModel(e.provider, apiKey, e.model, e.fallbackModels)))(env);
     const effort = body.preset === "weekly_review" && !brief ? "high" : "medium";
     const dayReview = body.preset === "daily_review" && body.screen === "nutrition" && !brief;
+    const priority = coachPriority({
+      coach: spec.kind,
+      brief,
+      preset: body.preset,
+      mealContext: mealConversation || dayReview,
+      documents: documentIds.length > 0
+    });
+    const chain = geminiChain(priority, env.model, env.fallbackModels);
+    const model = (deps.createModel ?? ((e) => e.provider === "gemini" ? createModel(e.provider, apiKey, chain[0], chain.slice(1), {
+      thinkingBudget: GEMINI_THINKING_BY_PRIORITY[priority]
+    }) : createModel(e.provider, apiKey, e.model, e.fallbackModels)))(env);
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
@@ -8619,7 +8764,7 @@ function createCoachHandler(deps, spec) {
             prefetch: [
               .../* @__PURE__ */ new Set([
                 ...spec.prefetch ?? [],
-                ...mealConversation || focusDay || dayReview ? ["get_meal_analysis"] : [],
+                ...sessionDate ? sessionPrefetch(sessionDate, today, sessionActivity !== null) : mealConversation || focusDay || dayReview ? ["get_meal_analysis"] : [],
                 ...brief === "day" || body.preset === "daily_review" && spec.reviewPrefetch ? spec.reviewPrefetch ?? DAY_BRIEF_PREFETCH : []
               ])
             ],
@@ -8629,6 +8774,7 @@ function createCoachHandler(deps, spec) {
               spec.context(today, body),
               focusDay && !dayReview ? dayFocusContext(focusDay, today) : "",
               mealConversation && !brief && !dayReview ? `Question pos\xE9e sous ton analyse des repas, sur l\u2019\xE9cran Nutrition${time ? ` (heure locale : ${time})` : ""}. R\xE9ponds en t\u2019appuyant sur get_meal_analysis (d\xE9j\xE0 lu) et sur le plan : aliments pr\xE9cis avec quantit\xE9s en grammes, total v\xE9rifi\xE9 par calculate_nutrition_summary. Une carte create_meal_proposal est bienvenue si l\u2019utilisateur veut un repas pr\xEAt \xE0 ajouter.` : "",
+              sessionDate && !sessionActivity ? sessionQuestionContext(sessionDate) : "",
               autoBlock,
               proposalsBlock,
               documentsBlock
@@ -8654,7 +8800,8 @@ function createCoachHandler(deps, spec) {
             number_check: result2?.numberCheck ?? null,
             model: result2?.model ?? null,
             prompt_version: spec.prompt.version,
-            automatic: body.automatic === true
+            automatic: body.automatic === true,
+            ...sessionActivity ? { activity_id: sessionActivity.id } : {}
           }).select("id").single();
           const messageId = msg?.id ?? "";
           await Promise.all([
@@ -8717,6 +8864,7 @@ function createCoachHandler(deps, spec) {
               model_ms: modelDone - modelStart,
               total_ms: Date.now() - started,
               calls: result2?.usage.requests ?? 0,
+              priority,
               model: result2?.model ?? null
             })
           );

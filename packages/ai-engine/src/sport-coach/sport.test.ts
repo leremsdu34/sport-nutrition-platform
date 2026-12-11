@@ -6,6 +6,7 @@ import type { CoachEnv } from '../nutrition-coach/handler';
 import { toGeminiSchema } from '../nutrition-coach/gemini';
 import type { NewProposal } from '../nutrition-coach/toolbox';
 import { FakeDb, fakeClient } from '../testing/fake-supabase';
+import { createFixtureData } from '../testing/fixtures';
 import { scriptedModel, type ScriptStep } from '../testing/scripted-model';
 import {
   createSportFixtureData,
@@ -410,5 +411,101 @@ describe('Edge Function coach-sport', () => {
     expect(db.rows('audit_logs')[0]).toMatchObject({ actor: 'coach.sport' });
     const answer = db.rows('coach_messages').find((m) => m.role === 'assistant');
     expect(answer?.number_check).toMatchObject({ ok: true });
+  });
+});
+
+describe('Bilan automatique après une séance (brief session)', () => {
+  async function setupSession(steps: ScriptStep[]) {
+    const db = new FakeDb();
+    db.rpc.has_consent = true;
+    db.rows('user_profiles').push({ user_id: USER, timezone: 'Europe/Paris' });
+    db.rows('user_preferences').push({ user_id: USER, coach_auto_review: false });
+    const data = createSportFixtureData();
+    const [run] = await data.activities('2026-11-29', '2026-11-29');
+    db.rows('activities').push({ ...run, user_id: USER });
+    const model = scriptedModel(steps);
+    const handler = createSportCoachHandler({
+      env: { ...env, dailyMessageLimit: 20 },
+      createUserClient: () => fakeClient(db, USER) as never,
+      createServiceClient: () => fakeClient(db, null) as never,
+      createSportData: () => createSportFixtureData(),
+      createData: () => createFixtureData(),
+      createModel: () => model,
+      now: () => new Date('2026-12-01T09:00:00Z'),
+    });
+    const post = (body: unknown) =>
+      new Request('http://localhost/functions/v1/coach-sport', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer jwt' },
+        body: JSON.stringify(body),
+      });
+    return { db, handler, model, post, run: run! };
+  }
+
+  it('analyse la séance : lectures jointes, conversation du jour de séance, séance tracée', async () => {
+    const { db, handler, model, post, run } = await setupSession([
+      { text: '**Sortie longue de 1 h 20.** Analyse.' },
+      { text: 'Réponse.' },
+      { text: 'Nouvelle analyse.' },
+    ]);
+    const req = {
+      message: 'Analyse ma séance.',
+      automatic: true,
+      brief: 'session',
+      activity_id: run.id,
+      screen: 'sport',
+    };
+    // Analyse demandée même si les bilans automatiques sont coupés (bouton de la fiche).
+    expect((await events(await handler(post(req)))).at(-1)?.type).toBe('done');
+    expect(db.rows('coach_conversations')[0]).toMatchObject({
+      coach: 'sport',
+      origin: 'auto_daily',
+      brief: 'session',
+      brief_date: '2026-11-29',
+      title: 'Analyse des séances du 29 novembre',
+    });
+    const first = model.requests[0]!;
+    const sys = first.messages.find((m) => m.role === 'system') as { text: string };
+    expect(sys.text).toContain('<get_session_analysis>');
+    expect(sys.text).toContain('"similar_before"');
+    expect(sys.text).toContain('<get_meal_analysis>');
+    expect(sys.text).toContain('<get_training_calendar>');
+    expect(sys.text).toContain('le 2026-11-29');
+    expect(sys.text).toContain('1 h 20');
+    // Analyse automatique : pas d'outil de proposition.
+    expect(first.tools.map((t) => t.name)).not.toContain('propose_training_change');
+    const msgs = db.rows('coach_messages') as { role: string; activity_id?: string }[];
+    expect(msgs.map((m) => m.activity_id)).toEqual([run.id, run.id]);
+
+    // Question posée sous l'analyse : même jour de séance joint, pas de séance tracée.
+    const conv = db.rows('coach_conversations')[0] as { id: string };
+    expect(
+      (
+        await events(await handler(post({ message: 'Et ma cadence ?', conversation_id: conv.id })))
+      ).at(-1)?.type,
+    ).toBe('done');
+    const q = model.requests[1]!.messages.find((m) => m.role === 'system') as { text: string };
+    expect(q.text).toContain('Question posée sous ton analyse des séances du 2026-11-29');
+    expect(q.text).toContain('<get_session_analysis>');
+
+    // Relance : même conversation, consigne de mise à jour ; puis limite par séance atteinte.
+    expect((await events(await handler(post(req)))).at(-1)?.type).toBe('done');
+    const again = model.requests[2]!.messages.find((m) => m.role === 'system') as { text: string };
+    expect(again.text).toContain('Nouvelle analyse demandée');
+    expect(db.rows('coach_conversations')).toHaveLength(1);
+    expect((await handler(post(req))).status).toBe(409);
+  });
+
+  it('refuse une séance inconnue, trop ancienne ou un activity_id hors analyse de séance', async () => {
+    const { db, handler, post, run } = await setupSession([{ text: 'ok' }]);
+    const base = { message: 'Analyse.', automatic: true, brief: 'session' };
+    expect(
+      (await handler(post({ ...base, activity_id: 'bbbbbbbb-0000-4000-8000-00000000000b' })))
+        .status,
+    ).toBe(400);
+    expect((await handler(post(base))).status).toBe(400);
+    expect((await handler(post({ message: 'Salut', activity_id: run.id }))).status).toBe(400);
+    (db.rows('activities')[0] as { local_date: string }).local_date = '2026-09-01';
+    expect((await handler(post({ ...base, activity_id: run.id }))).status).toBe(400);
   });
 });

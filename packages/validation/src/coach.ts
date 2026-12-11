@@ -52,6 +52,8 @@ export const coachMessageRequestSchema = z.object({
    * qu'aujourd'hui possible) : le coach lit les repas et les séances de ce jour-là.
    */
   day: isoDate.optional(),
+  /** Avec brief 'session' : la séance enregistrée à analyser (et seulement avec lui). */
+  activity_id: uuid.optional(),
 });
 export type CoachMessageRequest = z.infer<typeof coachMessageRequestSchema>;
 

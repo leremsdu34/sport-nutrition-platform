@@ -47,6 +47,7 @@ const MESSAGES: Record<CoachBrief, string> = {
   training: 'Fais-moi le bilan de mon entraînement.',
   nutrition: 'Fais-moi le bilan de mon alimentation.',
   meal: 'Analyse mon dernier repas et dis-moi quoi manger au prochain.',
+  session: 'Analyse ma séance.',
 };
 
 /** Titre des cartes de l'Accueil, une par partie du bilan du jour. */

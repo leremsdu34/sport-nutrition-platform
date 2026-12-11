@@ -13,6 +13,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { SessionAnalysisCard } from '@/features/coach/sessionAnalysis';
 import { ImportProvenance } from '@/features/integrations/components';
 import {
   ErrorText,
@@ -265,6 +266,8 @@ function Detail({ detail, exercises }: { detail: ActivityDetail; exercises: Exer
           })}
         </SectionCard>
       ) : null}
+
+      <SessionAnalysisCard activity={a} />
 
       {a.notes ? (
         <SectionCard title="Notes">

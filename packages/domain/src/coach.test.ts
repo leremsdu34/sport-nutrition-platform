@@ -8,6 +8,7 @@ import {
   MEAL_BRIEF_MAX_PER_DAY,
   MEAL_BRIEF_QUIET_MS,
   mealBriefDue,
+  sessionAnalysisDue,
   COACH_BRIEFS,
   COACH_BRIEF_COACH,
   COACH_LIMITS,
@@ -109,6 +110,7 @@ describe('synthèses du jour', () => {
     expect(coachBriefTitle('form', '2026-12-05')).toBe('État de forme du 5 décembre');
     expect(coachBriefTitle('nutrition', '2026-12-05')).toBe('Bilan alimentation du 5 décembre');
     expect(coachBriefTitle('meal', '2026-12-05')).toBe('Coach repas du 5 décembre');
+    expect(coachBriefTitle('session', '2026-12-05')).toBe('Analyse des séances du 5 décembre');
     expect(coachBriefTitle('day', '2026-12-11')).toBe('Bilan du jour du 11 décembre');
   });
   it('bilan du jour : une seule demande, coach unique, deux relances', () => {
@@ -191,5 +193,45 @@ describe('coach repas : relance de l’analyse', () => {
       false,
     );
     expect(mealBriefDue({ ...base, versions: MEAL_BRIEF_MAX_PER_DAY, now: after })).toBe(false);
+  });
+});
+
+describe('bilan après une séance', () => {
+  const now = Date.parse('2026-12-11T10:00:00.000Z');
+  const activity = {
+    local_date: '2026-12-11',
+    duration_s: 3780,
+    created_at: '2026-12-11T09:55:00.000Z',
+    updated_at: '2026-12-11T09:55:00.000Z',
+  };
+  const base = { activity, attempts: 0, today: '2026-12-11', now };
+  it('séance récente, jamais analysée, après la pause', () => {
+    expect(sessionAnalysisDue(base)).toBe(true);
+  });
+  it('pas pendant la pause qui suit une modification', () => {
+    expect(
+      sessionAnalysisDue({
+        ...base,
+        activity: { ...activity, updated_at: '2026-12-11T09:59:30.000Z' },
+      }),
+    ).toBe(false);
+  });
+  it('une seule analyse automatique, séances courtes et anciennes ignorées', () => {
+    expect(sessionAnalysisDue({ ...base, attempts: 1 })).toBe(false);
+    expect(sessionAnalysisDue({ ...base, activity: { ...activity, duration_s: 300 } })).toBe(false);
+    // Historique importé d'un coup : séance d'avant-hier, ou enregistrée il y a 2 jours.
+    expect(
+      sessionAnalysisDue({ ...base, activity: { ...activity, local_date: '2026-12-09' } }),
+    ).toBe(false);
+    expect(
+      sessionAnalysisDue({
+        ...base,
+        activity: { ...activity, created_at: '2026-12-09T08:00:00.000Z' },
+      }),
+    ).toBe(false);
+    // Séance d'hier importée ce matin : analysée.
+    expect(
+      sessionAnalysisDue({ ...base, activity: { ...activity, local_date: '2026-12-10' } }),
+    ).toBe(true);
   });
 });

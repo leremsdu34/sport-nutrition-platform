@@ -114,10 +114,11 @@ export interface TurnInput {
   /** Contexte volatil du tour (date, écran, bilan demandé), envoyé en message système. */
   context: string;
   /**
-   * Outils de lecture sans entrée lus avant le premier appel et joints au contexte : le modèle
-   * n'a pas à les demander (un aller-retour de moins dans la plupart des tours).
+   * Outils de lecture lus avant le premier appel et joints au contexte : le modèle n'a pas à
+   * les demander (un aller-retour de moins dans la plupart des tours). Un nom seul : outil
+   * appelé sans entrée ; sinon avec l'entrée donnée (séance d'un jour précis, par exemple).
    */
-  prefetch?: readonly string[];
+  prefetch?: readonly Prefetch[];
   effort: Effort;
   emit: (e: CoachStreamEvent) => void;
   maxModelCalls?: number;
@@ -136,6 +137,10 @@ export interface TurnResult {
 export const REFUSAL_TEXT =
   'Je ne peux pas t’aider sur ce point. Si c’est une question de santé, un professionnel (médecin, diététicien) sera de meilleur conseil.';
 const LIMIT_TEXT = 'Je n’ai pas pu terminer cette réponse. Reformule ta question plus simplement ?';
+
+/** Lecture préalable : nom de l'outil, ou nom et entrée. */
+export type Prefetch = string | { name: string; input: Record<string, unknown> };
+export const prefetchName = (p: Prefetch): string => (typeof p === 'string' ? p : p.name);
 
 const MAX_TOKENS: Record<Effort, number> = { medium: 8000, high: 16000 };
 
@@ -158,7 +163,10 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
   const prefetched: string[] = [];
   const stable: string[] = [];
   const pre = await Promise.all(
-    (input.prefetch ?? []).map(async (name) => ({ name, out: await input.toolbox.run(name, {}) })),
+    (input.prefetch ?? []).map(async (p) => ({
+      name: prefetchName(p),
+      out: await input.toolbox.run(prefetchName(p), typeof p === 'string' ? {} : p.input),
+    })),
   );
   for (const { name, out } of pre) {
     if (out.isError) continue;

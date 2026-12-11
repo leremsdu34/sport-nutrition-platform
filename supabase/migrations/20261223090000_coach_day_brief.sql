@@ -16,13 +16,13 @@ alter table public.coach_conversations
   drop constraint coach_conversations_brief_coach_check;
 alter table public.coach_conversations
   add constraint coach_conversations_brief_check
-    check (brief in ('form', 'training', 'nutrition', 'meal', 'day')),
+    check (brief in ('form', 'training', 'nutrition', 'meal', 'session', 'day')),
   add constraint coach_conversations_brief_coach_check
     check (brief is null
            or ((brief in ('nutrition', 'meal')) = (coach = 'nutrition')
                and (brief = 'day') = (coach = 'global')));
 comment on column public.coach_conversations.brief is
-  'Synthèse préparée par l''app (auto_daily) : day (bilan du jour unique : forme, entraînement, alimentation, coach unique), meal (analyse en direct des repas, écran Nutrition) ; form, training, nutrition : anciennes synthèses séparées (avant le 11/12/2026).';
+  'Synthèse préparée par l''app (auto_daily) : day (bilan du jour unique : forme, entraînement, alimentation, coach unique), meal (analyse en direct des repas, écran Nutrition), session (analyse des séances enregistrées ce jour-là, coach entraînement) ; form, training, nutrition : anciennes synthèses séparées (avant le 11/12/2026).';
 
 -- -----------------------------------------------------------------------------
 -- Usage du coach de l'utilisateur connecté : mêmes totaux que le contrôle des Edge Functions

@@ -18,6 +18,9 @@ import {
   type CoachKind,
   type CoachStreamEvent,
   type Database,
+  SESSION_ANALYSIS_MAX_AGE_DAYS,
+  SESSION_ANALYSIS_MAX_PER_DAY,
+  SESSION_ANALYSIS_MAX_PER_SESSION,
   type ProposalKind,
   type ProposalStatus,
 } from '@tandem/domain';
@@ -29,6 +32,7 @@ import {
   type CoachToolbox,
   type Effort,
   type ModelCall,
+  type Prefetch,
   type TurnResult,
 } from './loop';
 import type { NumberGuardProfile } from './number-guard';
@@ -40,6 +44,13 @@ import { createToolbox, type NewProposal } from './toolbox';
 import { createSupabaseSportData, type SportCoachData } from '../sport-coach/data';
 import { createSportToolbox } from '../sport-coach/toolbox';
 import { SPORT_COACH_TOOLS, SPORT_PROPOSAL_TOOLS } from '../sport-coach/tools';
+import {
+  SESSION_ACTIVITY_COLUMNS,
+  sessionBriefContext,
+  sessionPrefetch,
+  sessionQuestionContext,
+  type SessionActivity,
+} from '../sport-coach/session-brief';
 import { combineToolboxes, pickTools, TRAINING_TOOLS_FOR_NUTRITION } from '../cross-coach';
 import { allowOriginHeader, parseAllowedOrigins } from './origins';
 
@@ -214,6 +225,9 @@ const BRIEF_INSTRUCTIONS: Record<CoachBrief, string> = {
   training:
     'Bilan entraînement du jour, préparé automatiquement par l’app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. Résume la régularité et la charge (prévu / réalisé, séances importées de la montre comprises), signale une séance sans effort noté, puis donne la prochaine séance et une piste concrète. Le premier jour de la semaine, fais aussi le point sur la semaine écoulée.',
   meal: MEAL_BRIEF_INSTRUCTIONS,
+  // Consigne propre à la séance analysée : voir sessionBriefContext (sport-coach/session-brief).
+  session:
+    'Analyse de la séance enregistrée, préparée automatiquement par l’app : suis « Analyser une séance réalisée ».',
   nutrition:
     'Bilan alimentation du jour, préparé automatiquement par l’app. Lis get_nutrition_targets, get_food_diary pour hier et aujourd’hui, get_weekly_nutrition_summary sur les 7 derniers jours, get_training_schedule (séances d’hier, d’aujourd’hui et de demain) et get_body_composition (poids importé). Dis comment s’est passée la journée d’hier par rapport aux objectifs (énergie, protéines, glucides), ce que la journée d’aujourd’hui demande compte tenu des séances, et une piste concrète pour le prochain repas. Si rien n’est noté, ne le reproche pas : rappelle simplement l’objectif du jour.',
 };
@@ -345,7 +359,7 @@ export interface CoachSpec {
   /** Outils dont l'appel fait passer le contrôle des chiffres au profil sport. */
   sessionTools?: readonly string[];
   /** Lectures jointes d'office au contexte (voir runCoachTurn). */
-  prefetch?: readonly string[];
+  prefetch?: readonly Prefetch[];
   /** Appels au modèle au plus par tour (10 par défaut). */
   maxModelCalls?: number;
   /** Lectures jointes d'office au bilan du jour (preset daily_review, synthèse `day`). */
@@ -625,7 +639,12 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
     let autoWeek: string | null = null;
     let brief: CoachBrief | null = null;
     let briefConversation: string | null = null;
+    // Analyse d'une séance enregistrée : la séance (lue avec la RLS) et ses analyses déjà faites.
+    let sessionActivity: SessionActivity | null = null;
+    let sessionAnalyses = 0;
     if (body.brief && !body.automatic) return fail(req, 400, 'VALIDATION_ERROR', ['brief']);
+    if ((body.brief === 'session') !== (body.activity_id !== undefined))
+      return fail(req, 400, 'VALIDATION_ERROR', ['activity_id']);
     if (body.automatic) {
       if (body.conversation_id || body.document_ids?.length)
         return fail(req, 400, 'VALIDATION_ERROR', ['automatic']);
@@ -639,7 +658,48 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
         .eq('user_id', userId)
         .maybeSingle();
       const pr = prefs as { week_starts_on?: number; coach_auto_review?: boolean } | null;
-      if (pr?.coach_auto_review === false) return fail(req, 409, 'ALREADY_DONE');
+      // L'analyse d'une séance se demande aussi à la main (fiche de la séance) : le réglage des
+      // bilans automatiques est appliqué par l'app, qui ne la lance alors plus d'elle-même.
+      if (pr?.coach_auto_review === false && body.brief !== 'session')
+        return fail(req, 409, 'ALREADY_DONE');
+      if (body.brief === 'session') {
+        const { data: act } = await client
+          .from('activities')
+          .select(SESSION_ACTIVITY_COLUMNS)
+          .eq('id', body.activity_id as string)
+          .maybeSingle();
+        const a = act as SessionActivity | null;
+        if (
+          !a ||
+          a.local_date > today ||
+          a.local_date < addDays(today, -SESSION_ANALYSIS_MAX_AGE_DAYS)
+        )
+          return fail(req, 400, 'VALIDATION_ERROR', ['activity_id']);
+        sessionActivity = a;
+        // Garde-fous de coût : 2 analyses réussies par séance (relance comprise), 6 tentatives
+        // par jour toutes séances confondues.
+        const { count: done } = await service
+          .from('coach_messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .eq('activity_id', a.id)
+          .eq('role', 'assistant')
+          .eq('status', 'complete')
+          .eq('automatic', true);
+        sessionAnalyses = done ?? 0;
+        if (sessionAnalyses >= SESSION_ANALYSIS_MAX_PER_SESSION)
+          return fail(req, 409, 'ALREADY_DONE');
+        const { count: todayAnalyses } = await service
+          .from('coach_messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .not('activity_id', 'is', null)
+          .eq('role', 'assistant')
+          .eq('automatic', true)
+          .gte('created_at', dayStart);
+        if ((todayAnalyses ?? 0) >= SESSION_ANALYSIS_MAX_PER_DAY)
+          return fail(req, 409, 'ALREADY_DONE');
+      }
       if (body.brief) {
         brief = body.brief;
         const { data: existing } = await service
@@ -648,9 +708,12 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
           .eq('user_id', userId)
           .eq('origin', 'auto_daily')
           .eq('brief', brief)
-          .eq('brief_date', today)
+          .eq('brief_date', sessionActivity?.local_date ?? today)
           .maybeSingle();
-        if (existing) {
+        if (existing && sessionActivity) {
+          // Une conversation par jour de séance ; les limites sont celles de la séance.
+          briefConversation = (existing as { id: string }).id;
+        } else if (existing) {
           briefConversation = (existing as { id: string }).id;
           // Seules les versions automatiques comptent : une question posée dans la même
           // conversation (coach repas) ne consomme pas d'actualisation.
@@ -682,17 +745,21 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
     let conversationId = body.conversation_id ?? null;
     // Conversation du coach repas (analyse automatique ou question posée sous l'analyse).
     let mealConversation = brief === 'meal';
+    // Jour de la séance analysée (analyse automatique, ou question posée sous l'analyse).
+    let sessionDate = sessionActivity?.local_date ?? null;
     if (briefConversation) {
       conversationId = briefConversation;
     } else if (conversationId) {
       const { data: conv } = await client
         .from('coach_conversations')
-        .select('id, brief')
+        .select('id, brief, brief_date')
         .eq('id', conversationId)
         .eq('coach', spec.kind)
         .maybeSingle();
       if (!conv) return fail(req, 400, 'VALIDATION_ERROR', ['conversation_id']);
-      mealConversation = (conv as { brief?: string | null }).brief === 'meal';
+      const c = conv as { brief?: string | null; brief_date?: string | null };
+      mealConversation = c.brief === 'meal';
+      if (c.brief === 'session' && c.brief_date) sessionDate = c.brief_date;
     } else {
       const { data: conv, error } = await service
         .from('coach_conversations')
@@ -700,14 +767,14 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
           user_id: userId,
           coach: spec.kind,
           title: brief
-            ? coachBriefTitle(brief, today)
+            ? coachBriefTitle(brief, sessionDate ?? today)
             : autoWeek
               ? autoReviewTitle(autoWeek)
               : focusDay
                 ? coachDayTitle(focusDay)
                 : body.message.slice(0, 80),
           ...(autoWeek ? { origin: 'auto_weekly', review_week: autoWeek } : {}),
-          ...(brief ? { origin: 'auto_daily', brief, brief_date: today } : {}),
+          ...(brief ? { origin: 'auto_daily', brief, brief_date: sessionDate ?? today } : {}),
         })
         .select('id')
         .single();
@@ -768,6 +835,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
           status: 'complete',
           document_ids: documentIds,
           automatic: body.automatic === true,
+          ...(sessionActivity ? { activity_id: sessionActivity.id } : {}),
         }),
         service
           .from('coach_documents')
@@ -794,11 +862,13 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       ]);
     const documentsBlock = documentsContext((convDocs ?? []) as ContextDocument[]);
 
-    const autoBlock = brief
-      ? briefContext(brief, today, history.length > 0, time)
-      : autoWeek
-        ? `Bilan préparé automatiquement par l’app (l’utilisateur ne l’a pas tapé) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette période-là (pas les 7 derniers jours). Commence par une phrase qui dit que c’est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concrète pour la semaine qui vient.`
-        : '';
+    const autoBlock = sessionActivity
+      ? sessionBriefContext(sessionActivity, today, sessionAnalyses > 0)
+      : brief
+        ? briefContext(brief, today, history.length > 0, time)
+        : autoWeek
+          ? `Bilan préparé automatiquement par l’app (l’utilisateur ne l’a pas tapé) pour la semaine du ${autoWeek} au ${addDays(autoWeek, 6)} : lis cette période-là (pas les 7 derniers jours). Commence par une phrase qui dit que c’est ton bilan de sa semaine ; ne propose aucune carte, termine par une piste concrète pour la semaine qui vient.`
+          : '';
     const proposalsBlock = proposalsContext(
       spec.kind,
       ((ownProposals ?? []) as ContextProposal[]).slice().reverse(),
@@ -810,7 +880,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       userId,
       today,
       localTime: time,
-      focusDate: focusDay,
+      focusDate: focusDay ?? sessionDate,
       async saveProposal(p: NewProposal) {
         const { data: row, error } = await service
           .from('coach_proposals')
@@ -875,9 +945,13 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
             // Coach repas : l'analyse des repas du jour est jointe d'office ; bilan du jour :
             // forme, charge et repas lus d'avance (un seul appel au modèle le plus souvent).
             prefetch: [
-              ...new Set([
+              ...new Set<Prefetch>([
                 ...(spec.prefetch ?? []),
-                ...(mealConversation || focusDay || dayReview ? ['get_meal_analysis'] : []),
+                ...(sessionDate
+                  ? sessionPrefetch(sessionDate, today, sessionActivity !== null)
+                  : mealConversation || focusDay || dayReview
+                    ? ['get_meal_analysis']
+                    : []),
                 ...(brief === 'day' || (body.preset === 'daily_review' && spec.reviewPrefetch)
                   ? (spec.reviewPrefetch ?? DAY_BRIEF_PREFETCH)
                   : []),
@@ -891,6 +965,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
               mealConversation && !brief && !dayReview
                 ? `Question posée sous ton analyse des repas, sur l’écran Nutrition${time ? ` (heure locale : ${time})` : ''}. Réponds en t’appuyant sur get_meal_analysis (déjà lu) et sur le plan : aliments précis avec quantités en grammes, total vérifié par calculate_nutrition_summary. Une carte create_meal_proposal est bienvenue si l’utilisateur veut un repas prêt à ajouter.`
                 : '',
+              sessionDate && !sessionActivity ? sessionQuestionContext(sessionDate) : '',
               autoBlock,
               proposalsBlock,
               documentsBlock,
@@ -925,6 +1000,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
               model: result?.model ?? null,
               prompt_version: spec.prompt.version,
               automatic: body.automatic === true,
+              ...(sessionActivity ? { activity_id: sessionActivity.id } : {}),
             })
             .select('id')
             .single();

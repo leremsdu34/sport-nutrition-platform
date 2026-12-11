@@ -53,6 +53,18 @@ export interface DailyBrief {
   versions: number;
 }
 
+/** Analyse d'une séance enregistrée par le coach entraînement (brief 'session'). */
+export interface SessionAnalysis {
+  activityId: string;
+  conversationId: string;
+  /** Dernière version réussie, sinon la dernière tentative. */
+  message: CoachMessageRow;
+  /** Versions réussies (limite : SESSION_ANALYSIS_MAX_PER_SESSION). */
+  versions: number;
+  /** Tentatives, échecs compris. */
+  attempts: number;
+}
+
 function unwrap<T>({ data, error }: { data: T; error: unknown }): T {
   if (error) throw error;
   return data;
@@ -146,6 +158,38 @@ export function createCoachService(client: TandemClient) {
             ]
           : [];
       });
+    },
+    /**
+     * Analyses automatiques des séances données (bilan après une séance enregistrée), par
+     * séance : dernière version, versions réussies et tentatives.
+     */
+    async listSessionAnalyses(
+      activityIds: readonly string[],
+    ): Promise<Record<string, SessionAnalysis>> {
+      if (!activityIds.length) return {};
+      const msgs = (await client
+        .from('coach_messages')
+        .select('*')
+        .in('activity_id', [...activityIds])
+        .eq('role', 'assistant')
+        .eq('automatic', true)
+        .order('created_at', { ascending: false })
+        .then(unwrap)) as CoachMessageRow[];
+      const out: Record<string, SessionAnalysis> = {};
+      for (const id of activityIds) {
+        const own = msgs.filter((m) => m.activity_id === id);
+        const done = own.filter((m) => m.status === 'complete');
+        const message = done[0] ?? own[0];
+        if (message)
+          out[id] = {
+            activityId: id,
+            conversationId: message.conversation_id,
+            message,
+            versions: done.length,
+            attempts: own.length,
+          };
+      }
+      return out;
     },
     /**
      * Dernière donnée utile à une synthèse arrivée dans l'app (ISO), pour l'actualiser :
