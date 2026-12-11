@@ -1,7 +1,7 @@
 import { Button, Card, CardHeader, Chip, Text } from '@tandem/ui';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 
 import { CoachInlineChat } from '@/features/coach/CoachInlineChat';
 import { useBriefsAllowed } from '@/features/coach/dailyBriefs';
@@ -20,7 +20,7 @@ const QUICK_QUESTIONS = [
  * la carte même, sans ouvrir une autre fenêtre. Spécialiste de l'entraînement, il maîtrise aussi
  * la nutrition du sport, mais l’écran Sport ne propose pas de questions repas (Remi, 11/12/2026).
  */
-export function SportCoachCard() {
+export function SportCoachCard({ large = false }: { large?: boolean } = {}) {
   const allowed = useBriefsAllowed();
   const header = (
     <CardHeader title="Ton coach entraînement" right={<Chip label="Sport" variant="sport" />} />
@@ -47,10 +47,10 @@ export function SportCoachCard() {
         />
       </Card>
     );
-  return <SportCoachBody header={header} />;
+  return <SportCoachBody header={header} large={large} />;
 }
 
-function SportCoachBody({ header }: { header: React.ReactNode }) {
+function SportCoachBody({ header, large }: { header: React.ReactNode; large: boolean }) {
   const { today } = useSportContext();
   const day = useDayConversation('sport', today);
   const conversationId = day.data?.id ?? null;
@@ -64,13 +64,27 @@ function SportCoachBody({ header }: { header: React.ReactNode }) {
   const empty = !conversationId && !chat.conversationId && !chat.pending;
 
   return (
-    <Card className="gap-s12" accessibilityLabel="Ton coach entraînement">
+    // Grande zone de conversation sur l'écran Sport (demande de Remi du 11/12/2026).
+    <Card
+      className={`gap-s12 ${large ? 'min-h-[440px]' : ''}`}
+      accessibilityLabel="Ton coach entraînement"
+    >
       {header}
       {empty ? (
-        <Text variant="caption">
-          Il programme et ajuste tes séances. Rien ne change sans ta validation.
-        </Text>
+        large ? (
+          <View className="max-w-[92%] self-start rounded-card bg-surface-2 px-s16 py-s12">
+            <Text variant="body">
+              Salut ! Je programme et j’ajuste tes séances selon ta semaine et ta récupération.
+              Pose-moi ta question : rien ne change sans ta validation.
+            </Text>
+          </View>
+        ) : (
+          <Text variant="caption">
+            Il programme et ajuste tes séances. Rien ne change sans ta validation.
+          </Text>
+        )
       ) : null}
+      {large ? <View className="flex-1" /> : null}
       <CoachInlineChat
         chat={chat}
         conversationId={chat.conversationId ?? conversationId}
