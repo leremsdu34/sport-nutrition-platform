@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import { View, useWindowDimensions } from 'react-native';
 
 import { useAutoDailyBriefs } from '@/features/coach/dailyBriefs';
+import { useAutoSessionAnalyses } from '@/features/coach/sessionAnalysis';
 import { useHealthConnectAutoSync } from '@/features/integrations/autoSync';
 import { CoachButton, QuickAddSheet } from '@/features/navigation/Overlays';
 import { TabBar } from '@/features/navigation/TabBar';
@@ -17,6 +18,7 @@ export default function AppLayout() {
   const wide = useWindowDimensions().width >= breakpoints.sidebar;
   useReminders();
   useAutoDailyBriefs();
+  useAutoSessionAnalyses();
   useHealthConnectAutoSync();
 
   return (

@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { SportCoachCard } from '@/features/coach/SportCoachCard';
+import { LatestSessionAnalysis } from '@/features/coach/sessionAnalysis';
 import {
   ActivityItem,
   PlannedItem,
@@ -46,6 +47,7 @@ export default function SportWeekScreen() {
   return (
     <SportScreen title="Sport">
       <Text variant="secondary">Où en est ma semaine ?</Text>
+      <LatestSessionAnalysis />
       <View className="flex-row items-center justify-between gap-s8">
         <Pressable
           accessibilityRole="button"

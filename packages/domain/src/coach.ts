@@ -327,7 +327,7 @@ export function autoReviewWeek(today: string, weekStartsOn: 1 | 7): string {
  * coach_daily_briefs) : état de forme et bilan entraînement (coach sportif), bilan
  * alimentation (coach alimentaire). Liste vérifiée par le CHECK de coach_conversations.brief.
  */
-export const COACH_BRIEFS = ['form', 'training', 'nutrition', 'meal'] as const;
+export const COACH_BRIEFS = ['form', 'training', 'nutrition', 'meal', 'session'] as const;
 export type CoachBrief = (typeof COACH_BRIEFS)[number];
 
 /**
@@ -345,6 +345,7 @@ export const COACH_BRIEF_COACH: Record<CoachBrief, CoachKind> = {
   training: 'sport',
   nutrition: 'nutrition',
   meal: 'nutrition',
+  session: 'sport',
 };
 
 /** Actualisations automatiques au plus par synthèse et par jour (première version comprise). */
@@ -361,7 +362,11 @@ export const MEAL_BRIEF_MAX_PER_DAY = 12;
  * automatique des synthèses de l'Accueil s'arrête à COACH_BRIEF_MAX_PER_DAY).
  */
 export function briefMaxPerDay(brief: CoachBrief): number {
-  return brief === 'meal' ? MEAL_BRIEF_MAX_PER_DAY : COACH_BRIEF_MAX_WITH_RELAUNCH;
+  return brief === 'meal'
+    ? MEAL_BRIEF_MAX_PER_DAY
+    : brief === 'session'
+      ? SESSION_ANALYSIS_MAX_PER_DAY
+      : COACH_BRIEF_MAX_WITH_RELAUNCH;
 }
 /**
  * Pause après la dernière saisie avant l'analyse automatique du repas : le temps de noter
@@ -376,6 +381,7 @@ const BRIEF_TITLES: Record<CoachBrief, string> = {
   training: 'Bilan entraînement',
   nutrition: 'Bilan alimentation',
   meal: 'Coach repas',
+  session: 'Analyse des séances',
 };
 
 /** Titre de la conversation d'une synthèse : « État de forme du 5 décembre ». */
@@ -431,4 +437,48 @@ export function mealBriefDue(input: {
   if (!input.lastEntryAt || !input.analyzedAt || input.lastEntryAt <= input.analyzedAt)
     return false;
   return input.now - Date.parse(input.lastEntryAt) >= MEAL_BRIEF_QUIET_MS;
+}
+
+// ---------- Bilan après une séance (demande de Remi du 11/12/2026) ----------
+
+/**
+ * Analyse d'une séance enregistrée (saisie ou importée de la montre), préparée automatiquement
+ * par le coach entraînement : une première analyse, plus une relance à la main (données ajoutées
+ * ensuite : effort perçu, document de la montre). Contrôlé aussi par le serveur.
+ */
+export const SESSION_ANALYSIS_MAX_PER_SESSION = 2;
+/** Analyses de séance au plus par jour, toutes séances confondues (garde-fou de coût). */
+export const SESSION_ANALYSIS_MAX_PER_DAY = 6;
+/**
+ * Pause après l'enregistrement (ou la dernière modification) d'une séance avant de l'analyser :
+ * le temps de noter l'effort perçu, ou que la montre envoie la fréquence cardiaque.
+ */
+export const SESSION_ANALYSIS_QUIET_MS = 60_000;
+/** Une séance de moins de 10 minutes ne déclenche pas d'analyse automatique. */
+export const SESSION_ANALYSIS_MIN_DURATION_S = 10 * 60;
+/**
+ * Séances analysées automatiquement : enregistrées depuis moins de 36 heures (pas l'historique
+ * importé d'un coup lors de la première synchronisation), d'hier ou d'aujourd'hui.
+ */
+export const SESSION_ANALYSIS_RECENT_MS = 36 * 60 * 60_000;
+/** Ancienneté maximale (jours) d'une séance dont on peut demander l'analyse à la main. */
+export const SESSION_ANALYSIS_MAX_AGE_DAYS = 60;
+
+/**
+ * Séance à analyser automatiquement maintenant ? Récente, assez longue, jamais analysée (ni
+ * tentée), et enregistrée ou modifiée depuis au moins SESSION_ANALYSIS_QUIET_MS.
+ */
+export function sessionAnalysisDue(input: {
+  activity: { local_date: string; duration_s: number; created_at: string; updated_at: string };
+  /** Analyses déjà faites ou tentées pour cette séance. */
+  attempts: number;
+  today: string;
+  now: number;
+}): boolean {
+  const { activity: a, attempts, today, now } = input;
+  if (attempts > 0) return false;
+  if (a.duration_s < SESSION_ANALYSIS_MIN_DURATION_S) return false;
+  if (a.local_date > today || a.local_date < addDays(today, -1)) return false;
+  if (now - Date.parse(a.created_at) > SESSION_ANALYSIS_RECENT_MS) return false;
+  return now - Date.parse(a.updated_at) >= SESSION_ANALYSIS_QUIET_MS;
 }
