@@ -103,5 +103,17 @@ jobs:
       PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
     steps:
       - uses: actions/checkout@v4
+      - name: Journaux récents des fonctions du coach (6 h, messages techniques seulement)
+        run: |
+          start=$(date -u -d '-6 hours' +%Y-%m-%dT%H:%M:%SZ)
+          for sql in \
+            "select timestamp, event_message from function_logs where regexp_contains(event_message, 'coach|Gemini|gemini|Error|error|shutdown|limit') order by timestamp desc limit 80" \
+            "select timestamp, event_message, m.function_id, r.status_code, r.method from function_edge_logs cross join unnest(metadata) as m cross join unnest(m.response) as r order by timestamp desc limit 60"; do
+            curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              --data-urlencode "sql=$sql" --data-urlencode "iso_timestamp_start=$start" \
+              | jq -r '.error // empty, (.result[]? | [.timestamp, .event_message, .function_id, .status_code] | map(tostring) | join(" "))' | cut -c1-300 || true
+            echo ----
+          done
       - name: Usage du coach IA (30 jours)
         run: ./scripts/ai-usage/report.sh
