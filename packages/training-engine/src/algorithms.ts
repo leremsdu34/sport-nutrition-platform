@@ -32,6 +32,11 @@ export const PROGRESSION_ALGORITHM = {
   version: '1.0.0',
 } as const;
 
+export const ACTIVITY_GOALS_ALGORITHM = {
+  id: 'training.activity_goals',
+  version: '1.0.0',
+} as const;
+
 export const TRAINING_ALGORITHMS: readonly AlgorithmRef[] = [
   RUNNING_METRICS_ALGORITHM,
   HR_ZONES_ALGORITHM,
@@ -41,4 +46,5 @@ export const TRAINING_ALGORITHMS: readonly AlgorithmRef[] = [
   PLAN_ADHERENCE_ALGORITHM,
   SESSION_LOAD_ALGORITHM,
   PROGRESSION_ALGORITHM,
+  ACTIVITY_GOALS_ALGORITHM,
 ];

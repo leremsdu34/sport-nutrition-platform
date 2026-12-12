@@ -6,6 +6,7 @@ type SourceType = 'manual' | 'healthkit' | 'health_connect' | 'garmin' | 'strava
 type GoalType = 'fat_loss' | 'muscle_gain' | 'recomposition' | 'maintenance' | 'performance' | 'endurance' | 'strength' | 'mobility' | 'recovery';
 type SportType = 'running' | 'strength_training' | 'tennis' | 'cycling' | 'swimming' | 'hiking' | 'team_sports' | 'yoga_mobility' | 'other';
 type SportLevel = 'beginner' | 'intermediate' | 'advanced' | 'competitive';
+type ActivityGoalMetric = 'race_5k' | 'race_10k' | 'race_half' | 'race_marathon' | 'weekly_distance' | 'exercise_1rm' | 'weekly_sessions';
 type ConstraintCategory = 'injury' | 'medical' | 'allergy' | 'intolerance' | 'schedule' | 'other';
 type RunningType = 'easy' | 'repetitions' | 'intervals' | 'threshold' | 'long_run' | 'recovery' | 'free_run' | 'run_walk';
 type StrengthFormat = 'traditional' | 'circuit' | 'hiit' | 'hirt';
@@ -43,9 +44,9 @@ export interface Database {
         Relationships: [];
       };
       user_preferences: {
-        Row: { user_id: string; unit_system: 'metric' | 'imperial'; locale: string; coach_tone: 'tu' | 'vous'; theme: 'system' | 'light' | 'dark'; reduce_motion: boolean; notify_training: boolean; notify_nutrition: boolean; notify_weekly_review: boolean; notify_checkin: boolean; reminder_morning: string; reminder_evening: string; week_starts_on: number; coach_auto_review: boolean; notify_morning_summary: boolean; weather_place: string | null; weather_latitude: number | null; weather_longitude: number | null; weather_use_location: boolean; created_at: string; updated_at: string };
-        Insert: { user_id: string; unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number; coach_auto_review?: boolean; notify_morning_summary?: boolean; weather_place?: string | null; weather_latitude?: number | null; weather_longitude?: number | null; weather_use_location?: boolean };
-        Update: { unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number; coach_auto_review?: boolean; notify_morning_summary?: boolean; weather_place?: string | null; weather_latitude?: number | null; weather_longitude?: number | null; weather_use_location?: boolean };
+        Row: { user_id: string; unit_system: 'metric' | 'imperial'; locale: string; coach_tone: 'tu' | 'vous'; theme: 'system' | 'light' | 'dark'; reduce_motion: boolean; notify_training: boolean; notify_nutrition: boolean; notify_weekly_review: boolean; notify_checkin: boolean; reminder_morning: string; reminder_evening: string; week_starts_on: number; coach_auto_review: boolean; notify_morning_summary: boolean; weather_place: string | null; weather_latitude: number | null; weather_longitude: number | null; weather_use_location: boolean; progression_layout: 'feed' | 'tabs'; home_body_chart: boolean; weight_trend: boolean; created_at: string; updated_at: string };
+        Insert: { user_id: string; unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number; coach_auto_review?: boolean; notify_morning_summary?: boolean; weather_place?: string | null; weather_latitude?: number | null; weather_longitude?: number | null; weather_use_location?: boolean; progression_layout?: 'feed' | 'tabs'; home_body_chart?: boolean; weight_trend?: boolean };
+        Update: { unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number; coach_auto_review?: boolean; notify_morning_summary?: boolean; weather_place?: string | null; weather_latitude?: number | null; weather_longitude?: number | null; weather_use_location?: boolean; progression_layout?: 'feed' | 'tabs'; home_body_chart?: boolean; weight_trend?: boolean };
         Relationships: [];
       };
       user_consents: {
@@ -58,6 +59,18 @@ export interface Database {
         Row: { id: string; user_id: string; source_type: SourceType; label: string; metric_priorities: Json; is_active: boolean; granted_scopes: string[]; last_synced_at: string | null; created_at: string; updated_at: string };
         Insert: { user_id?: string; source_type: SourceType; label: string; metric_priorities?: Json; is_active?: boolean; granted_scopes?: string[]; last_synced_at?: string | null };
         Update: { label?: string; metric_priorities?: Json; is_active?: boolean; granted_scopes?: string[]; last_synced_at?: string | null };
+        Relationships: [];
+      };
+      activity_progress_settings: {
+        Row: { user_id: string; sport: SportType; level: SportLevel; created_at: string; updated_at: string };
+        Insert: { user_id?: string; sport: SportType; level: SportLevel };
+        Update: { level?: SportLevel };
+        Relationships: [];
+      };
+      activity_goals: {
+        Row: { id: string; user_id: string; sport: SportType; metric: ActivityGoalMetric; exercise_id: string | null; target_value: number; target_date: string | null; created_at: string; updated_at: string };
+        Insert: { id?: string; user_id?: string; sport: SportType; metric: ActivityGoalMetric; exercise_id?: string | null; target_value: number; target_date?: string | null };
+        Update: { target_value?: number; target_date?: string | null };
         Relationships: [];
       };
       user_goals: {

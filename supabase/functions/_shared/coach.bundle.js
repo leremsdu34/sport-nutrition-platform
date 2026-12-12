@@ -525,7 +525,10 @@ var preferencesUpdateSchema = z.object({
   weather_use_location: z.boolean(),
   reminder_morning: reminderTime("05:00", "11:59", "Rappel du matin : entre 05:00 et 11:59"),
   reminder_evening: reminderTime("17:00", "22:59", "Rappel du soir : entre 17:00 et 22:59"),
-  week_starts_on: z.union([z.literal(1), z.literal(7)])
+  week_starts_on: z.union([z.literal(1), z.literal(7)]),
+  progression_layout: z.enum(["feed", "tabs"]),
+  home_body_chart: z.boolean(),
+  weight_trend: z.boolean()
 }).partial();
 var consentInputSchema = z.object({
   consent_type: z.enum(CONSENT_TYPES),
