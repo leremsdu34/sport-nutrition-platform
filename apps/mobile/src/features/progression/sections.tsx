@@ -19,7 +19,7 @@ import {
   summarizePeriod,
   type ExerciseTrend,
 } from '@tandem/training-engine';
-import { Card, Icon, Text, Toggle, semantic, type GradientName } from '@tandem/ui';
+import { Card, Icon, Text, semantic, type GradientName } from '@tandem/ui';
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
@@ -28,6 +28,7 @@ import { GradientFill } from '@/components/Gradient';
 import { onHero } from '@/components/HeroScreen';
 import { useBodyGoal } from '@/features/body/hooks';
 import { weightText } from '@/features/body/labels';
+import { useProfile } from '@/features/profile/hooks';
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { distanceText, fr, loadText } from '@/features/sport/format';
 import { useSportContext } from '@/features/sport/hooks';
@@ -95,8 +96,16 @@ export function Segmented<T extends string | number>({
   );
 }
 
-/** Roue crantée d'une carte (réglages de l'activité). */
-export function GearButton({ label, onPress }: { label: string; onPress: () => void }) {
+/** Bouton rond d'une carte : roue crantée (réglages) ou « + » (ajout). */
+export function GearButton({
+  label,
+  onPress,
+  icon = 'settings',
+}: {
+  label: string;
+  onPress: () => void;
+  icon?: 'settings' | 'plus';
+}) {
   const scheme = useThemeScheme();
   return (
     <Pressable
@@ -105,7 +114,12 @@ export function GearButton({ label, onPress }: { label: string; onPress: () => v
       onPress={onPress}
       className="h-[40px] w-[40px] items-center justify-center rounded-pill bg-surface-2 active:opacity-80"
     >
-      <Icon name="settings" size={18} color={semantic.ink[scheme]} />
+      <Icon
+        name={icon}
+        size={18}
+        strokeWidth={icon === 'plus' ? 2.6 : 1.9}
+        color={semantic.ink[scheme]}
+      />
     </Pressable>
   );
 }
@@ -247,7 +261,7 @@ export function BodyCurveCard({ days }: { days: number }) {
   const body = useBodyOverview();
   const goal = useBodyGoal(ctx.healthConsent);
   const [metric, setMetric] = useState<BodyMetric>('weight');
-  const [trend, setTrend] = useState(false);
+  const trend = useProfile().data?.preferences.weight_trend ?? false;
   if (!ctx.healthConsent)
     return (
       <Card className="gap-s12">
@@ -277,10 +291,17 @@ export function BodyCurveCard({ days }: { days: number }) {
         emoji="⚖️"
         title="Suivi poids"
         right={
-          <GearButton
-            label="Réglages du corps"
-            onPress={() => router.push('/progression/parametres')}
-          />
+          <View className="flex-row gap-s8">
+            <GearButton
+              label="Réglages du suivi poids"
+              onPress={() => router.push('/progression/parametres')}
+            />
+            <GearButton
+              icon="plus"
+              label="Ajouter une pesée"
+              onPress={() => router.push('/progression/mesure')}
+            />
+          </View>
         }
       />
       <Segmented
@@ -313,16 +334,6 @@ export function BodyCurveCard({ days }: { days: number }) {
           ...(target != null ? [{ dot: 'bg-nutrition', label: 'Cible' }] : []),
         ]}
       />
-      <Toggle
-        label="Afficher la tendance"
-        description="Ligne lissée en pointillés, derrière les relevés réels."
-        value={trend}
-        onValueChange={setTrend}
-      />
-      <View className="flex-row flex-wrap gap-s8">
-        <LinkRow label="+ Ajouter une mesure" onPress={() => router.push('/progression/mesure')} />
-        <LinkRow label="Tous les relevés" onPress={() => router.push('/progression/corps')} />
-      </View>
     </Card>
   );
 }

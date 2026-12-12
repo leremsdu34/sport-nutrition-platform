@@ -30,7 +30,8 @@ export function HomeBodyCard() {
   const ctx = useSportContext();
   const router = useRouter();
   const scheme = useThemeScheme();
-  const showChart = useProfile().data?.preferences.home_body_chart ?? true;
+  const prefs = useProfile().data?.preferences;
+  const showChart = prefs?.home_body_chart ?? true;
   const body = useBodyOverview();
   const goal = useBodyGoal(ctx.healthConsent);
   const open = () => router.push({ pathname: '/progression', params: { vue: 'corps' } });
@@ -121,6 +122,7 @@ export function HomeBodyCard() {
                     : undefined
                 }
                 height={160}
+                showTrend={prefs?.weight_trend ?? false}
               />
             </View>
           ) : null}

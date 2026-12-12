@@ -1,9 +1,9 @@
 import type { ProgressionLayout } from '@tandem/domain';
-import { ChoiceChip, ListRow, Text } from '@tandem/ui';
+import { ChoiceChip, ListRow, Text, Toggle } from '@tandem/ui';
 import { useRouter } from 'expo-router';
 import { View } from 'react-native';
 
-import { useProfileMutation } from '@/features/profile/hooks';
+import { useProfile, useProfileMutation } from '@/features/profile/hooks';
 import { useActivityLevels, useProgressionLayout } from '@/features/progression/hooks';
 import { SportScreen } from '@/features/sport/components';
 import { levelLabels } from '@/features/sport/labels';
@@ -24,6 +24,8 @@ export default function ProgressionSettingsScreen() {
   const save = useProfileMutation((s, v: ProgressionLayout) =>
     s.updatePreferences({ progression_layout: v }),
   );
+  const trend = useProfile().data?.preferences.weight_trend ?? false;
+  const saveTrend = useProfileMutation((s, v: boolean) => s.updatePreferences({ weight_trend: v }));
   const level = (sport: string) => {
     const l = levels.data?.find((x) => x.sport === sport)?.level;
     return l ? `Niveau ${levelLabels[l].toLowerCase()} · ` : '';
@@ -46,11 +48,23 @@ export default function ProgressionSettingsScreen() {
         <Text variant="caption">{LAYOUTS.find((l) => l.value === layout)?.hint}</Text>
       </View>
       <View className="gap-s8">
-        <Text variant="heading">Corps</Text>
+        <Text variant="heading">Suivi poids</Text>
+        <Toggle
+          label="Afficher la tendance"
+          description="Ligne lissée en pointillés derrière les relevés, ici et sur l’accueil."
+          value={trend}
+          disabled={saveTrend.isPending}
+          onValueChange={(v) => saveTrend.mutate(v)}
+        />
         <ListRow
           title="Ma cible"
           summary="Poids, masse grasse, tour de taille et date visés"
           onPress={() => router.push('/progression/cible')}
+        />
+        <ListRow
+          title="Tous les relevés"
+          summary="Historique des pesées et mensurations, détail et suppression"
+          onPress={() => router.push('/progression/corps')}
         />
         <ListRow
           title="Ajouter une mesure"

@@ -107,6 +107,7 @@ export const preferencesUpdateSchema = z
     week_starts_on: z.union([z.literal(1), z.literal(7)]),
     progression_layout: z.enum(['feed', 'tabs']),
     home_body_chart: z.boolean(),
+    weight_trend: z.boolean(),
   })
   .partial();
 export type PreferencesUpdate = z.infer<typeof preferencesUpdateSchema>;

@@ -2,7 +2,8 @@
 -- Tandem — refonte de l'onglet Progression (demande de Remi du 12/12/2026)
 --   * user_preferences.progression_layout : affichage de l'onglet en fil de cartes ou en
 --     onglets (Corps, Calories, Course, Muscu), réglable dans la roue crantée.
---   * user_preferences.home_body_chart : courbe du poids sur l'accueil, masquable.
+--   * user_preferences.home_body_chart : courbe du poids sur l'accueil, masquable ;
+--     weight_trend : tendance lissée des courbes, en option dans les paramètres.
 --   * activity_progress_settings : niveau déclaré par activité suivie (course, musculation).
 --   * activity_goals : objectifs de progression par activité (temps sur 5 km à marathon,
 --     distance par semaine, 1RM estimé d'un exercice, séances par semaine).
@@ -16,7 +17,10 @@ comment on column public.user_preferences.progression_layout is
   'Onglet Progression : feed = toutes les cartes sur un écran, tabs = un onglet par sujet.';
 
 alter table public.user_preferences
-  add column home_body_chart boolean not null default true;
+  add column home_body_chart boolean not null default true,
+  add column weight_trend boolean not null default false;
+comment on column public.user_preferences.weight_trend is
+  'Courbes du suivi poids : tendance lissée affichée derrière les relevés (réglage de Progression).';
 comment on column public.user_preferences.home_body_chart is
   'Accueil : courbe du poids affichée dans la carte « Mon corps » (réglage de la roue crantée).';
 

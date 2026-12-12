@@ -1,7 +1,7 @@
 -- Onglet Progression : affichage, niveau et objectifs par activité, accès du propriétaire.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(8);
+select plan(9);
 
 insert into auth.users (id, email) values
   ('aaaaaaaa-0000-0000-0000-00000000000a', 'a@test.local'),
@@ -12,6 +12,8 @@ select is((select progression_layout from public.user_preferences
   'affichage par défaut : fil de cartes');
 select ok((select home_body_chart from public.user_preferences
            where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'), 'courbe du poids affichée par défaut sur l’accueil');
+select ok(not (select weight_trend from public.user_preferences
+               where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'), 'tendance masquée par défaut');
 
 set local role authenticated;
 set local request.jwt.claims to '{"sub": "aaaaaaaa-0000-0000-0000-00000000000a", "role": "authenticated"}';
