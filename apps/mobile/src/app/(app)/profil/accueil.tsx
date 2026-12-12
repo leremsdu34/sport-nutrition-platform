@@ -7,7 +7,7 @@ import { SportScreen } from '@/features/sport/components';
 
 /**
  * Paramètres de l'accueil (roue crantée à gauche du « + », comme les autres écrans ; demande
- * de Remi du 12/12/2026) : ce qu'affiche la carte « Mon corps ».
+ * de Remi du 12/12/2026) : ce qu'affiche la carte « Suivi poids ».
  */
 export default function HomeSettingsScreen() {
   const router = useRouter();
@@ -16,7 +16,7 @@ export default function HomeSettingsScreen() {
   return (
     <SportScreen title="Paramètres de l’accueil">
       <View className="gap-s8">
-        <Text variant="heading">Carte « Mon corps »</Text>
+        <Text variant="heading">Carte « Suivi poids »</Text>
         <Toggle
           label="Afficher la courbe de poids"
           description="Les 3 derniers mois, un point par pesée. Poids, IMC, muscle et gras restent affichés."

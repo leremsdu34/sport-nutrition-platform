@@ -21,7 +21,7 @@ import { EmojiBadge } from './sections';
 const CHART_DAYS = 91;
 
 /**
- * Carte « Mon corps » de l'accueil (maquette validée par Remi le 12/12/2026) : poids en grand
+ * Carte « Suivi poids » de l'accueil (maquette validée par Remi le 12/12/2026) : poids en grand
  * sur le dégradé avec sa courbe par points (masquable dans la roue crantée de l'accueil), puis
  * IMC, masse musculaire et masse grasse en ligne. Un appui ouvre le suivi du corps dans
  * Progression.
@@ -47,7 +47,7 @@ export function HomeBodyCard() {
         <Card className="flex-row items-center gap-s12">
           <EmojiBadge gradient="sky" emoji="⚖️" size={40} />
           <View className="flex-1">
-            <Text variant="card-title">Mon corps</Text>
+            <Text variant="card-title">Suivi poids</Text>
             <Text variant="caption">Ajoute une pesée pour suivre ton poids ici.</Text>
           </View>
           <Icon name="chevron" size={18} color={semantic['ink-2'][scheme]} />
@@ -66,7 +66,7 @@ export function HomeBodyCard() {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Mon corps : ouvrir le suivi détaillé dans Progression"
+      accessibilityLabel="Suivi poids : ouvrir le suivi détaillé dans Progression"
       onPress={open}
       className="active:opacity-90"
     >
@@ -75,7 +75,7 @@ export function HomeBodyCard() {
           <EmojiBadge gradient="sky" emoji="⚖️" size={36} />
           <View className="flex-1">
             <Text variant="card-title" accessibilityRole="header">
-              Mon corps
+              Suivi poids
             </Text>
             {date ? <Text variant="caption">Pesée du {date}</Text> : null}
           </View>

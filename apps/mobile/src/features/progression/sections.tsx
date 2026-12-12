@@ -251,7 +251,7 @@ export function BodyCurveCard({ days }: { days: number }) {
   if (!ctx.healthConsent)
     return (
       <Card className="gap-s12">
-        <CardTitle gradient="sky" emoji="⚖️" title="Courbe du corps" />
+        <CardTitle gradient="sky" emoji="⚖️" title="Suivi poids" />
         <Text variant="caption">
           Poids, masse grasse et masse musculaire sont des données de santé : elles ne s’affichent
           qu’avec ton accord.
@@ -275,7 +275,7 @@ export function BodyCurveCard({ days }: { days: number }) {
       <CardTitle
         gradient="sky"
         emoji="⚖️"
-        title="Courbe du corps"
+        title="Suivi poids"
         right={
           <GearButton
             label="Réglages du corps"

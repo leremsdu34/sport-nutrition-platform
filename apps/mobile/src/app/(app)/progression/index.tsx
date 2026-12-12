@@ -45,7 +45,7 @@ export default function ProgressionScreen() {
   const router = useRouter();
   const layout = useProgressionLayout();
   const params = useLocalSearchParams<{ vue?: string }>();
-  // L'onglet ouvert vit dans l'adresse : la carte « Mon corps » de l'accueil ouvre ?vue=corps.
+  // L'onglet ouvert vit dans l'adresse : la carte « Suivi poids » de l'accueil ouvre ?vue=corps.
   const view: ProgressView = isView(params.vue) ? params.vue : 'corps';
   const setView = (v: ProgressView) => router.setParams({ vue: v });
   const [days, setDays] = useState<number>(91);
