@@ -1,4 +1,6 @@
 import '@/global.css';
+// Filet anti-plantage, installé avant tout le reste : une erreur fatale s'affiche au lieu de fermer l'app.
+import { CrashScreen, useFatalError } from '@/lib/crash-guard';
 
 import {
   Archivo_400Regular,
@@ -23,6 +25,14 @@ import { useSessionBootstrap, useSessionStore } from '@/lib/session';
 
 SplashScreen.preventAutoHideAsync();
 
+/** Erreur de rendu n'importe où dans l'app : écran d'erreur lisible plutôt qu'une fermeture. */
+export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Promise<void> }) {
+  useEffect(() => {
+    void SplashScreen.hideAsync();
+  }, []);
+  return <CrashScreen error={error} retry={() => void retry()} />;
+}
+
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
     Archivo_400Regular,
@@ -36,11 +46,13 @@ export default function RootLayout() {
   });
   useSessionBootstrap();
   const { session, ready } = useSessionStore();
+  const fatal = useFatalError();
 
   useEffect(() => {
-    if (fontsLoaded && ready) SplashScreen.hideAsync();
-  }, [fontsLoaded, ready]);
+    if ((fontsLoaded && ready) || fatal) SplashScreen.hideAsync();
+  }, [fontsLoaded, ready, fatal]);
 
+  if (fatal) return <CrashScreen error={fatal} />;
   if (!fontsLoaded || !ready) return null;
 
   return (

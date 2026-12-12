@@ -136,7 +136,22 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Health Connect : écran de justification des autorisations (lien « politique de
     // confidentialité » de la fenêtre Android) ; le module exige Android 8 (API 26).
     'react-native-health-connect',
-    ['expo-build-properties', { android: { minSdkVersion: 26 } }],
+    [
+      'expo-build-properties',
+      {
+        android: {
+          minSdkVersion: 26,
+          // Tâche de fond du résumé du matin (WorkManager) : R8 retire les constructeurs que
+          // WorkManager crée par réflexion (base Room WorkDatabase_Impl, InputMerger, Worker),
+          // d'où un plantage au démarrage de l'APK de production (12/12/2026, expo/expo#52173).
+          extraProguardRules: [
+            '-keep class * extends androidx.room.RoomDatabase { <init>(); }',
+            '-keep class * extends androidx.work.InputMerger { <init>(); }',
+            '-keep class * extends androidx.work.ListenableWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }',
+          ].join('\n'),
+        },
+      },
+    ],
     [
       'expo-splash-screen',
       { backgroundColor: '#0E1116', image: './assets/images/splash-icon.png', imageWidth: 200 },
