@@ -397,7 +397,7 @@ function Chat({
             </Pressable>
             <TextInput
               accessibilityLabel="Message au coach"
-              accessibilityHint="Entrée pour envoyer."
+              accessibilityHint="Entrée pour aller à la ligne, bouton Envoyer pour envoyer."
               placeholder="Écris à ton coach…"
               placeholderTextColor={semantic['ink-2'][scheme]}
               value={draft}
@@ -408,11 +408,8 @@ function Chat({
               style={grow.style}
               scrollEnabled={grow.scrollEnabled}
               onContentSizeChange={grow.onContentSizeChange}
-              returnKeyType="send"
-              enterKeyHint="send"
-              submitBehavior="submit"
-              blurOnSubmit
-              onSubmitEditing={() => submit()}
+              // Entrée va à la ligne (demande de Remi du 12/12/2026) ; on envoie avec le bouton.
+              enterKeyHint="enter"
               className="flex-1 rounded-[22px] border border-line bg-bg px-s16 py-[11px] font-sans text-body text-ink"
             />
             <Pressable

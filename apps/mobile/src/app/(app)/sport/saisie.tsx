@@ -682,6 +682,7 @@ function ActivityForm({
                   value={d.note}
                   onChangeText={(t) => patch({ note: t })}
                   maxLength={280}
+                  multiline
                 />
               </>
             ) : null}
