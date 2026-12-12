@@ -136,6 +136,68 @@ export interface RecoveryAnalysis {
   healthConsent: boolean;
 }
 
+export interface RecoveryAnalysisInput {
+  today: string;
+  activities: ActivityRow[];
+  sets: readonly ExerciseSetRow[];
+  health: readonly ActivityHealthRow[];
+  /** Vides sans consentement santé. */
+  metrics: RecoveryMetricRow[];
+  sleeps: SleepRecordRow[];
+  birthDate: string | null;
+  biologicalSex: 'female' | 'male' | null;
+  sensitivity: LoadSensitivity;
+  healthConsent: boolean;
+}
+
+/** Calcul pur de la charge et de la forme : partagé par l'écran et les rappels du matin. */
+export function analyzeRecovery(i: RecoveryAnalysisInput): RecoveryAnalysis {
+  const merged = mergeMetricsByDay(i.metrics);
+  const loads = computeLoads(i.activities, i.sets, i.health, merged, {
+    birthDate: i.birthDate,
+    biologicalSex: i.biologicalSex,
+    today: i.today,
+  });
+  const past = i.activities.filter((a) => a.local_date <= i.today);
+  const historyStart = past.length
+    ? past.reduce((m, a) => (a.local_date < m ? a.local_date : m), i.today)
+    : null;
+  const srpe =
+    historyStart && loads.some((l) => l.method === 'srpe')
+      ? loadMetrics(loads, 'srpe', historyStart, i.today)
+      : null;
+  const trimp =
+    historyStart && loads.some((l) => l.method === 'trimp')
+      ? loadMetrics(loads, 'trimp', historyStart, i.today)
+      : null;
+  const last7 = past.filter((a) => a.local_date >= addDays(i.today, -6));
+  const missingRpe = sessionsMissingRpe(last7);
+  const readiness = assessReadiness({
+    date: i.today,
+    checkins: applyMeasuredSleep([], i.sleeps),
+    metrics: merged,
+    srpe,
+    missingRpe: missingRpe.length,
+    sensitivity: i.sensitivity,
+    measuredOnly: true,
+  });
+  return {
+    today: i.today,
+    activities: i.activities,
+    loads,
+    sleeps: i.sleeps,
+    metrics: merged,
+    rawMetrics: i.metrics,
+    srpe,
+    trimp,
+    historyStart,
+    readiness,
+    sensitivity: i.sensitivity,
+    missingRpe,
+    healthConsent: i.healthConsent,
+  };
+}
+
 /**
  * Charge et forme (carte État de forme de l'Accueil, écran Charge et forme) : uniquement des
  * données mesurées ou calculées (séances, sommeil et récupération de la montre). Le
@@ -162,53 +224,18 @@ export function useRecoveryAnalysis() {
   const data = useMemo<RecoveryAnalysis | undefined>(() => {
     if (pending || isError || !activities.data || !sets.data) return undefined;
     const p = profile.data;
-    const rawMetrics = ctx.healthConsent ? (metrics.data ?? []) : [];
-    const merged = mergeMetricsByDay(rawMetrics);
-    const loads = computeLoads(activities.data, sets.data, health.data ?? [], merged, {
-      birthDate: ctx.birthDate,
-      biologicalSex: p?.profile.biological_sex ?? null,
-      today: ctx.today,
-    });
-    const past = activities.data.filter((a) => a.local_date <= ctx.today);
-    const historyStart = past.length
-      ? past.reduce((m, a) => (a.local_date < m ? a.local_date : m), ctx.today)
-      : null;
-    const srpe =
-      historyStart && loads.some((l) => l.method === 'srpe')
-        ? loadMetrics(loads, 'srpe', historyStart, ctx.today)
-        : null;
-    const trimp =
-      historyStart && loads.some((l) => l.method === 'trimp')
-        ? loadMetrics(loads, 'trimp', historyStart, ctx.today)
-        : null;
-    const nights = ctx.healthConsent ? (sleeps.data ?? []) : [];
-    const sensitivity = (p?.training.load_sensitivity ?? 'standard') as LoadSensitivity;
-    const last7 = past.filter((a) => a.local_date >= addDays(ctx.today, -6));
-    const missingRpe = sessionsMissingRpe(last7);
-    const readiness = assessReadiness({
-      date: ctx.today,
-      checkins: applyMeasuredSleep([], nights),
-      metrics: merged,
-      srpe,
-      missingRpe: missingRpe.length,
-      sensitivity,
-      measuredOnly: true,
-    });
-    return {
+    return analyzeRecovery({
       today: ctx.today,
       activities: activities.data,
-      loads,
-      sleeps: nights,
-      metrics: merged,
-      rawMetrics,
-      srpe,
-      trimp,
-      historyStart,
-      readiness,
-      sensitivity,
-      missingRpe,
+      sets: sets.data,
+      health: health.data ?? [],
+      metrics: ctx.healthConsent ? (metrics.data ?? []) : [],
+      sleeps: ctx.healthConsent ? (sleeps.data ?? []) : [],
+      birthDate: ctx.birthDate,
+      biologicalSex: p?.profile.biological_sex ?? null,
+      sensitivity: (p?.training.load_sensitivity ?? 'standard') as LoadSensitivity,
       healthConsent: ctx.healthConsent,
-    };
+    });
   }, [
     pending,
     isError,

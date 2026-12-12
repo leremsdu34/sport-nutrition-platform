@@ -8,6 +8,7 @@ import { AppState } from 'react-native';
 import { useSessionStore } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
+import { registerRemindersRefresh } from './background';
 import {
   reminderPermission,
   remindersSupported,
@@ -88,7 +89,10 @@ export function useReminders() {
       } catch {
         // Autorisation indisponible : les rappels restent coupés.
       }
-      if (!cancelled) resync();
+      if (!cancelled) {
+        resync();
+        void registerRemindersRefresh();
+      }
     })();
     return () => {
       cancelled = true;

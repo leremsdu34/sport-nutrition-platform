@@ -230,3 +230,69 @@ describe('zonedTimeToEpoch', () => {
     );
   });
 });
+
+describe('résumé du matin', () => {
+  const summary = { ...settings, notify_morning_summary: true };
+  const weather = [
+    { date: '2026-12-02', code: 2, tempMin: 5.6, tempMax: 13.8, rainChance: 30 },
+    { date: '2026-12-03', code: 0, tempMin: 2, tempMax: 9, rainChance: 0 },
+  ];
+  it('type de journée, séances, forme et météo en une notification avec émoticônes', () => {
+    const r = plan({
+      settings: summary,
+      planned: [
+        {
+          id: 's1',
+          scheduled_on: '2026-12-02',
+          start_time: '18:00:00',
+          label: 'Sortie longue',
+          status: 'planned',
+          sport: 'running',
+          duration_min: 75,
+          distance_m: 14500,
+        },
+      ],
+      dayTypes: { '2026-12-02': { name: 'Course', carb_level: 'high' } },
+      weather,
+      readiness: { date: '2026-12-02', level: 'favorable' },
+    });
+    const m = r.find((x) => x.id === 'morning:2026-12-02')!;
+    expect(m.title).toBe('🔥 Journée high · Course');
+    expect(m.body.split('\n')).toEqual([
+      '🏃 Sortie longue · 75 min · 14,5 km · 18 h',
+      '💪 Forme : favorable',
+      '⛅ Éclaircies, 6° → 14°, ☔ 30 %',
+    ]);
+    expect(m.url).toBe('/');
+  });
+
+  it('jour de repos, forme seulement pour la date évaluée, rappel envoyé même après l’ouverture', () => {
+    const r = plan({
+      settings: summary,
+      formBriefReady: true,
+      dayTypes: { '2026-12-03': { name: 'Low', carb_level: 'low' } },
+      weather,
+      readiness: { date: '2026-12-02', level: 'watch' },
+    });
+    const today = r.find((x) => x.id === 'morning:2026-12-02')!;
+    expect(today.title).toBe('🌅 Bonjour ! Voici ta journée');
+    expect(today.body).toContain('👀 Forme : à surveiller');
+    const next = r.find((x) => x.id === 'morning:2026-12-03')!;
+    expect(next.title).toBe('🌿 Journée low');
+    expect(next.body.split('\n')).toEqual([
+      '😴 Pas de séance prévue : place à la récupération',
+      '☀️ Grand soleil, 2° → 9°',
+    ]);
+  });
+
+  it('respecte les réglages : sans rappels sport ni forme, il reste la météo', () => {
+    const r = plan({
+      settings: { ...summary, notify_training: false, notify_checkin: false },
+      weather,
+      readiness: { date: '2026-12-02', level: 'ease' },
+    });
+    expect(r.find((x) => x.id === 'morning:2026-12-02')!.body).toBe(
+      '⛅ Éclaircies, 6° → 14°, ☔ 30 %',
+    );
+  });
+});

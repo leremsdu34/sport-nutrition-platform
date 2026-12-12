@@ -118,6 +118,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         defaultChannel: 'rappels',
       },
     ],
+    // Résumé du matin : tâche de fond qui reprogramme les rappels (météo, forme) la nuit.
+    'expo-background-task',
     // Health Connect : écran de justification des autorisations (lien « politique de
     // confidentialité » de la fenêtre Android) ; le module exige Android 8 (API 26).
     'react-native-health-connect',

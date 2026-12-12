@@ -7,6 +7,7 @@ import {
   type ConsentType,
   type ThemePreference,
   type UnitSystem,
+  type WeatherPlace,
 } from '@tandem/domain';
 import { Button, Text, Toggle } from '@tandem/ui';
 import { preferencesUpdateSchema, profileUpdateSchema } from '@tandem/validation';
@@ -23,6 +24,7 @@ import {
   useResyncReminders,
 } from '@/features/notifications/hooks';
 import { remindersSupported } from '@/features/notifications/reminders';
+import { WeatherPlacePicker } from '@/features/notifications/WeatherPlacePicker';
 import { useSessionStore } from '@/lib/session';
 import {
   ChipGroup,
@@ -114,7 +116,13 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
     notify_nutrition: p.notify_nutrition,
     notify_weekly_review: p.notify_weekly_review,
     coach_auto_review: p.coach_auto_review,
+    notify_morning_summary: p.notify_morning_summary,
   });
+  const [place, setPlace] = useState<WeatherPlace | null>(
+    p.weather_place && p.weather_latitude !== null && p.weather_longitude !== null
+      ? { name: p.weather_place, latitude: p.weather_latitude, longitude: p.weather_longitude }
+      : null,
+  );
   const [morning, setMorning] = useState(p.reminder_morning.slice(0, 5));
   const [evening, setEvening] = useState(p.reminder_evening.slice(0, 5));
   const resyncReminders = useResyncReminders();
@@ -144,6 +152,9 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
       reduce_motion: reduceMotion,
       week_starts_on: weekStart,
       ...notify,
+      weather_place: place?.name ?? null,
+      weather_latitude: place?.latitude ?? null,
+      weather_longitude: place?.longitude ?? null,
       reminder_morning: morning,
       reminder_evening: evening,
     });
@@ -229,6 +240,28 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
         hint="Programmés sur ton téléphone pour les 7 prochains jours, et mis à jour à chaque ouverture : un rappel disparaît quand c’est déjà fait."
       >
         <ReminderPermission />
+        <Toggle
+          label="Résumé du matin"
+          value={notify.notify_morning_summary}
+          onValueChange={(v) => {
+            setStatus('idle');
+            setNotify((n) => ({ ...n, notify_morning_summary: v }));
+          }}
+        />
+        <Text variant="caption">
+          Une notification à l’heure des rappels du matin : type de journée (high, moderate, low),
+          séance prévue, état de forme et météo, avec des émoticônes. L’état de forme est un niveau
+          (favorable, à surveiller, à ménager), jamais une mesure.
+        </Text>
+        {notify.notify_morning_summary ? (
+          <WeatherPlacePicker
+            value={place}
+            onChange={(v) => {
+              setStatus('idle');
+              setPlace(v);
+            }}
+          />
+        ) : null}
         <Toggle
           label="État de forme du matin"
           value={notify.notify_checkin}
