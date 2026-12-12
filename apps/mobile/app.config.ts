@@ -79,6 +79,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     },
     predictiveBackGestureEnabled: false,
     permissions: HEALTH_CONNECT_PERMISSIONS,
+    // Météo du résumé du matin : position approximative seulement (jamais la position précise).
+    blockedPermissions: ['android.permission.ACCESS_FINE_LOCATION'],
   },
   web: {
     output: 'single',
@@ -116,6 +118,19 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         icon: './assets/images/notification-icon.png',
         color: '#2440D6',
         defaultChannel: 'rappels',
+      },
+    ],
+    // Résumé du matin : tâche de fond qui reprogramme les rappels (météo, forme) la nuit.
+    'expo-background-task',
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission:
+          'Tandem utilise ta position approximative pour la météo de ton résumé du matin. Elle reste sur ton téléphone.',
+        locationFullAccuracyPermission: false,
+        isAndroidBackgroundLocationEnabled: false,
+        isIosBackgroundLocationEnabled: false,
+        motionUsagePermission: false,
       },
     ],
     // Health Connect : écran de justification des autorisations (lien « politique de

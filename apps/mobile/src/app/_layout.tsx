@@ -15,6 +15,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
+// Tâche de fond des rappels : définie dès le chargement, même lancé en arrière-plan.
+import '@/features/notifications/background';
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { queryClient } from '@/lib/query-client';
 import { useSessionBootstrap, useSessionStore } from '@/lib/session';
