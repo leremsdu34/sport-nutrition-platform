@@ -198,6 +198,12 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      food_item_completions: {
+        Row: { user_id: string; food_item_id: string; energy_kcal: number | null; protein_g: number | null; carbs_g: number | null; sugars_g: number | null; fat_g: number | null; sat_fat_g: number | null; fiber_g: number | null; salt_g: number | null; alcohol_g: number | null; created_at: string; updated_at: string };
+        Insert: { food_item_id: string; energy_kcal?: number | null; protein_g?: number | null; carbs_g?: number | null; sugars_g?: number | null; fat_g?: number | null; sat_fat_g?: number | null; fiber_g?: number | null; salt_g?: number | null; alcohol_g?: number | null };
+        Update: { food_item_id?: string; energy_kcal?: number | null; protein_g?: number | null; carbs_g?: number | null; sugars_g?: number | null; fat_g?: number | null; sat_fat_g?: number | null; fiber_g?: number | null; salt_g?: number | null; alcohol_g?: number | null };
+        Relationships: [];
+      };
       recipes: {
         Row: { id: string; user_id: string; name: string; servings: number; cooked_weight_g: number | null; notes: string | null; is_favorite: boolean; created_at: string; updated_at: string };
         Insert: { id?: string; name: string; servings?: number; cooked_weight_g?: number | null; notes?: string | null; is_favorite?: boolean };
