@@ -9,10 +9,10 @@ import {
   mealSplitOf,
   mealTargets,
   nutrientBreakdown,
-  progressAgainstTargets,
   type BreakdownNutrient,
 } from '@tandem/nutrition-engine';
-import { Card, ChoiceChip, EmptyState, ProvenanceBadge, Text } from '@tandem/ui';
+import { Card, ChoiceChip, EmptyState, macros as macroColors, ProvenanceBadge, semantic, Text } from '@tandem/ui';
+import Svg, { Circle } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
@@ -21,7 +21,8 @@ import { HeroPill } from '@/components/HeroParts';
 import { HeroScreen } from '@/components/HeroScreen';
 import { mealEmoji, missingValues } from '@/features/nutrition/components';
 import { useDayTypes, useEntries, usePlan } from '@/features/nutrition/hooks';
-import { DayFigures } from '@/features/nutrition/journal';
+import { ThinBar } from '@/features/nutrition/journal';
+import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { mealSlotLabels } from '@/features/nutrition/labels';
 import { dayTypeFor, quantityText, targetsOf } from '@/features/nutrition/model';
 import { QueryState } from '@/features/sport/components';
@@ -160,11 +161,12 @@ function Content({
         <View className="flex-row items-center justify-between gap-s8">
           <Text variant="heading">{current ? mealTitle(current) : 'Chiffres du jour'}</Text>
         </View>
-        <DayFigures
-          progress={progressAgainstTargets(totals, targets)}
-          consumedKcal={totals.energy_kcal ?? 0}
-          consumedLabel={current ? 'Notées' : 'Consommées'}
-        />
+        <EnergyLine value={totals.energy_kcal} target={targets?.energy_kcal ?? null} />
+        <View className="flex-row justify-between">
+          {(['protein_g', 'fat_g', 'carbs_g', 'fiber_g'] as const).map((k) => (
+            <MacroDonut key={k} k={k} value={totals[k]} target={targets?.[k] ?? null} />
+          ))}
+        </View>
         {shares ? (
           <View className="gap-s4">
             <View
@@ -301,5 +303,80 @@ function Content({
         {type ? <ProvenanceBadge kind="declared" source={`objectifs : ${type.name}`} /> : null}
       </View>
     </>
+  );
+}
+
+/** Énergie en une ligne : noté / objectif et barre fine (le grand anneau reste au journal). */
+function EnergyLine({ value, target }: { value: number | null; target: number | null }) {
+  return (
+    <View
+      accessible
+      accessibilityLabel={`Énergie : ${fmt(value, 'energy_kcal')} kilocalories${target ? ` sur ${fmt(target, 'energy_kcal')}` : ''}`}
+      className="gap-s4"
+    >
+      <View className="flex-row items-baseline gap-s4">
+        <Text variant="figure" className="text-[24px] leading-[28px]">
+          {fmt(value, 'energy_kcal')}
+        </Text>
+        <Text variant="caption">{target ? `/ ${fmt(target, 'energy_kcal')} kcal` : 'kcal'}</Text>
+      </View>
+      {target ? <ThinBar ratio={(value ?? 0) / target} /> : null}
+    </View>
+  );
+}
+
+const donutColor = { protein_g: 'protein', fat_g: 'fat', carbs_g: 'carbs', fiber_g: 'fiber' } as const;
+
+/**
+ * Petite jauge ronde d'une macro (demande de Remi du 12/12/2026 : cases plus visuelles et moins
+ * grosses) : anneau à la couleur de la macro, grammes au centre, nom et objectif dessous.
+ */
+function MacroDonut({
+  k,
+  value,
+  target,
+}: {
+  k: keyof typeof donutColor;
+  value: number | null;
+  target: number | null;
+}) {
+  const scheme = useThemeScheme();
+  const size = 62;
+  const stroke = 6;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const ratio = target ? Math.max(0, Math.min(1, (value ?? 0) / target)) : 0;
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${names[k]} : ${fmt(value, k)} grammes${target ? ` sur ${fmt(target, k)}, ${pct((value ?? 0) / target)}` : ''}`}
+      className="items-center gap-s4"
+    >
+      <View style={{ width: size, height: size }} className="items-center justify-center">
+        <Svg width={size} height={size} style={{ position: 'absolute' }}>
+          <Circle cx={size / 2} cy={size / 2} r={r} stroke={semantic['surface-2'][scheme]} strokeWidth={stroke} fill="none" />
+          {ratio > 0 ? (
+            <Circle
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              stroke={macroColors[donutColor[k]][scheme]}
+              strokeWidth={stroke}
+              fill="none"
+              strokeLinecap="round"
+              strokeDasharray={`${c * ratio} ${c}`}
+              transform={`rotate(-90 ${size / 2} ${size / 2})`}
+            />
+          ) : null}
+        </Svg>
+        <Text variant="label">{fmt(value, k)}</Text>
+      </View>
+      <Text variant="caption" numberOfLines={1}>
+        {names[k]}
+      </Text>
+      <Text variant="caption" numberOfLines={1} className="text-[11px] leading-[14px]">
+        {target ? `/ ${fmt(target, k)} g` : 'g'}
+      </Text>
+    </View>
   );
 }
