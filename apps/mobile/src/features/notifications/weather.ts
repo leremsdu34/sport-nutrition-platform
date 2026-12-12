@@ -7,7 +7,15 @@ import {
   type PlaceSuggestion,
   type WeatherPlace,
 } from '@tandem/domain';
-import * as Location from 'expo-location';
+// DIAGNOSTIC : module natif expo-location retiré pour isoler le plantage au démarrage.
+const Location = {
+  Accuracy: { Low: 2 },
+  getForegroundPermissionsAsync: async () => ({ granted: false, status: 'denied', canAskAgain: false }),
+  requestForegroundPermissionsAsync: async () => ({ granted: false, status: 'denied', canAskAgain: false }),
+  getLastKnownPositionAsync: async (_o?: unknown) => null as null | { coords: { latitude: number; longitude: number } },
+  getCurrentPositionAsync: async (_o?: unknown) => null as null | { coords: { latitude: number; longitude: number } },
+  reverseGeocodeAsync: async (_o?: unknown) => [] as { city?: string | null; subregion?: string | null; region?: string | null }[],
+};
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
