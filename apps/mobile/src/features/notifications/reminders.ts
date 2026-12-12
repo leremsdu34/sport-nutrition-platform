@@ -25,7 +25,7 @@ import { dayTypeFor } from '@/features/nutrition/model';
 import { analyzeRecovery, RECOVERY_WINDOW_DAYS } from '@/features/recovery/hooks';
 import { sportLabels } from '@/features/sport/labels';
 
-import { fetchForecast } from './weather';
+import { fetchForecast, phonePosition } from './weather';
 
 /** Canal Android des rappels (réglable par l'utilisateur dans les paramètres du téléphone). */
 export const REMINDER_CHANNEL = 'rappels';
@@ -133,10 +133,13 @@ async function doSync(client: TandemClient, userId: string): Promise<number> {
   const summary = p.notify_morning_summary;
   // Résumé du matin : le prochain matin est aujourd'hui avant l'heure du rappel, sinon demain.
   const nextMorning = timeIn(tz) < p.reminder_morning.slice(0, 5) ? today : addDays(today, 1);
-  const place =
+  // Météo : position du téléphone si choisie, sinon (ou indisponible) la ville choisie.
+  const city =
     p.weather_place && p.weather_latitude !== null && p.weather_longitude !== null
       ? { name: p.weather_place, latitude: p.weather_latitude, longitude: p.weather_longitude }
       : null;
+  const place =
+    summary && p.weather_use_location ? ((await safe(phonePosition(), null)) ?? city) : city;
   const [dayTypes, weather, readiness] = summary
     ? await Promise.all([
         safe(loadDayTypes(client, today), {}),
@@ -169,6 +172,7 @@ async function doSync(client: TandemClient, userId: string): Promise<number> {
       label: s.title ?? sportLabels[s.sport],
       status: s.status,
       sport: s.sport,
+      sport_label: sportLabels[s.sport],
       duration_min: s.planned_duration_min,
       distance_m: s.planned_distance_m,
     })),

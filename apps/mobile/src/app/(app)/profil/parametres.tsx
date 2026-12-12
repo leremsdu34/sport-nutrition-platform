@@ -24,6 +24,7 @@ import {
   useResyncReminders,
 } from '@/features/notifications/hooks';
 import { remindersSupported } from '@/features/notifications/reminders';
+import { requestLocationPermission } from '@/features/notifications/weather';
 import { WeatherPlacePicker } from '@/features/notifications/WeatherPlacePicker';
 import { useSessionStore } from '@/lib/session';
 import {
@@ -118,6 +119,8 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
     coach_auto_review: p.coach_auto_review,
     notify_morning_summary: p.notify_morning_summary,
   });
+  const [useLocation, setUseLocation] = useState(p.weather_use_location);
+  const [locationRefused, setLocationRefused] = useState(false);
   const [place, setPlace] = useState<WeatherPlace | null>(
     p.weather_place && p.weather_latitude !== null && p.weather_longitude !== null
       ? { name: p.weather_place, latitude: p.weather_latitude, longitude: p.weather_longitude }
@@ -152,6 +155,7 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
       reduce_motion: reduceMotion,
       week_starts_on: weekStart,
       ...notify,
+      weather_use_location: useLocation,
       weather_place: place?.name ?? null,
       weather_latitude: place?.latitude ?? null,
       weather_longitude: place?.longitude ?? null,
@@ -253,7 +257,41 @@ function SettingsEditor({ bundle: b }: { bundle: ProfileBundle }) {
           séance prévue, état de forme et météo, avec des émoticônes. L’état de forme est un niveau
           (favorable, à surveiller, à ménager), jamais une mesure.
         </Text>
-        {notify.notify_morning_summary ? (
+        {notify.notify_morning_summary && remindersSupported ? (
+          <Toggle
+            label="Météo à ma position"
+            value={useLocation}
+            onValueChange={(v) => {
+              setStatus('idle');
+              setLocationRefused(false);
+              if (!v) return setUseLocation(false);
+              void requestLocationPermission().then((perm) => {
+                setUseLocation(perm === 'granted');
+                setLocationRefused(perm !== 'granted');
+              });
+            }}
+          />
+        ) : null}
+        {locationRefused ? (
+          <View className="gap-s8">
+            <Text variant="caption">
+              Position refusée : choisis une ville, ou autorise la position dans les réglages du
+              téléphone.
+            </Text>
+            <Button
+              label="Ouvrir les réglages du téléphone"
+              variant="outline"
+              onPress={() => void Linking.openSettings()}
+            />
+          </View>
+        ) : null}
+        {notify.notify_morning_summary && useLocation ? (
+          <Text variant="caption">
+            Position approximative (environ 1 km), gardée sur ton téléphone et jamais enregistrée
+            sur nos serveurs. Seules ses coordonnées partent au service météo.
+          </Text>
+        ) : null}
+        {notify.notify_morning_summary && !useLocation ? (
           <WeatherPlacePicker
             value={place}
             onChange={(v) => {

@@ -1,7 +1,7 @@
 -- Résumé du matin : réglage et ville de la météo.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(5);
+select plan(6);
 
 insert into auth.users (id, email) values
   ('f5000000-0000-4000-8000-00000000000a', 'matin@test.local');
@@ -28,6 +28,9 @@ select lives_ok(
   $$ update public.user_preferences set weather_place = null, weather_latitude = null,
        weather_longitude = null $$,
   'la ville peut être retirée');
+select lives_ok(
+  $$ update public.user_preferences set weather_use_location = true $$,
+  'la météo peut suivre la position du téléphone');
 reset role;
 
 select * from finish();

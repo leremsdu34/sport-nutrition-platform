@@ -248,6 +248,7 @@ describe('résumé du matin', () => {
           label: 'Sortie longue',
           status: 'planned',
           sport: 'running',
+          sport_label: 'Course à pied',
           duration_min: 75,
           distance_m: 14500,
         },
@@ -257,9 +258,9 @@ describe('résumé du matin', () => {
       readiness: { date: '2026-12-02', level: 'favorable' },
     });
     const m = r.find((x) => x.id === 'morning:2026-12-02')!;
-    expect(m.title).toBe('🔥 Journée high · Course');
+    expect(m.title).toBe('🔥 Journée high');
     expect(m.body.split('\n')).toEqual([
-      '🏃 Sortie longue · 75 min · 14,5 km · 18 h',
+      '🏃 Course à pied · Sortie longue · 75 min · 14,5 km · 18 h',
       '💪 Forme : favorable',
       '⛅ Éclaircies, 6° → 14°, ☔ 30 %',
     ]);

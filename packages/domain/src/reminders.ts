@@ -46,6 +46,8 @@ export interface ReminderPlannedSession {
   label: string;
   status: 'planned' | 'completed' | 'cancelled' | 'replaced';
   sport?: SportType;
+  /** Nom du type d'activité (« Course à pied »), affiché avant le titre de la séance. */
+  sport_label?: string;
   duration_min?: number | null;
   distance_m?: number | null;
 }
@@ -141,13 +143,11 @@ const READINESS_LINE: Record<ReadinessLevel, string> = {
   ease: '🧘 Forme : à ménager, écoute ton corps',
 };
 
-/** Titre du résumé : « 🔥 Journée high · Sortie longue ». */
+/** Titre du résumé : le type de journée seul (« 🔥 Journée high »). */
 export function morningSummaryTitle(dayType: ReminderDayType | undefined): string {
   if (!dayType) return '🌅 Bonjour ! Voici ta journée';
   if (!dayType.carb_level) return `🌅 ${dayType.name}`;
-  const level = dayType.carb_level;
-  const same = dayType.name.trim().toLowerCase() === level;
-  return `${CARB_LEVEL_EMOJI[level]} Journée ${level}${same ? '' : ` · ${dayType.name}`}`;
+  return `${CARB_LEVEL_EMOJI[dayType.carb_level]} Journée ${dayType.carb_level}`;
 }
 
 /** Lignes du résumé : séances (au plus deux ; null = rappels sport coupés), forme, météo. */
@@ -163,7 +163,9 @@ export function morningSummaryLines(
       km,
       p.start_time ? clock(p.start_time) : null,
     ].filter(Boolean);
-    return `${p.sport ? SPORT_EMOJI[p.sport] : '🏅'} ${p.label}${details.length ? ` · ${details.join(' · ')}` : ''}`;
+    const name =
+      p.sport_label && p.sport_label !== p.label ? `${p.sport_label} · ${p.label}` : p.label;
+    return `${p.sport ? SPORT_EMOJI[p.sport] : '🏅'} ${name}${details.length ? ` · ${details.join(' · ')}` : ''}`;
   });
   if (sessions && sessions.length > 2) lines.push(`➕ ${sessions.length - 2} autre(s) séance(s)`);
   if (sessions && !sessions.length) lines.push('😴 Pas de séance prévue : place à la récupération');

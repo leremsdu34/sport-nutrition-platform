@@ -54,7 +54,7 @@ export const privacyPolicy: LegalSection[] = [
       'Base de données et fichiers : Supabase, hébergés dans l’Union européenne. Site web : Vercel (région Paris).',
       `Modèle d’IA : ${COACH_AI_PROVIDER}, seulement si tu as activé les coachs IA ou les photos de repas.`,
       'Recherche de produits par code-barres : Open Food Facts reçoit le code-barres, rien d’autre.',
-      'Météo du résumé du matin : Open-Meteo reçoit, depuis ton téléphone, le nom de la ville que tu cherches puis ses coordonnées, rien d’autre.',
+      'Météo du résumé du matin : Open-Meteo reçoit, depuis ton téléphone, le nom de la ville que tu cherches et des coordonnées arrondies (environ 1 km) : celles de la ville, ou ta position approximative si tu l’as choisie. Ta position reste sur ton téléphone et n’est jamais enregistrée sur nos serveurs.',
       'Les fichiers de ta montre (FIT, TCX) sont lus sur ton appareil et ne sont jamais envoyés ; seuls les résumés le sont. Tandem ne lit Health Connect et Apple Santé qu’avec ton autorisation ; avec ton autorisation d’écriture, il écrit dans Health Connect ce que tu notes dans Tandem (repas, eau, pesées, séances), rien d’autre.',
       'Personne d’autre n’a accès à tes données. Chaque utilisateur ne voit que les siennes, contrôle fait par la base elle-même.',
     ],
