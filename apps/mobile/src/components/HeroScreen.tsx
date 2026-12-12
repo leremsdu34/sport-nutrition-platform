@@ -30,8 +30,11 @@ export function HeroScreen({
   title,
   actions = [],
   hero,
+  onBack,
   children,
 }: {
+  /** Écran ouvert depuis un autre (ex. bilan des macros) : bouton de retour à gauche du titre. */
+  onBack?: () => void;
   kicker: string;
   title: string;
   /** Boutons placés à gauche du « + » (ex. roue crantée de Nutrition). */
@@ -56,6 +59,13 @@ export function HeroScreen({
           <GradientFill name="hero" />
           <View className="w-full max-w-[1240px] gap-s20 self-center px-s20 pb-[62px] md:px-[28px]">
             <View className="flex-row items-center gap-[10px]">
+              {onBack ? (
+                <HeroRoundButton label="Retour" onPress={onBack}>
+                  <View style={{ transform: [{ rotate: '180deg' }] }}>
+                    <Icon name="chevron" size={20} strokeWidth={2.6} color={onHero} />
+                  </View>
+                </HeroRoundButton>
+              ) : null}
               <View className="flex-1">
                 <Text
                   className="font-medium text-[14px] leading-[18px]"

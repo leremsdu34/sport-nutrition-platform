@@ -8,8 +8,18 @@
  * Règles de contenu : le texte ne contient aucune mesure de santé (poids, sommeil, fatigue),
  * seulement le nom des séances et des rappels d'action. Au plus deux rappels le matin, deux le
  * soir, et le bilan le dernier jour de la semaine.
+ *
+ * Résumé du matin (demande de Remi du 12/12/2026, réglage notify_morning_summary) : le rappel du
+ * matin devient « ta journée » : type de journée (high, moderate, low), séances prévues, état de
+ * forme et météo, avec des émoticônes. L'état de forme n'est qu'un niveau (favorable, à
+ * surveiller, à ménager), jamais une mesure ; il n'est donné que pour le prochain matin, le seul
+ * qu'on sache évaluer. La notification reste locale : rien ne transite par un service push.
  */
+import type { CarbLevel } from './nutrition';
+import type { SportType } from './profile';
+import type { ReadinessLevel } from './recovery';
 import { addDays, startOfWeek } from './training';
+import { weatherLine, type DailyWeather } from './weather';
 
 export type ReminderKind =
   'morning' | 'coordination' | 'session_feedback' | 'food_log' | 'weekly_review';
@@ -24,6 +34,8 @@ export interface ReminderSettings {
   reminder_morning: string;
   reminder_evening: string;
   week_starts_on: 1 | 7;
+  /** Résumé du matin (type de journée, séances, forme, météo) à la place du rappel simple. */
+  notify_morning_summary?: boolean;
 }
 
 export interface ReminderPlannedSession {
@@ -33,6 +45,21 @@ export interface ReminderPlannedSession {
   /** Titre de la séance ou nom du sport. */
   label: string;
   status: 'planned' | 'completed' | 'cancelled' | 'replaced';
+  sport?: SportType;
+  /** Nom du type d'activité (« Course à pied »), affiché avant le titre de la séance. */
+  sport_label?: string;
+  /** Objectifs de la séance (« Fractionné · intensité 8/10 · 6 × 800 m à 4:00/km »). */
+  goal?: string | null;
+  /** Notes de la séance (consigne du coach), raccourcies dans le résumé. */
+  notes?: string | null;
+  duration_min?: number | null;
+  distance_m?: number | null;
+}
+
+/** Type de journée effectif d'une date (celui du plan, sinon le type par défaut). */
+export interface ReminderDayType {
+  name: string;
+  carb_level: CarbLevel | null;
 }
 
 export interface ReminderActivity {
@@ -65,6 +92,12 @@ export interface ReminderInput {
   activities: readonly ReminderActivity[];
   alerts: readonly ReminderAlert[];
   horizonDays?: number;
+  /** Résumé du matin : type de journée par date (AAAA-MM-JJ). */
+  dayTypes?: Readonly<Record<string, ReminderDayType>>;
+  /** Résumé du matin : prévisions quotidiennes de la ville choisie. */
+  weather?: readonly DailyWeather[];
+  /** Résumé du matin : état de forme évalué pour une date (le prochain matin). */
+  readiness?: { date: string; level: ReadinessLevel } | null;
 }
 
 export interface Reminder {
@@ -92,6 +125,67 @@ const clock = (t: string) => {
   return `${Number(h)} h${m === '00' ? '' : ` ${m}`}`;
 };
 
+export const CARB_LEVEL_EMOJI: Record<CarbLevel, string> = {
+  high: '🔥',
+  moderate: '⚡',
+  low: '🌿',
+};
+export const SPORT_EMOJI: Record<SportType, string> = {
+  running: '🏃',
+  strength_training: '🏋️',
+  tennis: '🎾',
+  cycling: '🚴',
+  swimming: '🏊',
+  hiking: '🥾',
+  team_sports: '⚽',
+  yoga_mobility: '🧘',
+  other: '🏅',
+};
+const READINESS_LINE: Record<ReadinessLevel, string> = {
+  favorable: '💪 Forme : favorable',
+  watch: '👀 Forme : à surveiller',
+  ease: '🧘 Forme : à ménager, écoute ton corps',
+};
+
+/** Titre du résumé : le type de journée seul (« 🔥 Journée high »). */
+export function morningSummaryTitle(dayType: ReminderDayType | undefined): string {
+  if (!dayType) return '🌅 Bonjour ! Voici ta journée';
+  if (!dayType.carb_level) return `🌅 ${dayType.name}`;
+  return `${CARB_LEVEL_EMOJI[dayType.carb_level]} Journée ${dayType.carb_level}`;
+}
+
+/**
+ * Lignes du résumé : séances (au plus deux, avec leurs objectifs et notes ; null = rappels sport
+ * coupés), forme, météo.
+ */
+export function morningSummaryLines(
+  sessions: readonly ReminderPlannedSession[] | null,
+  readiness: ReadinessLevel | null,
+  weather: DailyWeather | undefined,
+): string[] {
+  const lines = (sessions ?? []).slice(0, 2).flatMap((p) => {
+    const km = p.distance_m ? `${Math.round(p.distance_m / 100) / 10} km`.replace('.', ',') : null;
+    const details = [
+      p.duration_min ? `${p.duration_min} min` : null,
+      km,
+      p.start_time ? clock(p.start_time) : null,
+    ].filter(Boolean);
+    const name =
+      p.sport_label && p.sport_label !== p.label ? `${p.sport_label} · ${p.label}` : p.label;
+    const note = p.notes?.trim().replace(/\s+/g, ' ');
+    return [
+      `${p.sport ? SPORT_EMOJI[p.sport] : '🏅'} ${name}${details.length ? ` · ${details.join(' · ')}` : ''}`,
+      p.goal ? `🎯 Objectif : ${p.goal}` : null,
+      note ? `📝 ${note.length > 90 ? `${note.slice(0, 89).trimEnd()}…` : note}` : null,
+    ].filter((l): l is string => l !== null);
+  });
+  if (sessions && sessions.length > 2) lines.push(`➕ ${sessions.length - 2} autre(s) séance(s)`);
+  if (sessions && !sessions.length) lines.push('😴 Pas de séance prévue : place à la récupération');
+  if (readiness) lines.push(READINESS_LINE[readiness]);
+  if (weather) lines.push(weatherLine(weather));
+  return lines;
+}
+
 export function planReminders(input: ReminderInput): Reminder[] {
   const s = input.settings;
   const morning = hhmm(s.reminder_morning);
@@ -111,7 +205,22 @@ export function planReminders(input: ReminderInput): Reminder[] {
     // ---------- Matin : état de forme et programme du jour, en une seule notification ----------
     const wantsForm = s.notify_checkin && !(isToday && input.formBriefReady);
     const first = sessions[0];
-    if (s.notify_training && first) {
+    if (s.notify_morning_summary) {
+      const readiness =
+        s.notify_checkin && input.readiness?.date === date ? input.readiness.level : null;
+      push({
+        kind: 'morning',
+        date,
+        time: morning,
+        title: morningSummaryTitle(input.dayTypes?.[date]),
+        body: morningSummaryLines(
+          s.notify_training ? sessions : null,
+          readiness,
+          input.weather?.find((w) => w.date === date),
+        ).join('\n'),
+        url: '/',
+      });
+    } else if (s.notify_training && first) {
       const others = sessions.length - 1;
       const time = first.start_time ? ` à ${clock(first.start_time)}` : '';
       push({

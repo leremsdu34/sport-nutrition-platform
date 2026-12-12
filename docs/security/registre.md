@@ -18,6 +18,7 @@ lancement public, `EXPO_PUBLIC_PRIVACY_CONTACT`).
 | Demandes RGPD                        | type, statut, dates                                                                | obligation légale              | Supabase (UE)                               | 12 mois ; effacées avec le compte                                       |
 | Site web                             | journaux techniques de l'hébergeur                                                 | intérêt légitime               | Vercel (région Paris)                       | selon l'hébergeur                                                       |
 | Recherche par code-barres            | code-barres seul                                                                   | contrat                        | Open Food Facts                             | aucune côté Tandem                                                      |
+| Météo du résumé du matin             | ville cherchée, coordonnées arrondies (ville ou position approx., sur le téléphone) | contrat                        | Open-Meteo                                  | aucune côté Tandem                                                      |
 
 Fournisseur d'IA : Gemini (Google, offre gratuite réservée aux tests) ou Claude (Anthropic) selon
 `COACH_PROVIDER`. Appel uniquement depuis les Edge Functions, jamais depuis l'app.

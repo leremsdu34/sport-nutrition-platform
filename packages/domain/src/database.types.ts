@@ -44,9 +44,9 @@ export interface Database {
         Relationships: [];
       };
       user_preferences: {
-        Row: { user_id: string; unit_system: 'metric' | 'imperial'; locale: string; coach_tone: 'tu' | 'vous'; theme: 'system' | 'light' | 'dark'; reduce_motion: boolean; notify_training: boolean; notify_nutrition: boolean; notify_weekly_review: boolean; notify_checkin: boolean; reminder_morning: string; reminder_evening: string; week_starts_on: number; coach_auto_review: boolean; progression_layout: 'feed' | 'tabs'; home_body_chart: boolean; weight_trend: boolean; created_at: string; updated_at: string };
-        Insert: { user_id: string; unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number; coach_auto_review?: boolean; progression_layout?: 'feed' | 'tabs'; home_body_chart?: boolean; weight_trend?: boolean };
-        Update: { unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number; coach_auto_review?: boolean; progression_layout?: 'feed' | 'tabs'; home_body_chart?: boolean; weight_trend?: boolean };
+        Row: { user_id: string; unit_system: 'metric' | 'imperial'; locale: string; coach_tone: 'tu' | 'vous'; theme: 'system' | 'light' | 'dark'; reduce_motion: boolean; notify_training: boolean; notify_nutrition: boolean; notify_weekly_review: boolean; notify_checkin: boolean; reminder_morning: string; reminder_evening: string; week_starts_on: number; coach_auto_review: boolean; notify_morning_summary: boolean; weather_place: string | null; weather_latitude: number | null; weather_longitude: number | null; weather_use_location: boolean; progression_layout: 'feed' | 'tabs'; home_body_chart: boolean; weight_trend: boolean; created_at: string; updated_at: string };
+        Insert: { user_id: string; unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number; coach_auto_review?: boolean; notify_morning_summary?: boolean; weather_place?: string | null; weather_latitude?: number | null; weather_longitude?: number | null; weather_use_location?: boolean; progression_layout?: 'feed' | 'tabs'; home_body_chart?: boolean; weight_trend?: boolean };
+        Update: { unit_system?: 'metric' | 'imperial'; locale?: string; coach_tone?: 'tu' | 'vous'; theme?: 'system' | 'light' | 'dark'; reduce_motion?: boolean; notify_training?: boolean; notify_nutrition?: boolean; notify_weekly_review?: boolean; notify_checkin?: boolean; reminder_morning?: string; reminder_evening?: string; week_starts_on?: number; coach_auto_review?: boolean; notify_morning_summary?: boolean; weather_place?: string | null; weather_latitude?: number | null; weather_longitude?: number | null; weather_use_location?: boolean; progression_layout?: 'feed' | 'tabs'; home_body_chart?: boolean; weight_trend?: boolean };
         Relationships: [];
       };
       user_consents: {
@@ -209,6 +209,12 @@ export interface Database {
         Row: { user_id: string; food_item_id: string; created_at: string };
         Insert: { food_item_id: string };
         Update: never;
+        Relationships: [];
+      };
+      food_item_completions: {
+        Row: { user_id: string; food_item_id: string; energy_kcal: number | null; protein_g: number | null; carbs_g: number | null; sugars_g: number | null; fat_g: number | null; sat_fat_g: number | null; fiber_g: number | null; salt_g: number | null; alcohol_g: number | null; created_at: string; updated_at: string };
+        Insert: { food_item_id: string; energy_kcal?: number | null; protein_g?: number | null; carbs_g?: number | null; sugars_g?: number | null; fat_g?: number | null; sat_fat_g?: number | null; fiber_g?: number | null; salt_g?: number | null; alcohol_g?: number | null };
+        Update: { food_item_id?: string; energy_kcal?: number | null; protein_g?: number | null; carbs_g?: number | null; sugars_g?: number | null; fat_g?: number | null; sat_fat_g?: number | null; fiber_g?: number | null; salt_g?: number | null; alcohol_g?: number | null };
         Relationships: [];
       };
       recipes: {

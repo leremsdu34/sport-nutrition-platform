@@ -276,15 +276,48 @@ export function DaySummary({
   children?: ReactNode;
 }) {
   const scheme = useThemeScheme();
+  return (
+    <Card className="gap-s12">
+      {header}
+      <DayFigures progress={progress} consumedKcal={consumedKcal} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={expanded ? 'Masquer le détail du jour' : 'Afficher le détail du jour'}
+        accessibilityState={{ expanded }}
+        onPress={onToggle}
+        hitSlop={8}
+        className="min-h-[32px] items-center justify-center active:opacity-80"
+      >
+        <View style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}>
+          <Icon name="chevron" size={20} color={semantic['ink-2'][scheme]} />
+        </View>
+      </Pressable>
+      {expanded ? <View className="gap-s12">{children}</View> : null}
+    </Card>
+  );
+}
+
+/**
+ * Chiffres du journal : kcal consommées, anneau des kcal restantes, objectif, puis une
+ * mini-jauge par macro. Partagé par le journal et le bilan des macros (même visuel, Remi 12/12/2026).
+ */
+export function DayFigures({
+  progress,
+  consumedKcal,
+  consumedLabel = 'Consommées',
+}: {
+  progress: readonly TargetProgress[];
+  consumedKcal: number;
+  consumedLabel?: string;
+}) {
   const energy = progress.find((p) => p.key === 'energy_kcal');
   const target = energy?.target ?? null;
   const remaining = target === null ? null : target - consumedKcal;
   const get = (k: string) => progress.find((p) => p.key === k);
   return (
-    <Card className="gap-s12">
-      {header}
+    <>
       <View className="flex-row items-center justify-between gap-s8">
-        <Side value={n(consumedKcal)} label="Consommées" />
+        <Side value={n(consumedKcal)} label={consumedLabel} />
         <Ring ratio={target ? consumedKcal / target : 0}>
           <View
             accessible
@@ -314,20 +347,7 @@ export function DaySummary({
           <MacroMini key={k} k={k} p={get(k)} />
         ))}
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={expanded ? 'Masquer le détail du jour' : 'Afficher le détail du jour'}
-        accessibilityState={{ expanded }}
-        onPress={onToggle}
-        hitSlop={8}
-        className="min-h-[32px] items-center justify-center active:opacity-80"
-      >
-        <View style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}>
-          <Icon name="chevron" size={20} color={semantic['ink-2'][scheme]} />
-        </View>
-      </Pressable>
-      {expanded ? <View className="gap-s12">{children}</View> : null}
-    </Card>
+    </>
   );
 }
 

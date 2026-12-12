@@ -11,6 +11,7 @@ export * from './coach';
 export * from './meal-photo';
 export * from './coach-document';
 export * from './coordination';
+export * from './weather';
 export * from './reminders';
 export * from './privacy';
 export * from './progression';

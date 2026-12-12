@@ -29,6 +29,7 @@ import {
   FoodRow,
   FoodSourceBadge,
   MealScoreExplanation,
+  MealIcon,
   MealScoreFace,
   missingValues,
   MissingValuesNote,
@@ -101,6 +102,10 @@ export default function NutritionScreen() {
     () => router.push({ pathname: '/nutrition/parametres', params: { date } }),
     [router, date],
   );
+  const openMacros = useCallback(
+    () => router.push({ pathname: '/nutrition/macros', params: { date } }),
+    [router, date],
+  );
   const hasTopBar = useHasTopBar();
   const dayLabel = date === ctx.today ? 'Aujourd’hui' : label.charAt(0).toUpperCase() + label.slice(1);
   const content = (
@@ -122,7 +127,11 @@ export default function NutritionScreen() {
       <HeroScreen
         kicker={date === ctx.today ? longDate(date).replace(/^./, (c) => c.toUpperCase()) : 'Ton journal'}
         title="Nutrition"
-        actions={[{ icon: 'settings', label: 'Paramètres nutrition', onPress: openSettings }]}
+        actions={[
+          // Bilan des aliments par macro, à gauche de la roue crantée (demande de Remi du 12/12/2026).
+          { icon: 'progression', label: 'Bilan des macros du jour', onPress: openMacros },
+          { icon: 'settings', label: 'Paramètres nutrition', onPress: openSettings },
+        ]}
         hero={
           <View className="flex-row items-center gap-s8">
             <HeroPill label="‹" a11y="Jour précédent" onPress={() => setDate(addDays(date, -1))} />
@@ -159,6 +168,7 @@ export default function NutritionScreen() {
         </Pressable>
         <Button label="›" variant="outline" size={36} accessibilityLabel="Jour suivant" onPress={() => setDate(addDays(date, 1))} />
         {/* Journal d'une date ouvert depuis la semaine (sans en-tête) : roue crantée ici. */}
+        <IconButton icon="progression" tone="soft" size={40} label="Bilan des macros du jour" onPress={openMacros} />
         <IconButton icon="settings" tone="soft" size={40} label="Paramètres nutrition" onPress={openSettings} />
       </View>
       {content}
@@ -309,29 +319,6 @@ function DayTypePicker({
   );
 }
 
-/** Pictogramme d'un repas (direction « Immersif », choix de Remi du 09/12/2026). */
-const mealEmoji: Record<MealSlot, string> = {
-  breakfast: '🥣',
-  lunch: '🍽️',
-  snack: '🍎',
-  pre_workout: '⚡',
-  post_workout: '💪',
-  dinner: '🌙',
-  custom: '🍴',
-};
-
-function MealIcon({ slot }: { slot: MealSlot }) {
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      className="h-[44px] w-[44px] items-center justify-center rounded-[14px] bg-surface-2"
-    >
-      <Text className="text-[22px] leading-[28px]">{mealEmoji[slot]}</Text>
-    </View>
-  );
-}
-
 /** Fenêtre d'explication de l'émoticône d'un repas, ouverte en touchant l'émoticône (Remi, 08/12/2026). */
 function ScorePopup({
   visible,
@@ -459,6 +446,14 @@ function Day({
         header={typeHeader}
       >
         <DayTargetsDetail progress={progress} rationale={type?.rationale ?? null} />
+        {entries.length ? (
+          <Button
+            label="Bilan des aliments par macro"
+            variant="secondary"
+            size={36}
+            onPress={() => router.push({ pathname: '/nutrition/macros', params: { date } })}
+          />
+        ) : null}
         {comparison && comparison.hasPlan ? (
           <View className="gap-s4">
             <Text variant="label">Prévu et réel</Text>
@@ -483,7 +478,7 @@ function Day({
       </DaySummary>
       <MissingValuesNote
         items={entries.map((e) => ({ key: e.id, name: e.name, missing: missingValues(e) }))}
-        onOpen={(entryId) => router.push({ pathname: '/nutrition/quantite', params: { entryId, date } })}
+        onOpen={(entryId) => router.push({ pathname: '/nutrition/completer', params: { entryId, date } })}
       />
 
       {sorted.map(([key, m]) => {
@@ -567,6 +562,18 @@ function Day({
                     </>
                   ) : items.length ? (
                     <MacroTotals totals={t} compact />
+                  ) : null}
+                  {items.length ? (
+                    <Button
+                      label="Aliments du repas par macro"
+                      variant="outline"
+                      size={36}
+                      onPress={() =>
+                        anchor.remember(key, () =>
+                          router.push({ pathname: '/nutrition/macros', params: { date, meal: key } }),
+                        )
+                      }
+                    />
                   ) : null}
                 </View>
               ) : null}

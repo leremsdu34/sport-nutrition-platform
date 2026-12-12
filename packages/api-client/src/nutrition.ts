@@ -46,6 +46,35 @@ export type TemplateItemRow = Tables['nutrition_template_items']['Row'];
 export type PlanDayRow = Tables['nutrition_plan_days']['Row'];
 export type PlanItemRow = Tables['nutrition_plan_items']['Row'];
 export type FoodEntryRow = Tables['food_entries']['Row'];
+export type FoodCompletionRow = Tables['food_item_completions']['Row'];
+/** Valeurs pour 100 g (ou 100 ml) qu'un utilisateur peut compléter. */
+export const COMPLETABLE_NUTRIENTS = [
+  'energy_kcal',
+  'protein_g',
+  'carbs_g',
+  'sugars_g',
+  'fat_g',
+  'sat_fat_g',
+  'fiber_g',
+  'salt_g',
+  'alcohol_g',
+] as const;
+export type CompletableNutrient = (typeof COMPLETABLE_NUTRIENTS)[number];
+export type FoodCompletion = Partial<Record<CompletableNutrient, number>>;
+
+/**
+ * Aliment du référentiel avec les valeurs que l'utilisateur a complétées (seules les valeurs
+ * inconnues du référentiel sont remplies ; une valeur mesurée n'est jamais remplacée).
+ */
+export function withCompletion(food: FoodItemRow, c: Partial<FoodCompletionRow> | undefined): FoodItemRow {
+  if (!c) return food;
+  const out = { ...food };
+  for (const k of COMPLETABLE_NUTRIENTS) {
+    const v = c[k];
+    if ((out[k] === null || out[k] === undefined) && v !== null && v !== undefined) out[k] = Number(v);
+  }
+  return out;
+}
 /** Aliment récent et sa dernière quantité notée. */
 export interface RecentFood {
   foodItemId: string;
@@ -112,6 +141,20 @@ export function createNutritionService(client: TandemClient) {
     if (stale.length) await client.from(table).delete().in('id', stale).then(unwrap);
   }
 
+  /** Ajoute aux aliments du référentiel les valeurs complétées par l'utilisateur. */
+  async function completeRows(rows: FoodItemRow[]): Promise<FoodItemRow[]> {
+    const ids = rows.filter((r) => !r.owner_user_id && COMPLETABLE_NUTRIENTS.some((k) => r[k] === null)).map((r) => r.id);
+    if (!ids.length) return rows;
+    const done = (await client
+      .from('food_item_completions')
+      .select('*')
+      .in('food_item_id', ids)
+      .then(unwrap)) as FoodCompletionRow[];
+    if (!done.length) return rows;
+    const by = new Map(done.map((c) => [c.food_item_id, c]));
+    return rows.map((r) => withCompletion(r, by.get(r.id)));
+  }
+
   return {
     // ---------- Référentiel et aliments personnels ----------
     async listSources(): Promise<FoodSourceRow[]> {
@@ -120,13 +163,56 @@ export function createNutritionService(client: TandemClient) {
 
     async searchFoods(query: string, limit = 30): Promise<FoodItemRow[]> {
       const q = searchQuerySchema.parse(query);
-      return (await client.rpc('search_foods', { p_query: q, p_limit: limit }).then(unwrap)) as FoodItemRow[];
+      const rows = (await client.rpc('search_foods', { p_query: q, p_limit: limit }).then(unwrap)) as FoodItemRow[];
+      return completeRows(rows);
     },
 
     async getFoods(ids: readonly string[]): Promise<FoodItemRow[]> {
       const list = uniq(ids);
       if (!list.length) return [];
-      return (await client.from('food_items').select('*').in('id', list).then(unwrap)) as FoodItemRow[];
+      const rows = (await client.from('food_items').select('*').in('id', list).then(unwrap)) as FoodItemRow[];
+      return completeRows(rows);
+    },
+
+    /**
+     * Complète les valeurs manquantes d'un aliment, gardées pour les prochaines fois (demande de
+     * Remi du 12/12/2026) : un aliment personnel (créé, scanné, estimé) est modifié ; un aliment du
+     * référentiel reçoit une complétion propre à l'utilisateur. Seules les valeurs inconnues sont
+     * prises en compte. Renvoie l'aliment complété.
+     */
+    async completeFood(food: FoodItemRow, values: FoodCompletion): Promise<FoodItemRow> {
+      const missing = Object.fromEntries(
+        COMPLETABLE_NUTRIENTS.flatMap((k) =>
+          (food[k] === null || food[k] === undefined) && values[k] !== undefined ? [[k, values[k]]] : [],
+        ),
+      ) as FoodCompletion;
+      if (!Object.keys(missing).length) return food;
+      if (food.owner_user_id) {
+        return (await client
+          .from('food_items')
+          .update(missing)
+          .eq('id', food.id)
+          .select('*')
+          .single()
+          .then(unwrap)) as FoodItemRow;
+      }
+      // La ligne déjà gardée est relue pour ne pas effacer une complétion précédente.
+      const previous = (await client
+        .from('food_item_completions')
+        .select('*')
+        .eq('food_item_id', food.id)
+        .maybeSingle()
+        .then(unwrap)) as FoodCompletionRow | null;
+      const keep = Object.fromEntries(
+        COMPLETABLE_NUTRIENTS.flatMap((k) => (previous?.[k] != null ? [[k, Number(previous[k])]] : [])),
+      ) as FoodCompletion;
+      const row = (await client
+        .from('food_item_completions')
+        .upsert({ food_item_id: food.id, ...keep, ...missing }, { onConflict: 'user_id,food_item_id' })
+        .select('*')
+        .single()
+        .then(unwrap)) as FoodCompletionRow;
+      return withCompletion(food, row);
     },
 
     /** Produit déjà enregistré par l'utilisateur pour ce code-barres (évite un nouvel appel externe). */
@@ -255,6 +341,18 @@ export function createNutritionService(client: TandemClient) {
         .lte('local_date', to)
         .order('local_date')
         .order('created_at')
+        .then(unwrap)) as FoodEntryRow[];
+    },
+
+    /** Saisies d'un aliment dont au moins une valeur principale est inconnue (à compléter). */
+    async listIncompleteEntriesOf(foodItemId: string): Promise<FoodEntryRow[]> {
+      return (await client
+        .from('food_entries')
+        .select('*')
+        .eq('food_item_id', foodItemId)
+        .or(COMPLETABLE_NUTRIENTS.map((k) => `${k}.is.null`).join(','))
+        .order('local_date', { ascending: false })
+        .limit(200)
         .then(unwrap)) as FoodEntryRow[];
     },
 
