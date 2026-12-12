@@ -9,8 +9,8 @@ insert into auth.users (id, email) values
 
 select ok((select count(distinct algorithm_id) = 4 from public.algorithm_versions where algorithm_id like 'recovery.%'),
   'versions des algorithmes de récupération enregistrées');
-select ok((select count(*) = 10 from public.algorithm_versions where algorithm_id like 'training.%'),
-  'versions des algorithmes sportifs (charge, progression, analyse des séances) enregistrées');
+select ok((select count(*) = 11 from public.algorithm_versions where algorithm_id like 'training.%'),
+  'versions des algorithmes sportifs (charge, progression, analyse des séances, objectifs) enregistrées');
 
 -- ---------- En tant que A ----------
 set local role authenticated;

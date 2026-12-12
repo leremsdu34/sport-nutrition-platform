@@ -8,3 +8,4 @@ export * from './integrations';
 export * from './coach';
 export * from './meal-photo';
 export * from './coach-document';
+export * from './progression';

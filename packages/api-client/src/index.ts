@@ -9,3 +9,4 @@ export * from './meal-photo';
 export * from './coordination';
 export * from './body';
 export * from './privacy';
+export * from './progression';

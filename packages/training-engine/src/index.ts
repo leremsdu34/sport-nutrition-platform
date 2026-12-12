@@ -14,5 +14,6 @@ export * from './records';
 export * from './plan';
 export * from './load';
 export * from './progression';
+export * from './goals';
 
 export const ALGORITHMS: readonly AlgorithmRef[] = TRAINING_ALGORITHMS;

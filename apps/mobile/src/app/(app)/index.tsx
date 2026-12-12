@@ -1,16 +1,17 @@
 import { dayTotals, progressAgainstTargets, type TargetProgress } from '@tandem/nutrition-engine';
 import { Card, Chip, Text, macros } from '@tandem/ui';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
 import { GradientBadge } from '@/components/Gradient';
-import { HeroScreen, onHero } from '@/components/HeroScreen';
+import { HeroScreen } from '@/components/HeroScreen';
 import { Ring } from '@/components/Ring';
 import { DayBriefCard } from '@/features/coach/dailyBriefs';
 import { CoordinationCard } from '@/features/coordination/AlertCard';
 import { useDayTypes, useEntries, usePlan } from '@/features/nutrition/hooks';
 import { dayTypeFor, targetsOf } from '@/features/nutrition/model';
 import { useProfile } from '@/features/profile/hooks';
+import { HomeBodyCard } from '@/features/progression/HomeBodyCard';
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { FormMeasures } from '@/features/recovery/components';
 import { sessionTypeLabel } from '@/features/sport/components';
@@ -18,25 +19,34 @@ import { useActivities, usePlanned, useSportContext } from '@/features/sport/hoo
 import { longDate, sportLabels } from '@/features/sport/labels';
 
 /**
- * Accueil, direction « Immersif » (choix de Remi du 09/12/2026) : en-tête en dégradé avec la
- * part de la journée mangée et les kcal restantes, puis les synthèses (séance, macros, forme,
- * bilans des coachs, alertes de coordination).
+ * Accueil, direction « Immersif » (choix de Remi du 09/12/2026) : en-tête en dégradé (sans
+ * pourcentage ni kcal depuis le 12/12/2026, roue crantée à gauche du « + »), puis les
+ * synthèses (séance, macros, corps, forme, bilans des coachs, alertes de coordination).
  */
 export default function HomeScreen() {
   const { today, ready } = useSportContext();
   const date = longDate(today);
   const name = useProfile().data?.profile.display_name?.trim().split(/\s+/)[0];
   const day = useTodayProgress(today);
+  const router = useRouter();
   return (
     <HeroScreen
       kicker={date.charAt(0).toUpperCase() + date.slice(1)}
       title={name ? `Salut ${name}` : 'Accueil'}
-      hero={<EnergyHero energy={day.progress.find((p) => p.key === 'energy_kcal')} />}
+      actions={[
+        {
+          icon: 'settings',
+          label: 'Paramètres de l’accueil',
+          onPress: () => router.push('/profil/accueil'),
+        },
+      ]}
     >
       <View className="gap-s12 md:flex-row">
         <TodaySportCard />
         <MacrosCard progress={day.progress} typeName={day.typeName} ready={day.ready} />
       </View>
+      {/* Suivi du corps (demande de Remi du 12/12/2026) : un appui ouvre Progression. */}
+      <HomeBodyCard />
       {/* Bilan du jour unique (demande de Remi du 11/12/2026) : fait une fois par le coach,
           ses trois parties s'affichent ici sans nouvelle demande. Forme : sommeil et
           récupération mesurés (Health Connect) rapprochés des séances. */}
@@ -67,57 +77,6 @@ function useTodayProgress(today: string) {
 }
 
 const fr = (n: number) => Math.round(n).toLocaleString('fr-FR');
-
-/** Chiffres de l'en-tête : anneau « part de ta journée » et kcal restantes. */
-function EnergyHero({ energy }: { energy: TargetProgress | undefined }) {
-  const consumed = energy?.consumed ?? 0;
-  const target = energy?.target ?? null;
-  const ratio = target ? consumed / target : 0;
-  const remaining = energy?.remaining ?? null;
-  return (
-    <Link href="/nutrition" asChild>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          target && remaining !== null
-            ? `${fr(Math.max(0, remaining))} kilocalories restantes sur ${fr(target)}`
-            : `${fr(consumed)} kilocalories consommées`
-        }
-        className="flex-row items-center gap-s20 active:opacity-90"
-      >
-        <Ring size={108} stroke={10} ratio={ratio} color={onHero} track={`${onHero}40`}>
-          <Text className="font-display text-[22px] leading-[26px]" style={{ color: onHero }}>
-            {target ? `${Math.round(ratio * 100)} %` : '–'}
-          </Text>
-          <Text
-            className="font-semibold text-[11px] leading-[14px]"
-            style={{ color: onHero, opacity: 0.85 }}
-          >
-            de ta journée
-          </Text>
-        </Ring>
-        <View className="flex-1">
-          <Text
-            className="font-display text-[46px] leading-[50px]"
-            style={{ color: onHero }}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-          >
-            {target && remaining !== null ? fr(Math.max(0, remaining)) : fr(consumed)}
-          </Text>
-          <Text
-            className="font-semibold text-[12px] leading-[16px] tracking-[0.4px]"
-            style={{ color: onHero, opacity: 0.9 }}
-          >
-            {target && remaining !== null
-              ? `${remaining >= 0 ? 'KCAL RESTANTES' : 'KCAL AU-DELÀ'} · ${fr(consumed)} / ${fr(target)}`
-              : 'KCAL CONSOMMÉES'}
-          </Text>
-        </View>
-      </Pressable>
-    </Link>
-  );
-}
 
 /** Séance du jour (calendrier sportif, Phase 4) : pastille, horaire, titre, détails. */
 function TodaySportCard() {

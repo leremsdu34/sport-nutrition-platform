@@ -13,3 +13,4 @@ export * from './coach-document';
 export * from './coordination';
 export * from './reminders';
 export * from './privacy';
+export * from './progression';
