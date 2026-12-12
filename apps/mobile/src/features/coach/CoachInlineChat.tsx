@@ -125,10 +125,8 @@ export function CoachInlineChat({
         maxLength={2000}
         multiline
         placeholder={placeholder}
-        returnKeyType="send"
-        enterKeyHint="send"
-        submitBehavior="submit"
-        onSubmitEditing={() => void ask(question)}
+        // Entrée va à la ligne (demande de Remi du 12/12/2026) ; on envoie avec le bouton.
+        enterKeyHint="enter"
         editable={!chat.busy}
         style={large ? { minHeight: 120, textAlignVertical: 'top' } : undefined}
       />
