@@ -56,26 +56,31 @@ export function HeroPill({
   onPress,
   disabled = false,
   grow = false,
+  selected,
 }: {
   label: string;
   a11y: string;
   onPress: () => void;
   disabled?: boolean;
   grow?: boolean;
+  /** Pastille de choix (ex. repas du bilan) : pleine quand elle est choisie. */
+  selected?: boolean;
 }) {
+  const fill = selected === undefined ? 'w-[48px]' : '';
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={a11y}
       accessibilityLiveRegion={grow ? 'polite' : undefined}
+      accessibilityState={selected === undefined ? undefined : { selected }}
       onPress={onPress}
       disabled={disabled}
-      className={`h-[40px] items-center justify-center rounded-pill px-s16 active:opacity-80 ${grow ? 'flex-1' : 'w-[48px]'}`}
-      style={{ backgroundColor: `${onHero}2E`, borderWidth: 1, borderColor: `${onHero}66` }}
+      className={`h-[40px] items-center justify-center rounded-pill px-s16 active:opacity-80 ${grow ? 'flex-1' : fill}`}
+      style={{ backgroundColor: selected ? onHero : `${onHero}2E`, borderWidth: 1, borderColor: `${onHero}66` }}
     >
       <Text
         className="font-bold text-[16px] leading-[20px]"
-        style={{ color: onHero }}
+        style={{ color: selected ? semantic.nutrition.light : onHero }}
         numberOfLines={1}
       >
         {label}

@@ -9,20 +9,22 @@ import {
   mealSplitOf,
   mealTargets,
   nutrientBreakdown,
+  progressAgainstTargets,
   type BreakdownNutrient,
-  type DayTargets,
-  type NutrientTotals,
 } from '@tandem/nutrition-engine';
 import { Card, ChoiceChip, EmptyState, ProvenanceBadge, Text } from '@tandem/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
+import { HeroPill } from '@/components/HeroParts';
+import { HeroScreen } from '@/components/HeroScreen';
 import { mealEmoji, missingValues } from '@/features/nutrition/components';
 import { useDayTypes, useEntries, usePlan } from '@/features/nutrition/hooks';
+import { DayFigures } from '@/features/nutrition/journal';
 import { mealSlotLabels } from '@/features/nutrition/labels';
 import { dayTypeFor, quantityText, targetsOf } from '@/features/nutrition/model';
-import { QueryState, SportScreen } from '@/features/sport/components';
+import { QueryState } from '@/features/sport/components';
 import { useSportContext } from '@/features/sport/hooks';
 import { longDate } from '@/features/sport/labels';
 
@@ -33,7 +35,7 @@ const names: Record<BreakdownNutrient, string> = {
   fat_g: 'Lipides',
   fiber_g: 'Fibres',
 };
-const short: Record<BreakdownNutrient, string> = { energy_kcal: 'kcal', protein_g: 'P', carbs_g: 'G', fat_g: 'L', fiber_g: 'F' };
+const short: Record<BreakdownNutrient, string> = { energy_kcal: 'kcal', protein_g: 'P', fat_g: 'L', carbs_g: 'G', fiber_g: 'F' };
 const tone: Record<BreakdownNutrient, string> = {
   energy_kcal: 'bg-nutrition',
   protein_g: 'bg-macro-protein',
@@ -41,7 +43,8 @@ const tone: Record<BreakdownNutrient, string> = {
   fat_g: 'bg-macro-fat',
   fiber_g: 'bg-macro-fiber',
 };
-const MACROS: readonly BreakdownNutrient[] = ['protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'energy_kcal'];
+// Même ordre que les mini-jauges du journal.
+const MACROS: readonly BreakdownNutrient[] = ['protein_g', 'fat_g', 'carbs_g', 'fiber_g', 'energy_kcal'];
 
 const unit = (k: BreakdownNutrient) => (k === 'energy_kcal' ? 'kcal' : 'g');
 const fmt = (v: number | null, k: BreakdownNutrient) =>
@@ -75,37 +78,66 @@ export default function MacroReviewScreen() {
       void dayTypes.refetch();
     },
   };
+  const router = useRouter();
+  const meals = sortedMeals(entries.data ?? []);
+  const [picked, setMeal] = useState<string | null>(p.meal ?? null);
+  const meal = picked && meals.some(([k]) => k === picked) ? picked : null;
   const label = longDate(date);
+  // En-tête « Immersif » comme le journal (demande de Remi du 12/12/2026) : retour, titre, puis
+  // les repas du jour en pastilles sur le dégradé.
   return (
-    <SportScreen
-      title="Bilan des macros"
-      intro={`${date === ctx.today ? 'Aujourd’hui, ' : ''}${label}. Touche un repas pour voir ses chiffres.`}
+    <HeroScreen
+      kicker={date === ctx.today ? 'Bilan du jour' : `Bilan du ${label}`}
+      title="Macros"
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/nutrition'))}
+      hero={
+        meals.length ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-s8">
+            <HeroPill label="Journée" a11y="Bilan de la journée" selected={meal === null} onPress={() => setMeal(null)} />
+            {meals.map(([k, m]) => (
+              <HeroPill
+                key={k}
+                label={`${mealEmoji[m.slot]} ${mealTitle(m)}`}
+                a11y={`Bilan du ${mealTitle(m).toLowerCase()}`}
+                selected={meal === k}
+                onPress={() => setMeal(k)}
+              />
+            ))}
+          </ScrollView>
+        ) : null
+      }
     >
       <QueryState query={query} label="ton bilan du jour">
-        {(d) => <Content date={date} initialMeal={p.meal ?? null} {...d} />}
+        {(d) => <Content date={date} meal={meal} meals={meals} onMeal={setMeal} {...d} />}
       </QueryState>
-    </SportScreen>
+    </HeroScreen>
+  );
+}
+
+function sortedMeals(entries: readonly FoodEntryRow[]) {
+  return [...mealsOf(entries)].sort(
+    ([, a], [, b]) => MEAL_SLOT_ORDER.indexOf(a.slot) - MEAL_SLOT_ORDER.indexOf(b.slot) || (a.label ?? '').localeCompare(b.label ?? ''),
   );
 }
 
 function Content({
   date,
-  initialMeal,
+  meal,
+  meals,
+  onMeal: setMeal,
   entries,
   dayTypeId,
   dayTypes,
 }: {
   date: string;
-  initialMeal: string | null;
+  meal: string | null;
+  meals: ReturnType<typeof sortedMeals>;
+  onMeal: (k: string | null) => void;
   entries: FoodEntryRow[];
   dayTypeId: string | null;
   dayTypes: DayTypeRow[];
 }) {
   const router = useRouter();
-  const meals = [...mealsOf(entries)].sort(
-    ([, a], [, b]) => MEAL_SLOT_ORDER.indexOf(a.slot) - MEAL_SLOT_ORDER.indexOf(b.slot) || (a.label ?? '').localeCompare(b.label ?? ''),
-  );
-  const [meal, setMeal] = useState<string | null>(initialMeal && meals.some(([k]) => k === initialMeal) ? initialMeal : null);
   const [macro, setMacro] = useState<BreakdownNutrient>('protein_g');
   const { type } = dayTypeFor(dayTypeId, dayTypes);
   const dayTargets = targetsOf(type);
@@ -124,36 +156,28 @@ function Content({
 
   return (
     <>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-s8 pr-s16">
-        <ChoiceChip label="Journée" selected={meal === null} onPress={() => setMeal(null)} />
-        {meals.map(([k, m]) => (
-          <ChoiceChip key={k} label={mealTitle(m)} selected={meal === k} onPress={() => setMeal(k)} />
-        ))}
-      </ScrollView>
-
       <Card className="gap-s12">
         <View className="flex-row items-center justify-between gap-s8">
           <Text variant="heading">{current ? mealTitle(current) : 'Chiffres du jour'}</Text>
-          {targets ? <Text variant="caption">noté / objectif</Text> : null}
         </View>
-        <View className="flex-row flex-wrap gap-s8">
-          {MACROS.map((k) => (
-            <Figure key={k} k={k} totals={totals} targets={targets} />
-          ))}
-        </View>
+        <DayFigures
+          progress={progressAgainstTargets(totals, targets)}
+          consumedKcal={totals.energy_kcal ?? 0}
+          consumedLabel={current ? 'Notées' : 'Consommées'}
+        />
         {shares ? (
           <View className="gap-s4">
             <View
-              className="h-[8px] flex-row overflow-hidden rounded-pill bg-surface-2"
-              accessibilityLabel={`Énergie : protéines ${pct(shares.protein_g)}, glucides ${pct(shares.carbs_g)}, lipides ${pct(shares.fat_g)}`}
+              className="h-[6px] flex-row overflow-hidden rounded-pill bg-surface-2"
+              accessibilityLabel={`Énergie : protéines ${pct(shares.protein_g)}, lipides ${pct(shares.fat_g)}, glucides ${pct(shares.carbs_g)}`}
             >
               <View className="bg-macro-protein" style={{ width: `${shares.protein_g * 100}%` }} />
-              <View className="bg-macro-carbs" style={{ width: `${shares.carbs_g * 100}%` }} />
               <View className="bg-macro-fat" style={{ width: `${shares.fat_g * 100}%` }} />
+              <View className="bg-macro-carbs" style={{ width: `${shares.carbs_g * 100}%` }} />
             </View>
             <Text variant="caption">
-              Part de l’énergie : protéines {pct(shares.protein_g)} · glucides {pct(shares.carbs_g)} · lipides{' '}
-              {pct(shares.fat_g)}
+              Part de l’énergie : protéines {pct(shares.protein_g)} · lipides {pct(shares.fat_g)} · glucides{' '}
+              {pct(shares.carbs_g)}
             </Text>
           </View>
         ) : null}
@@ -167,7 +191,7 @@ function Content({
           <Text variant="heading">Par repas</Text>
           <View className="flex-row items-center gap-s4 px-s4">
             <View className="flex-1" />
-            {(['energy_kcal', 'protein_g', 'carbs_g', 'fat_g'] as const).map((k) => (
+            {(['energy_kcal', 'protein_g', 'fat_g', 'carbs_g'] as const).map((k) => (
               <Text key={k} variant="caption" className="w-[40px] text-right">
                 {short[k]}
               </Text>
@@ -190,7 +214,7 @@ function Content({
                 <Text variant="body" numberOfLines={1} className="flex-1">
                   {mealEmoji[m.slot]} {mealTitle(m)}
                 </Text>
-                {(['energy_kcal', 'protein_g', 'carbs_g', 'fat_g'] as const).map((n) => (
+                {(['energy_kcal', 'protein_g', 'fat_g', 'carbs_g'] as const).map((n) => (
                   <Text key={n} variant="label" className="w-[40px] text-right">
                     {fmt(t[n], n)}
                   </Text>
@@ -237,7 +261,7 @@ function Content({
                         {pct(share)}
                       </Text>
                     </View>
-                    <View className="ml-[26px] h-[5px] overflow-hidden rounded-pill bg-surface-2">
+                    <View className="ml-[26px] h-[6px] overflow-hidden rounded-pill bg-surface-2">
                       <View className={`h-full rounded-pill ${tone[macro]}`} style={{ width: `${Math.max(2, share * 100)}%` }} />
                     </View>
                   </View>
@@ -277,29 +301,5 @@ function Content({
         {type ? <ProvenanceBadge kind="declared" source={`objectifs : ${type.name}`} /> : null}
       </View>
     </>
-  );
-}
-
-/** Chiffre d'une macro : noté, objectif et barre (couleur de la macro). */
-function Figure({ k, totals, targets }: { k: BreakdownNutrient; totals: NutrientTotals; targets: DayTargets | null }) {
-  const v = totals[k];
-  const t = targets?.[k] ?? null;
-  return (
-    <View
-      accessible
-      accessibilityLabel={`${names[k]} : ${fmt(v, k)} ${unit(k) === 'kcal' ? 'kilocalories' : 'grammes'}${t ? ` sur ${fmt(t, k)}` : ''}`}
-      className="min-w-[96px] flex-1 gap-s4 rounded-control bg-surface-2 p-s8"
-    >
-      <Text variant="caption">{names[k]}</Text>
-      <Text variant="heading">
-        {fmt(v, k)}
-        <Text variant="caption">{t ? ` / ${fmt(t, k)}` : ''} {unit(k)}</Text>
-      </Text>
-      {t ? (
-        <View className="h-[5px] overflow-hidden rounded-pill bg-surface">
-          <View className={`h-full rounded-pill ${tone[k]}`} style={{ width: `${Math.min(1, (v ?? 0) / t) * 100}%` }} />
-        </View>
-      ) : null}
-    </View>
   );
 }

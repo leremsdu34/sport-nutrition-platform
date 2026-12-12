@@ -21,6 +21,7 @@ export default function NutritionLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="macros" options={{ headerShown: false }} />
     </Stack>
   );
 }
