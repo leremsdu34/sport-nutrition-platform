@@ -249,6 +249,8 @@ describe('résumé du matin', () => {
           status: 'planned',
           sport: 'running',
           sport_label: 'Course à pied',
+          goal: 'Endurance fondamentale · intensité 4/10',
+          notes: 'Reste  en aisance respiratoire.',
           duration_min: 75,
           distance_m: 14500,
         },
@@ -261,6 +263,8 @@ describe('résumé du matin', () => {
     expect(m.title).toBe('🔥 Journée high');
     expect(m.body.split('\n')).toEqual([
       '🏃 Course à pied · Sortie longue · 75 min · 14,5 km · 18 h',
+      '🎯 Objectif : Endurance fondamentale · intensité 4/10',
+      '📝 Reste en aisance respiratoire.',
       '💪 Forme : favorable',
       '⛅ Éclaircies, 6° → 14°, ☔ 30 %',
     ]);

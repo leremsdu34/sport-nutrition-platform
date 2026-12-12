@@ -48,6 +48,10 @@ export interface ReminderPlannedSession {
   sport?: SportType;
   /** Nom du type d'activité (« Course à pied »), affiché avant le titre de la séance. */
   sport_label?: string;
+  /** Objectifs de la séance (« Fractionné · intensité 8/10 · 6 × 800 m à 4:00/km »). */
+  goal?: string | null;
+  /** Notes de la séance (consigne du coach), raccourcies dans le résumé. */
+  notes?: string | null;
   duration_min?: number | null;
   distance_m?: number | null;
 }
@@ -150,13 +154,16 @@ export function morningSummaryTitle(dayType: ReminderDayType | undefined): strin
   return `${CARB_LEVEL_EMOJI[dayType.carb_level]} Journée ${dayType.carb_level}`;
 }
 
-/** Lignes du résumé : séances (au plus deux ; null = rappels sport coupés), forme, météo. */
+/**
+ * Lignes du résumé : séances (au plus deux, avec leurs objectifs et notes ; null = rappels sport
+ * coupés), forme, météo.
+ */
 export function morningSummaryLines(
   sessions: readonly ReminderPlannedSession[] | null,
   readiness: ReadinessLevel | null,
   weather: DailyWeather | undefined,
 ): string[] {
-  const lines = (sessions ?? []).slice(0, 2).map((p) => {
+  const lines = (sessions ?? []).slice(0, 2).flatMap((p) => {
     const km = p.distance_m ? `${Math.round(p.distance_m / 100) / 10} km`.replace('.', ',') : null;
     const details = [
       p.duration_min ? `${p.duration_min} min` : null,
@@ -165,7 +172,12 @@ export function morningSummaryLines(
     ].filter(Boolean);
     const name =
       p.sport_label && p.sport_label !== p.label ? `${p.sport_label} · ${p.label}` : p.label;
-    return `${p.sport ? SPORT_EMOJI[p.sport] : '🏅'} ${name}${details.length ? ` · ${details.join(' · ')}` : ''}`;
+    const note = p.notes?.trim().replace(/\s+/g, ' ');
+    return [
+      `${p.sport ? SPORT_EMOJI[p.sport] : '🏅'} ${name}${details.length ? ` · ${details.join(' · ')}` : ''}`,
+      p.goal ? `🎯 Objectif : ${p.goal}` : null,
+      note ? `📝 ${note.length > 90 ? `${note.slice(0, 89).trimEnd()}…` : note}` : null,
+    ].filter((l): l is string => l !== null);
   });
   if (sessions && sessions.length > 2) lines.push(`➕ ${sessions.length - 2} autre(s) séance(s)`);
   if (sessions && !sessions.length) lines.push('😴 Pas de séance prévue : place à la récupération');
