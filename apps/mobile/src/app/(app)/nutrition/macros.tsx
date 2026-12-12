@@ -11,7 +11,7 @@ import {
   nutrientBreakdown,
   type BreakdownNutrient,
 } from '@tandem/nutrition-engine';
-import { Card, ChoiceChip, EmptyState, macros as macroColors, ProvenanceBadge, semantic, Text } from '@tandem/ui';
+import { Card, EmptyState, macros as macroColors, ProvenanceBadge, semantic, Text } from '@tandem/ui';
 import Svg, { Circle } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -44,8 +44,6 @@ const tone: Record<BreakdownNutrient, string> = {
   fat_g: 'bg-macro-fat',
   fiber_g: 'bg-macro-fiber',
 };
-// Même ordre que les mini-jauges du journal.
-const MACROS: readonly BreakdownNutrient[] = ['protein_g', 'fat_g', 'carbs_g', 'fiber_g', 'energy_kcal'];
 
 const unit = (k: BreakdownNutrient) => (k === 'energy_kcal' ? 'kcal' : 'g');
 const fmt = (v: number | null, k: BreakdownNutrient) =>
@@ -161,10 +159,22 @@ function Content({
         <View className="flex-row items-center justify-between gap-s8">
           <Text variant="heading">{current ? mealTitle(current) : 'Chiffres du jour'}</Text>
         </View>
-        <EnergyLine value={totals.energy_kcal} target={targets?.energy_kcal ?? null} />
+        <EnergyLine
+          value={totals.energy_kcal}
+          target={targets?.energy_kcal ?? null}
+          selected={macro === 'energy_kcal'}
+          onPress={() => setMacro('energy_kcal')}
+        />
         <View className="flex-row justify-between">
           {(['protein_g', 'fat_g', 'carbs_g', 'fiber_g'] as const).map((k) => (
-            <MacroDonut key={k} k={k} value={totals[k]} target={targets?.[k] ?? null} />
+            <MacroDonut
+              key={k}
+              k={k}
+              value={totals[k]}
+              target={targets?.[k] ?? null}
+              selected={macro === k}
+              onPress={() => setMacro(k)}
+            />
           ))}
         </View>
         {shares ? (
@@ -228,22 +238,20 @@ function Content({
       ) : null}
 
       <Card className="gap-s12">
-        <Text variant="heading">Aliments par macro</Text>
-        <View className="flex-row flex-wrap gap-s8">
-          {MACROS.map((k) => (
-            <ChoiceChip key={k} label={names[k]} selected={macro === k} onPress={() => setMacro(k)} />
-          ))}
+        {/* Le nutriment se choisit en touchant son cercle (ou l'énergie) en haut : plus de cases (Remi, 12/12/2026). */}
+        <View className="flex-row items-center gap-s8">
+          <View className={`h-[10px] w-[10px] rounded-pill ${tone[macro]}`} />
+          <Text variant="heading" className="flex-1">
+            Aliments · {names[macro]}
+          </Text>
         </View>
         {selected ? (
           <>
-            <Text variant="label">
-              {names[macro]} : {fmt(selected.total, macro)} {unit(macro)}
-              {targets?.[macro] ? ` sur ${fmt(targets[macro], macro)} ${unit(macro)}` : ''}
-            </Text>
+            <GoalLine k={macro} total={selected.total} target={targets?.[macro] ?? null} />
             {selected.items.length ? (
               <View className="gap-s12">
                 {selected.items.map(({ entry: e, value, share }, i) => (
-                  <View key={e.id} className="gap-s4" accessible accessibilityLabel={`${i + 1}. ${e.name} : ${fmt(value, macro)} ${unit(macro)}, ${pct(share)}`}>
+                  <View key={`${macro}-${e.id}`} className="gap-s4" accessible accessibilityLabel={`${i + 1}. ${e.name} : ${fmt(value, macro)} ${unit(macro)}, ${pct(share)}`}>
                     <View className="flex-row items-baseline gap-s8">
                       <Text variant="caption" className="w-[18px]">
                         {i + 1}
@@ -307,12 +315,25 @@ function Content({
 }
 
 /** Énergie en une ligne : noté / objectif et barre fine (le grand anneau reste au journal). */
-function EnergyLine({ value, target }: { value: number | null; target: number | null }) {
+function EnergyLine({
+  value,
+  target,
+  selected,
+  onPress,
+}: {
+  value: number | null;
+  target: number | null;
+  selected: boolean;
+  onPress: () => void;
+}) {
   return (
-    <View
-      accessible
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
       accessibilityLabel={`Énergie : ${fmt(value, 'energy_kcal')} kilocalories${target ? ` sur ${fmt(target, 'energy_kcal')}` : ''}`}
-      className="gap-s4"
+      accessibilityHint="Classe les aliments par énergie"
+      onPress={onPress}
+      className={`gap-s4 rounded-control p-s8 active:opacity-80 ${selected ? 'bg-surface-2' : ''}`}
     >
       <View className="flex-row items-baseline gap-s4">
         <Text variant="figure" className="text-[24px] leading-[28px]">
@@ -321,7 +342,7 @@ function EnergyLine({ value, target }: { value: number | null; target: number | 
         <Text variant="caption">{target ? `/ ${fmt(target, 'energy_kcal')} kcal` : 'kcal'}</Text>
       </View>
       {target ? <ThinBar ratio={(value ?? 0) / target} /> : null}
-    </View>
+    </Pressable>
   );
 }
 
@@ -335,10 +356,14 @@ function MacroDonut({
   k,
   value,
   target,
+  selected,
+  onPress,
 }: {
   k: keyof typeof donutColor;
   value: number | null;
   target: number | null;
+  selected: boolean;
+  onPress: () => void;
 }) {
   const scheme = useThemeScheme();
   const size = 62;
@@ -347,10 +372,13 @@ function MacroDonut({
   const c = 2 * Math.PI * r;
   const ratio = target ? Math.max(0, Math.min(1, (value ?? 0) / target)) : 0;
   return (
-    <View
-      accessible
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
       accessibilityLabel={`${names[k]} : ${fmt(value, k)} grammes${target ? ` sur ${fmt(target, k)}, ${pct((value ?? 0) / target)}` : ''}`}
-      className="items-center gap-s4"
+      accessibilityHint={`Classe les aliments par ${names[k].toLowerCase()}`}
+      onPress={onPress}
+      className={`items-center gap-s4 rounded-control px-s4 py-s8 active:opacity-80 ${selected ? 'bg-surface-2' : ''}`}
     >
       <View style={{ width: size, height: size }} className="items-center justify-center">
         <Svg width={size} height={size} style={{ position: 'absolute' }}>
@@ -369,14 +397,49 @@ function MacroDonut({
             />
           ) : null}
         </Svg>
-        <Text variant="label">{fmt(value, k)}</Text>
+        <Text variant="label" className={selected ? 'text-ink' : ''}>{fmt(value, k)}</Text>
       </View>
-      <Text variant="caption" numberOfLines={1}>
+      <Text variant={selected ? 'label' : 'caption'} numberOfLines={1}>
         {names[k]}
       </Text>
       <Text variant="caption" numberOfLines={1} className="text-[11px] leading-[14px]">
         {target ? `/ ${fmt(target, k)} g` : 'g'}
       </Text>
+    </Pressable>
+  );
+}
+
+/**
+ * Ligne de l'objectif en tête du classement (demande de Remi du 12/12/2026) : objectif, noté,
+ * reste ou dépassement, et la barre à la couleur de la macro.
+ */
+function GoalLine({ k, total, target }: { k: BreakdownNutrient; total: number | null; target: number | null }) {
+  const v = total ?? 0;
+  const u = unit(k);
+  if (!target)
+    return (
+      <Text variant="caption">
+        Noté : {fmt(total, k)} {u} · pas d’objectif pour ce repas. Touche un cercle pour changer de macro.
+      </Text>
+    );
+  const rest = target - v;
+  return (
+    <View
+      accessible
+      accessibilityLabel={`Objectif ${fmt(target, k)} ${u}, noté ${fmt(v, k)}, ${rest >= 0 ? `reste ${fmt(rest, k)}` : `${fmt(-rest, k)} au-delà`}`}
+      className="gap-s4 rounded-control bg-surface-2 p-s12"
+    >
+      <View className="flex-row items-baseline justify-between gap-s8">
+        <Text variant="label">
+          Objectif {fmt(target, k)} {u}
+        </Text>
+        <Text variant="caption">
+          noté {fmt(v, k)} · {rest >= 0 ? `reste ${fmt(rest, k)}` : `+${fmt(-rest, k)}`} {u}
+        </Text>
+      </View>
+      <View className="h-[6px] overflow-hidden rounded-pill bg-surface">
+        <View className={`h-full rounded-pill ${tone[k]}`} style={{ width: `${Math.min(1, v / target) * 100}%` }} />
+      </View>
     </View>
   );
 }
