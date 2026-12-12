@@ -8,7 +8,7 @@ import { ActivityIndicator, TextInput, View } from 'react-native';
 
 import { useRevealFocusedInput } from '@/components/keyboard';
 import { TextField } from '@/components/TextField';
-import { macroLine, NutrientTable } from '@/features/nutrition/components';
+import { macroLine, missingValues, NutrientTable } from '@/features/nutrition/components';
 import {
   nutritionErrorMessage,
   useEntries,
@@ -297,6 +297,19 @@ function Editor({
           label="Retirer du journal"
           variant="outline"
           onPress={() => remove.mutate(entry.id, { onSuccess: back, onError: fail })}
+        />
+      ) : null}
+      {source.kind === 'food' && missingValues(source.food).length ? (
+        <Button
+          label="Compléter les valeurs manquantes"
+          variant="secondary"
+          size={36}
+          onPress={() =>
+            router.push({
+              pathname: '/nutrition/completer',
+              params: { foodId: source.food.id, date, ...(entry ? { entryId: entry.id } : {}) },
+            })
+          }
         />
       ) : null}
       {source.kind === 'food' ? (

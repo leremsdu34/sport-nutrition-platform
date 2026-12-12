@@ -1653,6 +1653,26 @@ function createRecoveryService(client) {
 }
 
 // packages/api-client/src/nutrition.ts
+var COMPLETABLE_NUTRIENTS = [
+  "energy_kcal",
+  "protein_g",
+  "carbs_g",
+  "sugars_g",
+  "fat_g",
+  "sat_fat_g",
+  "fiber_g",
+  "salt_g",
+  "alcohol_g"
+];
+function withCompletion(food, c) {
+  if (!c) return food;
+  const out = { ...food };
+  for (const k of COMPLETABLE_NUTRIENTS) {
+    const v = c[k];
+    if ((out[k] === null || out[k] === void 0) && v !== null && v !== void 0) out[k] = Number(v);
+  }
+  return out;
+}
 function unwrap4({ data, error }) {
   if (error) throw error;
   return data;
@@ -1676,6 +1696,14 @@ function createNutritionService(client) {
     const stale = existing.filter((e) => !keep.has(e.id)).map((e) => e.id);
     if (stale.length) await client.from(table).delete().in("id", stale).then(unwrap4);
   }
+  async function completeRows(rows) {
+    const ids = rows.filter((r) => !r.owner_user_id && COMPLETABLE_NUTRIENTS.some((k) => r[k] === null)).map((r) => r.id);
+    if (!ids.length) return rows;
+    const done = await client.from("food_item_completions").select("*").in("food_item_id", ids).then(unwrap4);
+    if (!done.length) return rows;
+    const by = new Map(done.map((c) => [c.food_item_id, c]));
+    return rows.map((r) => withCompletion(r, by.get(r.id)));
+  }
   return {
     // ---------- Référentiel et aliments personnels ----------
     async listSources() {
@@ -1683,12 +1711,37 @@ function createNutritionService(client) {
     },
     async searchFoods(query, limit = 30) {
       const q = searchQuerySchema.parse(query);
-      return await client.rpc("search_foods", { p_query: q, p_limit: limit }).then(unwrap4);
+      const rows = await client.rpc("search_foods", { p_query: q, p_limit: limit }).then(unwrap4);
+      return completeRows(rows);
     },
     async getFoods(ids) {
       const list = uniq(ids);
       if (!list.length) return [];
-      return await client.from("food_items").select("*").in("id", list).then(unwrap4);
+      const rows = await client.from("food_items").select("*").in("id", list).then(unwrap4);
+      return completeRows(rows);
+    },
+    /**
+     * Complète les valeurs manquantes d'un aliment, gardées pour les prochaines fois (demande de
+     * Remi du 12/12/2026) : un aliment personnel (créé, scanné, estimé) est modifié ; un aliment du
+     * référentiel reçoit une complétion propre à l'utilisateur. Seules les valeurs inconnues sont
+     * prises en compte. Renvoie l'aliment complété.
+     */
+    async completeFood(food, values) {
+      const missing = Object.fromEntries(
+        COMPLETABLE_NUTRIENTS.flatMap(
+          (k) => (food[k] === null || food[k] === void 0) && values[k] !== void 0 ? [[k, values[k]]] : []
+        )
+      );
+      if (!Object.keys(missing).length) return food;
+      if (food.owner_user_id) {
+        return await client.from("food_items").update(missing).eq("id", food.id).select("*").single().then(unwrap4);
+      }
+      const previous = await client.from("food_item_completions").select("*").eq("food_item_id", food.id).maybeSingle().then(unwrap4);
+      const keep = Object.fromEntries(
+        COMPLETABLE_NUTRIENTS.flatMap((k) => previous?.[k] != null ? [[k, Number(previous[k])]] : [])
+      );
+      const row = await client.from("food_item_completions").upsert({ food_item_id: food.id, ...keep, ...missing }, { onConflict: "user_id,food_item_id" }).select("*").single().then(unwrap4);
+      return withCompletion(food, row);
     },
     /** Produit déjà enregistré par l'utilisateur pour ce code-barres (évite un nouvel appel externe). */
     async findOwnByBarcode(barcode) {
@@ -1758,6 +1811,10 @@ function createNutritionService(client) {
     // ---------- Journal ----------
     async listEntries(from, to) {
       return await client.from("food_entries").select("*").gte("local_date", from).lte("local_date", to).order("local_date").order("created_at").then(unwrap4);
+    },
+    /** Saisies d'un aliment dont au moins une valeur principale est inconnue (à compléter). */
+    async listIncompleteEntriesOf(foodItemId) {
+      return await client.from("food_entries").select("*").eq("food_item_id", foodItemId).or(COMPLETABLE_NUTRIENTS.map((k) => `${k}.is.null`).join(",")).order("local_date", { ascending: false }).limit(200).then(unwrap4);
     },
     async addEntries(inputs) {
       if (!inputs.length) return [];

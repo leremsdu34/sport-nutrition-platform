@@ -3,6 +3,7 @@ import {
   NUTRIENT_LABELS,
   NUTRIENT_UNITS,
   type FoodSourceCode,
+  type MealSlot,
   type NutrientValues,
 } from '@tandem/domain';
 import {
@@ -302,15 +303,15 @@ export function missingValues(v: Partial<Record<MainNutrient, number | null>>): 
 
 /**
  * Les totaux affichent la somme des valeurs connues, sans « ≥ ». Les aliments dont une valeur
- * manque sont nommés ici, par nutriment, pour être complétés (touche l'aliment, puis
- * « Modifier les valeurs »).
+ * manque sont nommés ici, par nutriment ; « Compléter » ouvre la saisie des valeurs manquantes,
+ * gardées pour les prochaines fois.
  */
 export function MissingValuesNote({
   items,
   onOpen,
 }: {
   items: readonly { key: string; name: string; missing: readonly string[] }[];
-  /** Ouvre la saisie (puis « Modifier les valeurs ») pour compléter l'aliment. */
+  /** Ouvre la saisie des valeurs manquantes de l'aliment. */
   onOpen?: (key: string) => void;
 }) {
   const byKey = Object.keys(missingLabel)
@@ -528,4 +529,28 @@ export function MealGauges({ progress }: { progress: readonly TargetProgress[] }
 export function LevelChip({ level }: { level: string | null }) {
   if (!level) return null;
   return <Chip label={level.toUpperCase()} variant="nutrition" />;
+}
+
+/** Pictogramme d'un repas (direction « Immersif », choix de Remi du 09/12/2026). */
+export const mealEmoji: Record<MealSlot, string> = {
+  breakfast: '🥣',
+  lunch: '🍽️',
+  snack: '🍎',
+  pre_workout: '⚡',
+  post_workout: '💪',
+  dinner: '🌙',
+  custom: '🍴',
+};
+
+export function MealIcon({ slot, size = 44 }: { slot: MealSlot; size?: number }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="items-center justify-center rounded-[14px] bg-surface-2"
+      style={{ width: size, height: size }}
+    >
+      <Text style={{ fontSize: size / 2, lineHeight: size * 0.64 }}>{mealEmoji[slot]}</Text>
+    </View>
+  );
 }
