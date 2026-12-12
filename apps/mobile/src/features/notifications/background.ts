@@ -15,15 +15,20 @@ export const REMINDERS_REFRESH_TASK = 'tandem.reminders.refresh';
 const MINIMUM_INTERVAL_MIN = 180;
 
 if (remindersSupported) {
-  TaskManager.defineTask(REMINDERS_REFRESH_TASK, async () => {
-    try {
-      const session = supabase ? (await supabase.auth.getSession()).data.session : null;
-      if (supabase && session) await syncReminders(supabase, session.user.id);
-      return BackgroundTask.BackgroundTaskResult.Success;
-    } catch {
-      return BackgroundTask.BackgroundTaskResult.Failed;
-    }
-  });
+  // Jamais d'erreur au chargement : ce module est importé par la mise en page racine.
+  try {
+    TaskManager.defineTask(REMINDERS_REFRESH_TASK, async () => {
+      try {
+        const session = supabase ? (await supabase.auth.getSession()).data.session : null;
+        if (supabase && session) await syncReminders(supabase, session.user.id);
+        return BackgroundTask.BackgroundTaskResult.Success;
+      } catch {
+        return BackgroundTask.BackgroundTaskResult.Failed;
+      }
+    });
+  } catch (e) {
+    console.warn('[Tandem] tâche de fond des rappels indisponible', e);
+  }
 }
 
 /** Inscrit la tâche une fois (elle survit aux redémarrages de l'app). */
