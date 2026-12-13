@@ -307,12 +307,18 @@ export function DayBriefCard({
 
   return (
     <Card variant={variant} className="gap-s12 md:flex-1">
-      {/* En-tête « Immersif » : pastille en dégradé, titre et domaine (09/12/2026). */}
+      {/* En-tête sur le modèle des cartes Sport, Nutrition et Suivi poids de l'accueil
+          (demande de Remi du 13/12/2026) : pastille, « Aujourd'hui », titre et domaine. */}
       <View className="flex-row items-center gap-s12">
-        <GradientBadge name={style.gradient} icon={style.icon} size={44} />
-        <Text variant="card-title" accessibilityRole="header" className="flex-1">
-          {sectionLabels[section]}
-        </Text>
+        <GradientBadge name={style.gradient} icon={style.icon} size={52} />
+        <View className="flex-1">
+          <Text variant="caption" className="text-[13.5px]">
+            Aujourd’hui
+          </Text>
+          <Text className="font-extrabold text-[18px] leading-[23px]" accessibilityRole="header">
+            {sectionLabels[section]}
+          </Text>
+        </View>
         {style.chip}
       </View>
       {body}
