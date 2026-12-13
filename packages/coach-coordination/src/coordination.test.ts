@@ -259,6 +259,6 @@ describe('proposition du coach sportif ↔ plan nutritionnel', () => {
     expect(check.computed.checks).toContain(
       'Comparée à ton plan nutritionnel (types de journée déjà prévus).',
     );
-    expect(check.algorithms).toEqual(['coach.training_validation@1.2.0']);
+    expect(check.algorithms).toEqual(['coach.training_validation@1.3.0']);
   });
 });

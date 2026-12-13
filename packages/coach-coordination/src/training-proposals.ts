@@ -51,7 +51,7 @@ import type { ProposalCheck } from './nutrition-proposals';
  */
 export const TRAINING_VALIDATION_ALGORITHM = {
   id: 'coach.training_validation',
-  version: '1.2.0',
+  version: '1.3.0',
 } as const;
 
 export const TRAINING_RULES = {
@@ -59,10 +59,10 @@ export const TRAINING_RULES = {
   maxDaysAhead: 84,
   /** Effort considéré comme intense (échelle CR-10). */
   hardRpe: 7,
-  /** Jours où l'état « à ménager » interdit une séance intense. */
+  /** Jours où l'état « à ménager » déconseille une séance intense (avertissement, jamais un refus). */
   easeDays: 2,
-  /** Marge au-delà du seuil de variation hebdomadaire de l'utilisateur avant le refus. */
-  refuseMargin: 0.2,
+  /** Marge au-delà du seuil de variation hebdomadaire avant l'avertissement de hausse brutale. */
+  strongWarningMargin: 0.2,
   /** Au-delà, la confirmation est explicite (bloc ou grosse réorganisation). */
   maxSimpleOperations: 3,
   /** Semaines d'historique minimales pour comparer une charge prévue. */
@@ -503,9 +503,11 @@ export function validateTrainingChange(
     for (const w of weeks) {
       if (w.after <= w.before) continue;
       const ratio = w.after / recent;
-      if (ratio > params.weeklyChange + TRAINING_RULES.refuseMargin) {
-        errors.push(
-          `Semaine du ${w.week_start} : charge prévue ${w.after}, soit ${Math.round(ratio * 100)} % de ta charge récente (${recent}). Au-delà de ${Math.round((params.weeklyChange + TRAINING_RULES.refuseMargin) * 100)} %, la hausse est trop brutale : réduis la durée, l'effort ou le nombre de séances.`,
+      // La charge ne bloque jamais une proposition (demande de l'utilisateur) : elle est
+      // programmée telle quelle, avec un avertissement sur la carte.
+      if (ratio > params.weeklyChange + TRAINING_RULES.strongWarningMargin) {
+        warnings.push(
+          `Semaine du ${w.week_start} : charge prévue ${w.after}, soit ${Math.round(ratio * 100)} % de ta charge récente (${recent}). Au-delà de ${Math.round((params.weeklyChange + TRAINING_RULES.strongWarningMargin) * 100)} %, la hausse est brutale : surveille ta récupération (sommeil, FC de repos) et allège une séance si la fatigue s'installe.`,
         );
       } else if (ratio > params.weeklyChange) {
         warnings.push(
@@ -532,8 +534,8 @@ export function validateTrainingChange(
   if (level === 'ease') {
     const bad = changed.filter((s) => soon(s.scheduled_on, TRAINING_RULES.easeDays) && hard(s));
     if (bad.length) {
-      errors.push(
-        `Ton état du jour est « à ménager » : pas de séance intense (effort ${TRAINING_RULES.hardRpe} ou plus) aujourd'hui ni demain. Propose une séance facile, un repos ou décale-la.`,
+      warnings.push(
+        `Ton état du jour est « à ménager » : une séance intense (effort ${TRAINING_RULES.hardRpe} ou plus) aujourd'hui ou demain est risquée. Garde-la si tu te sens bien, sinon allège-la ou décale-la.`,
       );
     }
   } else if (level === 'watch' && changed.some((s) => soon(s.scheduled_on, 2) && hard(s))) {
