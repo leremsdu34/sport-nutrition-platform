@@ -37,7 +37,9 @@ import { useSessionStore } from '@/lib/session';
  * reçue de Health Connect (sinon à la demande). Les trois cartes de l'Accueil en affichent
  * chacune une partie : aucune nouvelle demande au coach, ni à l'ouverture ni quand des
  * données arrivent. « Refaire le bilan » en demande une nouvelle version (deux au plus par
- * jour, contrôlé aussi par le serveur). Les demandes partent avec le jeton de l'utilisateur :
+ * jour, contrôlé aussi par le serveur). Depuis le 13/12/2026, chaque carte peut aussi relancer
+ * sa seule partie (brief form, training ou nutrition) : la version la plus récente s'affiche.
+ * Les demandes partent avec le jeton de l'utilisateur :
  * RLS, consentement IA et limites du coach s'appliquent.
  */
 
@@ -238,17 +240,28 @@ export function DayBriefCard({
   children?: ReactNode;
 }) {
   const day = useDayBrief();
+  const briefs = useDailyBriefs();
   const allowed = useBriefsAllowed();
   const generate = useGenerateBrief();
   const running = useBriefRun((st) => st.running);
-  const failure = useBriefRun((st) => st.failed.day);
-  const { message, sections, brief: b } = day;
-  const busy = running === 'day';
+  const failed = useBriefRun((st) => st.failed);
   const style = SECTION_STYLE[section];
-  const text = sections?.[section] ?? '';
+  // Bilan propre à la carte (lancé depuis la carte, demande de Remi du 13/12/2026) : il
+  // remplace la partie du bilan du jour quand il est plus récent.
+  const own = briefs.data?.find((x) => x.brief === section);
+  const ownMessage = own?.message?.status === 'complete' ? own.message : null;
+  const showOwn =
+    ownMessage !== null && (!day.message || ownMessage.created_at > day.message.created_at);
+  const message = showOwn ? ownMessage : day.message;
+  const shown = showOwn ? own : day.brief;
+  const shownCoach = showOwn ? COACH_BRIEF_COACH[section] : 'global';
+  const text = showOwn ? (ownMessage?.content ?? '') : (day.sections?.[section] ?? '');
+  const busy = running === section || running === 'day';
+  const failure = failed[section] ?? failed.day;
+  const isPending = day.isPending || briefs.isPending;
 
   let body: ReactNode;
-  if (allowed.pending || day.isPending) {
+  if (allowed.pending || isPending) {
     body = <ActivityIndicator accessibilityLabel={`Chargement : ${sectionLabels[section]}`} />;
   } else if (!allowed.consent) {
     body = (
@@ -272,9 +285,9 @@ export function DayBriefCard({
   } else if (message) {
     body = (
       <>
-        {verdict && sections?.intro ? (
+        {verdict && !showOwn && day.sections?.intro ? (
           <Text variant="body" className="font-semibold">
-            {plainBrief(sections.intro)}
+            {plainBrief(day.sections.intro)}
           </Text>
         ) : null}
         {text ? (
@@ -288,7 +301,7 @@ export function DayBriefCard({
     body = (
       <View className="flex-row items-center gap-s8">
         <ActivityIndicator accessibilityLabel="Bilan du jour en préparation" />
-        <Text variant="secondary">Ton coach prépare ton bilan du jour…</Text>
+        <Text variant="secondary">Ton coach prépare ce bilan…</Text>
       </View>
     );
   } else if (failure) {
@@ -302,7 +315,7 @@ export function DayBriefCard({
     );
   }
 
-  const atLimit = (b?.versions ?? 0) >= briefMaxPerDay('day');
+  const atLimit = (own?.versions ?? 0) >= briefMaxPerDay(section);
   const othersRunning = running !== null && !busy;
 
   return (
@@ -325,7 +338,7 @@ export function DayBriefCard({
       {message && busy ? (
         <View className="flex-row items-center gap-s8">
           <ActivityIndicator accessibilityLabel="Nouveau bilan en cours" />
-          <Text variant="caption">Ton coach refait ton bilan avec tes dernières données…</Text>
+          <Text variant="caption">Ton coach refait ce bilan avec tes dernières données…</Text>
         </View>
       ) : null}
       {children}
@@ -333,14 +346,14 @@ export function DayBriefCard({
         <View className="flex-row flex-wrap items-center gap-s8">
           <ProvenanceBadge
             kind="computed"
-            source={`bilan du jour · coach IA · ${updatedAt(message.created_at)}`}
+            source={`${showOwn ? 'bilan' : 'bilan du jour'} · coach IA · ${updatedAt(message.created_at)}`}
           />
         </View>
       ) : null}
       {allowed.consent ? (
         <View className="gap-s4">
           <View className="flex-row flex-wrap gap-s8">
-            {b ? (
+            {shown ? (
               <Button
                 label="En parler"
                 variant={section === 'nutrition' ? 'nutrition' : 'sport'}
@@ -348,25 +361,25 @@ export function DayBriefCard({
                 onPress={() =>
                   router.push({
                     pathname: '/coach',
-                    params: { coach: 'global', conversation: b.conversation.id },
+                    params: { coach: shownCoach, conversation: shown.conversation.id },
                   })
                 }
               />
             ) : null}
             <Button
               label={
-                failure && !message ? 'Réessayer' : message ? 'Refaire le bilan' : 'Faire le bilan'
+                failure && !message ? 'Réessayer' : message ? 'Refaire ce bilan' : 'Faire ce bilan'
               }
               variant="outline"
               size={36}
-              loading={busy}
               disabled={atLimit || othersRunning}
-              accessibilityHint="Ton coach refait ton bilan du jour avec tes dernières données."
-              onPress={() => void generate('day')}
+              accessibilityHint={`Ton coach refait seulement la partie ${sectionLabels[section].toLowerCase()} avec tes dernières données.`}
+              loading={running === section}
+              onPress={() => void generate(section)}
             />
           </View>
           {atLimit ? (
-            <Text variant="caption">Bilans du jour épuisés : nouveau bilan demain.</Text>
+            <Text variant="caption">Bilans épuisés pour aujourd’hui : nouveau bilan demain.</Text>
           ) : othersRunning ? (
             <Text variant="caption">Une autre analyse est en cours, réessaie juste après.</Text>
           ) : null}
