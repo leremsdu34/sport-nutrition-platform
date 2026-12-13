@@ -1,10 +1,9 @@
 import { addDays } from '@tandem/domain';
-import { Card, Icon, Text, semantic } from '@tandem/ui';
+import { Card, Chip, Icon, Text, semantic } from '@tandem/ui';
 import { useRouter } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
-import { GradientFill } from '@/components/Gradient';
-import { onHero } from '@/components/HeroScreen';
+import { GradientBadge } from '@/components/Gradient';
 import { useBodyGoal } from '@/features/body/hooks';
 import { weightText } from '@/features/body/labels';
 import { useProfile } from '@/features/profile/hooks';
@@ -16,14 +15,14 @@ import { longDate } from '@/features/sport/labels';
 import { bmiCategory, bodySeries, type BodyStat } from './body';
 import { PointsChart } from './charts';
 import { useBodyOverview } from './hooks';
-import { EmojiBadge } from './sections';
 
 const CHART_DAYS = 91;
 
 /**
- * Carte « Suivi poids » de l'accueil (maquette validée par Remi le 12/12/2026) : poids en grand
- * sur le dégradé avec sa courbe par points (masquable dans la roue crantée de l'accueil), puis
- * IMC, masse musculaire et masse grasse en ligne. Un appui ouvre le suivi du corps dans
+ * Carte « Suivi poids » de l'accueil, harmonisée avec les cartes Sport et Nutrition (13/12/2026) :
+ * en-tête « Aujourd'hui » avec la tendance (stable, en baisse, en hausse), poids et écart sur
+ * 3 mois, cases IMC / muscle / gras, puis la courbe par points (masquable dans la roue crantée
+ * de l'accueil). Un appui ouvre le suivi du corps dans
  * Progression.
  */
 export function HomeBodyCard() {
@@ -46,7 +45,7 @@ export function HomeBodyCard() {
         className="active:opacity-80"
       >
         <Card className="flex-row items-center gap-s12">
-          <EmojiBadge gradient="sky" emoji="⚖️" size={40} />
+          <GradientBadge name="hero" icon="balance" size={52} />
           <View className="flex-1">
             <Text variant="card-title">Suivi poids</Text>
             <Text variant="caption">Ajoute une pesée pour suivre ton poids ici.</Text>
@@ -62,68 +61,50 @@ export function HomeBodyCard() {
   );
   const firstW = weights[0];
   const change = firstW && weights.length > 1 ? (s.weight.value as number) - firstW.value : null;
-  const date = s.weight.date ? longDate(s.weight.date) : null;
+  // Sans le jour de la semaine, pour tenir sur une ligne.
+  const date = s.weight.date ? longDate(s.weight.date).replace(/^\S+ /, '') : null;
+
+  const trend =
+    change == null ? null : Math.abs(change) < STABLE_KG ? 'stable' : change < 0 ? 'down' : 'up';
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Suivi poids : ouvrir le suivi détaillé dans Progression"
       onPress={open}
-      className="active:opacity-90"
+      className="active:opacity-80"
     >
-      <Card className="gap-s12 p-s16">
+      <Card className="gap-s12">
+        {/* En-tête sur le modèle des cartes Sport et Nutrition (demande de Remi du 13/12/2026). */}
         <View className="flex-row items-center gap-s12">
-          <EmojiBadge gradient="sky" emoji="⚖️" size={36} />
+          <GradientBadge name="hero" icon="balance" size={52} />
           <View className="flex-1">
-            <Text variant="card-title" accessibilityRole="header">
+            <Text variant="caption" className="text-[13.5px]">
+              Aujourd’hui
+            </Text>
+            <Text className="font-extrabold text-[18px] leading-[23px]" accessibilityRole="header">
               Suivi poids
             </Text>
-            {date ? <Text variant="caption">Pesée du {date}</Text> : null}
-          </View>
-          <Icon name="chevron" size={18} color={semantic['ink-2'][scheme]} />
-        </View>
-
-        <View className="relative gap-s8 overflow-hidden rounded-[18px] p-s12">
-          <GradientFill name="hero" radius={18} />
-          <View className="flex-row items-start justify-between gap-s8">
-            <View>
-              <Text
-                className="font-semibold text-[12px] leading-[15px] tracking-[0.4px]"
-                style={{ color: onHero, opacity: 0.9 }}
-              >
-                POIDS
+            {date ? (
+              <Text variant="caption" className="text-[13.5px]" numberOfLines={1}>
+                Pesée du {date}
               </Text>
-              <Text className="font-display text-[30px] leading-[36px]" style={{ color: onHero }}>
-                {weightText(s.weight.value as number, ctx.units)}
-              </Text>
-            </View>
-            {change != null ? (
-              <View
-                className="mt-s8 rounded-pill px-s12 py-[3px]"
-                style={{ backgroundColor: `${onHero}38` }}
-              >
-                <Text className="font-bold text-[12px] leading-[16px]" style={{ color: onHero }}>
-                  {change < 0 ? '↘ −' : change > 0 ? '↗ +' : '→ '}
-                  {weightText(Math.abs(change), ctx.units)} en 3 mois
-                </Text>
-              </View>
             ) : null}
           </View>
-          {showChart && weights.length > 0 ? (
-            <View className="rounded-[14px] bg-surface px-s4 pt-s8">
-              <PointsChart
-                points={weights}
-                format={(v) => fr(v, 1)}
-                label="Poids des 3 derniers mois"
-                target={goal.data?.target_weight_kg ?? null}
-                targetLabel={
-                  goal.data?.target_weight_kg != null
-                    ? `cible ${weightText(goal.data.target_weight_kg, ctx.units)}`
-                    : undefined
-                }
-                height={160}
-                showTrend={prefs?.weight_trend ?? false}
-              />
+          {trend ? <Chip label={trendLabels[trend]} variant="accent" /> : null}
+        </View>
+
+        <View className="flex-row items-end justify-between gap-s8">
+          <Text className="font-display text-[30px] leading-[36px]">
+            {weightText(s.weight.value as number, ctx.units)}
+          </Text>
+          {change != null ? (
+            <View className="mb-s4 items-end">
+              <Text className="font-extrabold text-[16px] leading-[20px]">
+                {change < 0 ? '−' : change > 0 ? '+' : ''}
+                {weightText(Math.abs(change), ctx.units)}
+              </Text>
+              <Text variant="label">en 3 mois</Text>
             </View>
           ) : null}
         </View>
@@ -146,10 +127,30 @@ export function HomeBodyCard() {
             delta={deltaOf(s.fat)}
           />
         </View>
+
+        {showChart && weights.length > 0 ? (
+          <PointsChart
+            points={weights}
+            format={(v) => fr(v, 1)}
+            label="Poids des 3 derniers mois"
+            target={goal.data?.target_weight_kg ?? null}
+            targetLabel={
+              goal.data?.target_weight_kg != null
+                ? `cible ${weightText(goal.data.target_weight_kg, ctx.units)}`
+                : undefined
+            }
+            height={160}
+            showTrend={prefs?.weight_trend ?? false}
+          />
+        ) : null}
       </Card>
     </Pressable>
   );
 }
+
+/** Écart sur 3 mois sous lequel le poids est dit stable. */
+const STABLE_KG = 0.5;
+const trendLabels = { stable: 'Stable', down: 'En baisse', up: 'En hausse' } as const;
 
 const deltaOf = (s: BodyStat) =>
   s.delta == null || s.delta === 0 ? null : `${s.delta > 0 ? '+' : '−'}${fr(Math.abs(s.delta), 1)}`;

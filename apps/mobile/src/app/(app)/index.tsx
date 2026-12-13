@@ -57,7 +57,7 @@ export default function HomeScreen() {
       {/* Bilan du jour unique (demande de Remi du 11/12/2026) : fait une fois par le coach,
           ses trois parties s'affichent ici sans nouvelle demande. Forme : sommeil et
           récupération mesurés (Health Connect) rapprochés des séances. */}
-      <DayBriefCard section="form" variant="recovery" verdict>
+      <DayBriefCard section="form" verdict>
         <FormMeasures />
       </DayBriefCard>
       <View className="gap-s12 md:flex-row">
