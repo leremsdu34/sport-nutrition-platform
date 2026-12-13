@@ -262,22 +262,26 @@ describe('changement de programme', () => {
     expect(r.errors).toHaveLength(3);
   });
 
-  it('refuse une hausse de charge brutale, signale une hausse nette', () => {
+  it('une hausse de charge brutale ne bloque jamais : avertissement seulement', () => {
     const big = validateTrainingChange(
       change({
         creates: [spec({ scheduled_on: '2026-12-03', planned_duration_min: 120, target_rpe: 7 })],
       }),
       ctx({ recentWeeklyLoad: 700 }),
     );
-    // 940 + 840 = 1780, soit 254 % de 700 : refus.
-    expect(big.ok).toBe(false);
+    // 940 + 840 = 1780, soit 254 % de 700 : programmée, avec un avertissement.
+    expect(big.ok).toBe(true);
+    if (big.ok) {
+      expect(big.computed.warnings.join(' ')).toMatch(/hausse est brutale/);
+      expect(big.payload.creates).toHaveLength(1);
+    }
     const mid = validateTrainingChange(
       change({
         creates: [spec({ scheduled_on: '2026-12-04', planned_duration_min: 30, target_rpe: 4 })],
       }),
       ctx({ recentWeeklyLoad: 800 }),
     );
-    // 940 + 120 = 1060, soit 133 % de 800 : avertissement (seuil standard 130 %, refus à 150 %).
+    // 940 + 120 = 1060, soit 133 % de 800 : avertissement (seuil standard 130 %, avertissement renforcé à 150 %).
     expect(mid.ok).toBe(true);
     if (mid.ok) expect(mid.computed.warnings.join(' ')).toMatch(/hausse nette/);
   });
@@ -299,13 +303,14 @@ describe('changement de programme', () => {
     if (r.ok) expect(r.computed.warnings.join(' ')).toMatch(/4 semaines/);
   });
 
-  it('état « à ménager » : pas de séance intense aujourd’hui ni demain', () => {
+  it('état « à ménager » : séance intense aujourd’hui ou demain acceptée avec avertissement', () => {
     const ease = ctx({ readiness: { level: 'ease', signals: [] } });
     const hard = validateTrainingChange(
       change({ creates: [spec({ scheduled_on: '2026-12-01', target_rpe: 8 })] }),
       ease,
     );
-    expect(hard.ok).toBe(false);
+    expect(hard.ok).toBe(true);
+    if (hard.ok) expect(hard.computed.warnings.join(' ')).toMatch(/à ménager/);
     const easy = validateTrainingChange(
       change({
         updates: [

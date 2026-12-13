@@ -199,7 +199,7 @@ describe('proposition de programme', () => {
     ]);
     expect(payload.creates[0]).toMatchObject({ running_type: 'easy', structure: [] });
     expect(p.computed.training?.operations.map((o) => o.op)).toEqual(['create', 'update']);
-    expect(p.algorithms).toEqual(['coach.training_validation@1.2.0']);
+    expect(p.algorithms).toEqual(['coach.training_validation@1.3.0']);
   });
 
   it('séance structurée : étapes rangées au format de l’app', async () => {
@@ -258,7 +258,7 @@ describe('proposition de programme', () => {
     });
   });
 
-  it('état « à ménager » : la séance intense de demain est refusée, avec la raison', async () => {
+  it('état « à ménager » : la séance intense de demain est proposée, avec un avertissement', async () => {
     const { tb, saved } = toolbox({ painToday: 8 });
     const out = await tb.run('propose_training_change', {
       title: 'Fractionné demain',
@@ -268,13 +268,13 @@ describe('proposition de programme', () => {
       updates: [{ ...moveFractionne, scheduled_on: '2026-12-02' }],
       cancels: [],
     });
-    expect(out.isError).toBe(true);
+    expect(out.isError).toBeFalsy();
     expect(out.content).toMatch(/à ménager/);
-    expect(saved).toHaveLength(0);
+    expect(saved).toHaveLength(1);
   });
 
-  it('hausse brutale de charge refusée', async () => {
-    const { tb } = toolbox();
+  it('hausse brutale de charge : semaine programmée, avec un avertissement', async () => {
+    const { tb, saved } = toolbox();
     const out = await tb.run('propose_training_change', {
       title: 'Grosse semaine',
       rationale: 'Plus de volume.',
@@ -290,8 +290,9 @@ describe('proposition de programme', () => {
       updates: [],
       cancels: [],
     });
-    expect(out.isError).toBe(true);
-    expect(out.content).toMatch(/trop brutale/);
+    expect(out.isError).toBeFalsy();
+    expect(out.content).toMatch(/hausse est brutale/);
+    expect(saved).toHaveLength(1);
   });
 
   it('un exercice inconnu est refusé', async () => {
