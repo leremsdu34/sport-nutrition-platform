@@ -4,6 +4,7 @@ import {
   createCoachService,
   sendCoachMessage,
   uploadCoachDocument,
+  type CoachMessageRow,
   type CoachService,
 } from '@tandem/api-client';
 import {
@@ -131,6 +132,25 @@ export interface PendingTurn {
   status: string | null;
   proposals: string[];
   error: string | null;
+  /** Messages déjà chargés au moment de l'envoi : ceux qui arrivent ensuite sont ce tour-ci. */
+  knownIds: ReadonlySet<string>;
+}
+
+/**
+ * Le message envoyé est enregistré en base dès le début du tour : dès que la conversation est
+ * rechargée (nouvelle conversation, retour dans l'appli…), il revient de la base alors que la
+ * bulle « en cours » l'affiche déjà. On repère ces échos pour ne pas afficher le message deux fois
+ * (signalé par Remi le 13/12/2026), de même pour la réponse enregistrée à la fin du tour.
+ */
+export function pendingEchoes(
+  messages: readonly CoachMessageRow[] | undefined,
+  pending: PendingTurn | null,
+): { user: boolean; reply: boolean } {
+  if (!pending || !messages) return { user: false, reply: false };
+  const fresh = messages.filter((m) => !pending.knownIds.has(m.id));
+  const user = fresh.some((m) => m.role === 'user' && m.content.trim() === pending.userText);
+  const reply = user && !pending.error && fresh.some((m) => m.role === 'assistant');
+  return { user, reply };
 }
 
 /** Conversation avec un coach : envoi, flux de la réponse, rechargement à la fin. */
@@ -153,6 +173,9 @@ export function useCoachChat(coach: CoachKind, initialConversation: string | nul
       const text = message.trim();
       if (!text || busy.current || !session) return false;
       busy.current = true;
+      const loaded = conversationId
+        ? qc.getQueryData<CoachMessageRow[]>(coachKeys.messages(conversationId))
+        : [];
       setPending({
         userText: text,
         documents: documents.map((d) => d.name),
@@ -160,6 +183,7 @@ export function useCoachChat(coach: CoachKind, initialConversation: string | nul
         status: null,
         proposals: [],
         error: null,
+        knownIds: new Set((loaded ?? []).map((m) => m.id)),
       });
       let conv = conversationId;
       const update = (f: (p: PendingTurn) => PendingTurn) => setPending((p) => (p ? f(p) : p));
