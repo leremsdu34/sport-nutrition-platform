@@ -1,4 +1,5 @@
 import { dayTotals, progressAgainstTargets, type TargetProgress } from '@tandem/nutrition-engine';
+import type { CarbLevel } from '@tandem/domain';
 import { Card, Chip, Text, macros } from '@tandem/ui';
 import { Link, useRouter } from 'expo-router';
 import { Pressable, View } from 'react-native';
@@ -9,6 +10,7 @@ import { Ring } from '@/components/Ring';
 import { DayBriefCard } from '@/features/coach/dailyBriefs';
 import { CoordinationCard } from '@/features/coordination/AlertCard';
 import { useDayTypes, useEntries, usePlan } from '@/features/nutrition/hooks';
+import { carbLevelLabels, carbLevelShort } from '@/features/nutrition/labels';
 import { dayTypeFor, targetsOf } from '@/features/nutrition/model';
 import { useProfile } from '@/features/profile/hooks';
 import { HomeBodyCard } from '@/features/progression/HomeBodyCard';
@@ -21,7 +23,7 @@ import { longDate, sportLabels } from '@/features/sport/labels';
 /**
  * Accueil, direction « Immersif » (choix de Remi du 09/12/2026) : en-tête en dégradé (sans
  * pourcentage ni kcal depuis le 12/12/2026, roue crantée à gauche du « + »), puis les
- * synthèses (séance, macros, corps, forme, bilans des coachs, alertes de coordination).
+ * synthèses (séance, nutrition, corps, forme, bilans des coachs, alertes de coordination).
  */
 export default function HomeScreen() {
   const { today, ready } = useSportContext();
@@ -43,7 +45,12 @@ export default function HomeScreen() {
     >
       <View className="gap-s12 md:flex-row">
         <TodaySportCard />
-        <MacrosCard progress={day.progress} typeName={day.typeName} ready={day.ready} />
+        <NutritionCard
+          progress={day.progress}
+          typeName={day.typeName}
+          level={day.level}
+          ready={day.ready}
+        />
       </View>
       {/* Suivi du corps (demande de Remi du 12/12/2026) : un appui ouvre Progression. */}
       <HomeBodyCard />
@@ -73,7 +80,7 @@ function useTodayProgress(today: string) {
   const progress = ready
     ? progressAgainstTargets(dayTotals(entries.data ?? []), targetsOf(type))
     : [];
-  return { ready, progress, typeName: type?.name ?? null };
+  return { ready, progress, typeName: type?.name ?? null, level: type?.carb_level ?? null };
 }
 
 const fr = (n: number) => Math.round(n).toLocaleString('fr-FR');
@@ -151,14 +158,21 @@ const macroRings = [
   { key: 'fiber_g', label: 'Fibres', color: macros.fiber },
 ] as const;
 
-/** Macros du jour en quatre anneaux (couleurs de macros fixes). */
-function MacrosCard({
+/**
+ * Carte Nutrition (demande de Remi du 13/12/2026), sur le modèle de la carte Sport :
+ * pastille, « Aujourd'hui », titre « Nutrition », niveau de glucides du type de journée en
+ * pastille (LOW / MODERATE / HIGH), puis quatre anneaux « mangé / objectif » (couleurs de
+ * macros fixes).
+ */
+function NutritionCard({
   progress,
   typeName,
+  level,
   ready,
 }: {
   progress: TargetProgress[];
   typeName: string | null;
+  level: CarbLevel | null;
   ready: boolean;
 }) {
   const scheme = useThemeScheme();
@@ -166,34 +180,58 @@ function MacrosCard({
     <Link href="/nutrition" asChild>
       <Pressable accessibilityRole="button" className="active:opacity-80 md:flex-1">
         <Card className="gap-s12 md:flex-1">
-          <View className="flex-row flex-wrap items-center justify-between gap-s8">
-            <Text variant="card-title" accessibilityRole="header">
-              Macros du jour
-            </Text>
-            {typeName ? <Text variant="caption">{typeName}</Text> : null}
+          <View className="flex-row items-center gap-s12">
+            <GradientBadge name="nutrition" icon="nutrition" size={52} />
+            <View className="flex-1">
+              <Text variant="caption" className="text-[13.5px]">
+                Aujourd’hui
+              </Text>
+              <Text
+                className="font-extrabold text-[18px] leading-[23px]"
+                accessibilityRole="header"
+              >
+                Nutrition
+              </Text>
+              {typeName ? (
+                <Text variant="caption" className="text-[13.5px]" numberOfLines={1}>
+                  {typeName}
+                </Text>
+              ) : null}
+            </View>
+            {level ? (
+              <View accessible accessibilityLabel={`Type de journée : ${carbLevelLabels[level]}`}>
+                <Chip label={carbLevelShort[level]} variant="accent" />
+              </View>
+            ) : null}
           </View>
           {ready ? (
             <View className="flex-row justify-between">
               {macroRings.map((m) => {
                 const p = progress.find((x) => x.key === m.key);
                 const consumed = p?.consumed ?? 0;
+                const target = p?.target ?? null;
+                const color = m.color[scheme];
                 return (
                   <View
                     key={m.key}
                     accessible
-                    accessibilityLabel={`${m.label} : ${fr(consumed)} grammes${p?.target ? ` sur ${fr(p.target)}` : ''}`}
+                    accessibilityLabel={`${m.label} : ${fr(consumed)} grammes${target ? ` sur ${fr(target)}` : ''}`}
                     className="flex-1 items-center gap-s4"
                   >
                     <Ring
-                      size={56}
-                      stroke={7}
+                      size={66}
+                      stroke={6}
                       ratio={p?.ratio ?? 0}
-                      color={m.color[scheme]}
-                      track={`${m.color[scheme]}26`}
-                    />
-                    <Text className="font-extrabold text-[15px] leading-[19px]">
-                      {fr(consumed)} g
-                    </Text>
+                      color={color}
+                      track={`${color}26`}
+                    >
+                      <Text className="font-extrabold text-[15px] leading-[18px]">
+                        {fr(consumed)}
+                      </Text>
+                      <Text variant="label" className="text-[10.5px] leading-[13px]">
+                        /{target ? fr(target) : '–'} g
+                      </Text>
+                    </Ring>
                     <Text variant="label">{m.label}</Text>
                   </View>
                 );
