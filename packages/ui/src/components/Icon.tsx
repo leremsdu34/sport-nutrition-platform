@@ -44,6 +44,12 @@ const paths = {
   send: ['M12 19V5M6 11l6-6 6 6'],
   /** Conversations précédentes (horloge). */
   history: ['M12 7.5V12l3 2'],
+  /** Pèse-personne (suivi du poids). */
+  balance: [
+    'M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z',
+    'M7.5 10a4.5 4.5 0 0 1 9 0z',
+    'M12 10l1.6-2.2',
+  ],
   /** Joindre un document (trombone). */
   attach: [
     'M20 11.5l-7.8 7.8a5 5 0 0 1-7-7l8.3-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4',
