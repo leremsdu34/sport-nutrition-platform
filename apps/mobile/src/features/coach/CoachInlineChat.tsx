@@ -5,7 +5,12 @@ import { View } from 'react-native';
 
 import { TextField } from '@/components/TextField';
 import { CoachBubble, TypingDots, UserBubble, hhmm } from '@/features/coach/ChatBubbles';
-import { useMessages, useProposals, type useCoachChat } from '@/features/coach/hooks';
+import {
+  pendingEchoes,
+  useMessages,
+  useProposals,
+  type useCoachChat,
+} from '@/features/coach/hooks';
 import { ProposalCard } from '@/features/coach/ProposalCard';
 
 export { CoachText, coachTextLines } from '@/features/coach/ChatBubbles';
@@ -60,6 +65,7 @@ export function CoachInlineChat({
   const hidden = all || large ? 0 : Math.max(0, shown.length - VISIBLE_MESSAGES);
   const visible = shown.slice(hidden);
   const ids = new Set(shown.map((m) => m.id));
+  const echo = pendingEchoes(messages.data, chat.pending);
   const shownProposals = (proposals.data ?? []).filter(
     (p) => (p.message_id && ids.has(p.message_id)) || chat.pending?.proposals.includes(p.id),
   );
@@ -89,10 +95,8 @@ export function CoachInlineChat({
       )}
       {chat.pending ? (
         <View className="gap-s8" accessibilityLiveRegion="polite">
-          {visible.some((m) => m.role === 'user' && m.content === chat.pending?.userText) ? null : (
-            <UserBubble text={chat.pending.userText} />
-          )}
-          {chat.pending.text || chat.pending.status || !chat.pending.error ? (
+          {echo.user ? null : <UserBubble text={chat.pending.userText} />}
+          {!echo.reply && (chat.pending.text || chat.pending.status || !chat.pending.error) ? (
             <CoachBubble text={chat.pending.text || undefined}>
               {chat.pending.status || (!chat.pending.text && !chat.pending.error) ? (
                 <View className="gap-s4">

@@ -29,6 +29,7 @@ import {
 import { useBriefRun, useDayBrief, useGenerateBrief } from '@/features/coach/dailyBriefs';
 import { ProposalCard } from '@/features/coach/ProposalCard';
 import {
+  pendingEchoes,
   useAiConsent,
   useAttachments,
   useCoachChat,
@@ -227,6 +228,7 @@ function Chat({
     (p) => !p.message_id && chat.pending?.proposals.includes(p.id),
   );
   const list = messages.data ?? [];
+  const echo = pendingEchoes(messages.data, chat.pending);
   const empty = !chat.conversationId && !chat.pending && !waitingDay;
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -333,7 +335,12 @@ function Chat({
               );
             })}
             {chat.pending ? (
-              <Pending turn={chat.pending} proposals={unattached} onDismiss={chat.dismissError} />
+              <Pending
+                turn={chat.pending}
+                echo={echo}
+                proposals={unattached}
+                onDismiss={chat.dismissError}
+              />
             ) : null}
             {waitingDay && !chat.pending ? (
               <CoachBubble>
@@ -582,32 +589,37 @@ function Message({
 
 function Pending({
   turn,
+  echo,
   proposals,
   onDismiss,
 }: {
   turn: PendingTurn;
+  /** Parties du tour déjà revenues de la base (affichées dans la liste, pas ici). */
+  echo: { user: boolean; reply: boolean };
   proposals: CoachProposalRow[];
   onDismiss: () => void;
 }) {
   return (
     <View className="gap-s12">
-      <UserBubble text={turn.userText} documents={turn.documents} />
-      <CoachBubble text={turn.text || undefined}>
-        {turn.status || (!turn.text && !turn.error) ? (
-          <View className="gap-s4" accessibilityLiveRegion="polite">
-            <TypingDots />
-            {turn.status ? <Text variant="caption">{turn.status}</Text> : null}
-          </View>
-        ) : null}
-        {turn.error ? (
-          <View className="gap-s8">
-            <Text variant="body" className="text-error" accessibilityRole="alert">
-              {turn.error}
-            </Text>
-            <Button label="Fermer" variant="outline" size={36} onPress={onDismiss} />
-          </View>
-        ) : null}
-      </CoachBubble>
+      {echo.user ? null : <UserBubble text={turn.userText} documents={turn.documents} />}
+      {echo.reply ? null : (
+        <CoachBubble text={turn.text || undefined}>
+          {turn.status || (!turn.text && !turn.error) ? (
+            <View className="gap-s4" accessibilityLiveRegion="polite">
+              <TypingDots />
+              {turn.status ? <Text variant="caption">{turn.status}</Text> : null}
+            </View>
+          ) : null}
+          {turn.error ? (
+            <View className="gap-s8">
+              <Text variant="body" className="text-error" accessibilityRole="alert">
+                {turn.error}
+              </Text>
+              <Button label="Fermer" variant="outline" size={36} onPress={onDismiss} />
+            </View>
+          ) : null}
+        </CoachBubble>
+      )}
       {proposals.length ? (
         <View className="gap-s8 pl-[38px]">
           {proposals.map((p) => (
