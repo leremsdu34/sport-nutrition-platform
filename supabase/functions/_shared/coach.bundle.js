@@ -126,6 +126,15 @@ var NUTRITION_FOCUS = [
   "sport_fueling"
 ];
 var ISO_WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
+function ageOn(birthDate, onDate) {
+  const [by, bm, bd] = birthDate.split("-").map(Number);
+  const [y, m, d] = onDate.split("-").map(Number);
+  if ([by, bm, bd, y, m, d].some((n2) => !Number.isInteger(n2))) {
+    throw new RangeError("ageOn: date invalide");
+  }
+  const beforeBirthday = m < bm || m === bm && d < bd;
+  return y - by - (beforeBirthday ? 1 : 0);
+}
 
 // packages/domain/src/training.ts
 var RUNNING_SESSION_TYPES = [
@@ -2184,6 +2193,7 @@ function createBodyService(client) {
 var PORTION_ALGORITHM = { id: "nutrition.portion", version: "1.0.0" };
 var RECIPE_ALGORITHM = { id: "nutrition.recipe", version: "1.0.0" };
 var DAY_TOTALS_ALGORITHM = { id: "nutrition.day_totals", version: "1.0.0" };
+var NEEDS_ALGORITHM = { id: "nutrition.needs", version: "1.0.0" };
 var TARGETS_ALGORITHM = { id: "nutrition.targets", version: "1.0.0" };
 var DAY_TYPE_SUGGESTION_ALGORITHM = {
   id: "nutrition.day_type_suggestion",
@@ -2574,6 +2584,74 @@ function progressAgainstTargets(totals, targets) {
   });
 }
 
+// packages/nutrition-engine/src/needs.ts
+var r0 = (v) => Math.round(v);
+function estimateBmr(method, body) {
+  const { weightKg: w, heightCm: h, age: a, sex } = body;
+  if (!(w >= 25 && w <= 350)) throw new RangeError("poids hors plage");
+  const warnings = [];
+  if (method === "katch_mcardle") {
+    const lbm = body.leanMassKg ?? null;
+    if (lbm === null || !(lbm > 10 && lbm < w)) throw new RangeError("masse maigre requise");
+    return { kcal: r0(370 + 21.6 * lbm), method, warnings };
+  }
+  if (h === null || a === null) throw new RangeError("taille et \xE2ge requis");
+  const both = (male, female) => {
+    if (sex === "male") return male;
+    if (sex === "female") return female;
+    warnings.push({
+      code: "sex_unknown",
+      message: "Sexe biologique non renseign\xE9 : moyenne des \xE9quations homme et femme."
+    });
+    return (male + female) / 2;
+  };
+  if (method === "mifflin_st_jeor") {
+    const base = 10 * w + 6.25 * h - 5 * a;
+    return { kcal: r0(both(base + 5, base - 161)), method, warnings };
+  }
+  return {
+    kcal: r0(
+      both(
+        88.362 + 13.397 * w + 4.799 * h - 5.677 * a,
+        447.593 + 9.247 * w + 3.098 * h - 4.33 * a
+      )
+    ),
+    method,
+    warnings
+  };
+}
+var ACTIVITY_PAL = {
+  sedentary: 1.4,
+  light: 1.55,
+  moderate: 1.7,
+  active: 1.85
+};
+var SPORT_MET = {
+  running: 9.8,
+  strength_training: 5,
+  tennis: 7.3,
+  cycling: 7.5,
+  swimming: 7,
+  hiking: 6,
+  team_sports: 7,
+  yoga_mobility: 2.5,
+  other: 5
+};
+function sessionEnergy(s, weightKg) {
+  if (!(s.durationMin > 0)) return 0;
+  let met = SPORT_MET[s.sport];
+  if (s.sport === "running" && s.distanceM && s.distanceM > 0) {
+    const kmh2 = s.distanceM / 1e3 / (s.durationMin / 60);
+    met = Math.min(19, Math.max(6, kmh2));
+  }
+  return r0((met - 1) * weightKg * (s.durationMin / 60));
+}
+function dailyExpenditure(bmrKcal, level, sessions, weightKg) {
+  const base = r0(bmrKcal * ACTIVITY_PAL[level]);
+  const activity = sessions.reduce((s, x) => s + sessionEnergy(x, weightKg), 0);
+  return { bmrKcal, baseKcal: base, activityKcal: activity, totalKcal: base + activity };
+}
+
 // packages/nutrition-engine/src/targets.ts
 var TARGET_DEFAULTS = {
   adjustment: { loss: -0.15, maintain: 0, gain: 0.1 },
@@ -2586,7 +2664,7 @@ var TARGET_DEFAULTS = {
   fiberG: 30,
   tolerance: 0.02
 };
-var r0 = (v) => Math.round(v);
+var r02 = (v) => Math.round(v);
 function checkTargetsConsistency(t, tolerance = TARGET_DEFAULTS.tolerance) {
   if (t.energy_kcal === null || t.protein_g === null || t.carbs_g === null || t.fat_g === null) {
     return {
@@ -2596,7 +2674,7 @@ function checkTargetsConsistency(t, tolerance = TARGET_DEFAULTS.tolerance) {
       message: "Objectifs partiels : la coh\xE9rence est v\xE9rifi\xE9e quand \xE9nergie et macros sont fix\xE9es."
     };
   }
-  const macro = r0(
+  const macro = r02(
     t.protein_g * KCAL_PER_G.protein + t.carbs_g * KCAL_PER_G.carbs + t.fat_g * KCAL_PER_G.fat
   );
   const delta2 = t.energy_kcal - macro;
@@ -3133,7 +3211,7 @@ Tu gardes une vision longitudinale : jamais une s\xE9ance analys\xE9e sans son h
 
 ## 8. Nutrition du sport
 - Tu connais les mod\xE8les alimentaires (\xE9quilibr\xE9, hyperprot\xE9in\xE9, low carb, carb cycling, high carb, low fat, c\xE9tog\xE8ne, je\xFBne intermittent, p\xE9riodisation, endurance, hypertrophie, recomposition) et aucun n'est sup\xE9rieur en soi : le choix d\xE9pend de l'objectif, de la tol\xE9rance, des pr\xE9f\xE9rences, des contraintes et de la capacit\xE9 \xE0 tenir. Tu n'imposes aucune strat\xE9gie ; le plan de l'utilisateur (carb cycling ou objectifs fixes, types de journ\xE9e) est ta r\xE9f\xE9rence.
-- Besoins et objectifs : ce sont les moteurs de l'application qui les calculent (objectifs par type de journ\xE9e, consomm\xE9, reste, cible du prochain repas). Les calories de la montre sont une estimation, jamais une mesure exacte de la d\xE9pense ; dis les incertitudes. Objectifs toujours en grammes ; en grammes par kilo seulement si un outil donne la valeur.
+- Besoins et objectifs : ce sont les moteurs de l'application qui les calculent. get_nutrition_targets donne, dans body_and_needs, le m\xE9tabolisme de base, la d\xE9pense hors sport, la d\xE9pense des s\xE9ances du jour, la d\xE9pense totale estim\xE9e et les objectifs en g/kg du poids ; les autres outils donnent consomm\xE9, reste et cible du prochain repas. Ce sont des estimations : dis-le, et rappelle que les calories de la montre ne mesurent pas exactement la d\xE9pense. Objectifs toujours en grammes et, quand c'est pertinent, en g/kg tels que l'outil les donne.
 - Prot\xE9ines selon le poids, l'objectif musculaire et le d\xE9ficit ; glucides selon la dur\xE9e et l'intensit\xE9 des s\xE9ances et l'objectif de performance ; lipides jamais trop bas.
 - Carb cycling : journ\xE9es LOW, MODERATE et HIGH selon les s\xE9ances (repos, musculation, HIRT, course, sortie longue, tennis, journ\xE9es combin\xE9es), d'apr\xE8s l'intensit\xE9, la dur\xE9e et l'objectif d'\xE9nergie du jour, pas seulement parce qu'une s\xE9ance est pr\xE9vue ; planning de la semaine coh\xE9rent avec l'entra\xEEnement.
 - Low carb et c\xE9tog\xE8ne : explique adaptations, effets possibles sur la performance, \xE9lectrolytes, limites pour le haute intensit\xE9 ; ne les impose jamais pour perdre du gras et dis quand ils sont contre-productifs.
@@ -3299,7 +3377,7 @@ var NUTRITION_COACH_TOOLS = [
   ),
   tool(
     "get_nutrition_targets",
-    "Objectifs d\u2019une date (type de journ\xE9e pr\xE9vu ou par d\xE9faut), consomm\xE9 et reste \xE0 ce stade d\u2019apr\xE8s le journal, et type de journ\xE9e sugg\xE9r\xE9 par le moteur selon les s\xE9ances du jour.",
+    "Objectifs d\u2019une date (type de journ\xE9e pr\xE9vu ou par d\xE9faut), consomm\xE9 et reste \xE0 ce stade d\u2019apr\xE8s le journal, type de journ\xE9e sugg\xE9r\xE9 par le moteur selon les s\xE9ances du jour, et body_and_needs : dernier poids, besoins estim\xE9s par le moteur (m\xE9tabolisme de base, d\xE9pense hors sport, d\xE9pense des s\xE9ances du jour, d\xE9pense totale) et objectifs en g/kg. \xC0 lire pour toute question de besoins, de d\xE9pense ou de g/kg.",
     obj({ date: date("Date (AAAA-MM-JJ).") })
   ),
   tool(
@@ -6497,11 +6575,11 @@ function clockTime(iso, timeZone) {
     return fmt("Europe/Paris");
   }
 }
-var r02 = (v) => v === null || v === void 0 ? null : Math.round(v);
+var r03 = (v) => v === null || v === void 0 ? null : Math.round(v);
 var r1 = (v) => v === null || v === void 0 ? null : Math.round(v * 10) / 10;
 function totalsJson(t) {
   return {
-    energy_kcal: r02(t.energy_kcal),
+    energy_kcal: r03(t.energy_kcal),
     protein_g: r1(t.protein_g),
     carbs_g: r1(t.carbs_g),
     fat_g: r1(t.fat_g),
@@ -6512,7 +6590,7 @@ function totalsJson(t) {
 }
 function per1002(f) {
   return {
-    energy_kcal: r02(f.energy_kcal),
+    energy_kcal: r03(f.energy_kcal),
     protein_g: r1(f.protein_g),
     carbs_g: r1(f.carbs_g),
     fat_g: r1(f.fat_g),
@@ -6592,6 +6670,68 @@ function createToolbox(opts) {
   const constraints = () => once("constraints", () => data.constraints());
   const dayTypes = () => once("dayTypes", () => data.dayTypes());
   const memory = () => once("memory", () => data.memory());
+  const latestWeight = () => once("latestWeight", async () => {
+    const from = addDays(today, -BODY_HISTORY_DAYS);
+    const rows = await data.bodyMeasurements(`${from}T00:00:00Z`);
+    const last = [...rows].reverse().find((r) => r.weight_kg !== null);
+    return last ? { kg: Number(last.weight_kg), date: last.measured_at.slice(0, 10) } : null;
+  });
+  const energyNeeds = async (sessions, targets, consumedProteinG) => {
+    const p = await profile();
+    if (!p.healthConsent)
+      return { available: false, reason: "Consentement sant\xE9 non donn\xE9 : poids inconnu du coach." };
+    const w = await latestWeight();
+    if (!w) return { available: false, reason: "Aucune pes\xE9e sur les 180 derniers jours." };
+    const perKg = (g) => g === null || g === void 0 ? null : r1(g / w.kg);
+    const heightCm = p.profile.height_m ? Math.round(Number(p.profile.height_m) * 100) : null;
+    const age = p.profile.birth_date ? ageOn(p.profile.birth_date, today) : null;
+    let needs = {
+      available: false,
+      reason: "Taille ou date de naissance manquante dans le profil."
+    };
+    if (heightCm && age !== null) {
+      try {
+        const bmr = estimateBmr("mifflin_st_jeor", {
+          weightKg: w.kg,
+          heightCm,
+          age,
+          sex: p.profile.biological_sex ?? null
+        });
+        const exp = dailyExpenditure(
+          bmr.kcal,
+          "light",
+          sessions.filter((s) => (s.durationMin ?? 0) > 0).map((s) => ({ sport: s.sport, durationMin: s.durationMin })),
+          w.kg
+        );
+        needs = {
+          available: true,
+          bmr_kcal: exp.bmrKcal,
+          activity_level_assumed: "l\xE9ger (hors sport)",
+          activity_factor: ACTIVITY_PAL.light,
+          base_kcal: exp.baseKcal,
+          sessions_kcal: exp.activityKcal,
+          total_kcal: exp.totalKcal,
+          method: "Mifflin-St Jeor",
+          warnings: bmr.warnings.map((x) => x.message),
+          note: "Estimations (\xB110 \xE0 15 %), pas des mesures ; les kcal de la montre non plus."
+        };
+      } catch {
+        needs = { available: false, reason: "Valeurs du profil hors des plages prises en charge." };
+      }
+    }
+    return {
+      weight_kg: r1(w.kg),
+      weighed_on: w.date,
+      estimated_needs: needs,
+      targets_per_kg: targets && {
+        protein_g_per_kg: perKg(targets.protein_g),
+        carbs_g_per_kg: perKg(targets.carbs_g),
+        fat_g_per_kg: perKg(targets.fat_g)
+      },
+      consumed_protein_g_per_kg: perKg(consumedProteinG),
+      algorithm: algorithmTag(NEEDS_ALGORITHM)
+    };
+  };
   const recipes = () => once("recipes", async () => {
     const list = await data.recipes();
     const foods = await data.foods([
@@ -6775,7 +6915,9 @@ function createToolbox(opts) {
       ]);
       const { type, fromPlan } = dayTypeFor(plan[0]?.day.day_type_id, types);
       const totals = dayTotals(entries);
-      const suggestion = types.length ? suggestDayType(sessionsOf(planned, acts), types).value : null;
+      const sessions = sessionsOf(planned, acts);
+      const suggestion = types.length ? suggestDayType(sessions, types).value : null;
+      const body = await energyNeeds(sessions, targetsOf(type), totals.protein_g);
       return {
         date: date2,
         day_type: type ? { id: type.id, name: type.name, category: type.category, from_plan: fromPlan } : null,
@@ -6800,6 +6942,7 @@ function createToolbox(opts) {
           meal_slot: i.meal_slot,
           grams: i.grams
         })),
+        body_and_needs: body,
         algorithm: algorithmTag(DAY_TOTALS_ALGORITHM)
       };
     },
@@ -6876,8 +7019,8 @@ function createToolbox(opts) {
               name: e.name,
               food_item_id: e.food_item_id,
               recipe_id: e.recipe_id,
-              grams: r02(e.grams),
-              energy_kcal: r02(e.energy_kcal),
+              grams: r03(e.grams),
+              energy_kcal: r03(e.energy_kcal),
               protein_g: r1(e.protein_g),
               carbs_g: r1(e.carbs_g),
               fat_g: r1(e.fat_g),
@@ -6897,7 +7040,7 @@ function createToolbox(opts) {
               food_item_id: l.food_item_id,
               recipe_id: l.recipe_id,
               grams: l.grams,
-              energy_kcal: r02(l.energy_kcal),
+              energy_kcal: r03(l.energy_kcal),
               protein_g: r1(l.protein_g)
             })),
             totals: pr.totals,
@@ -7023,7 +7166,7 @@ function createToolbox(opts) {
               name: f.name,
               brand: f.brand,
               times_logged: counts.get(id)?.length ?? 0,
-              usual_grams: r02(median(counts.get(id) ?? [])),
+              usual_grams: r03(median(counts.get(id) ?? [])),
               per_100g: per1002(f)
             }
           ];
@@ -7048,8 +7191,8 @@ function createToolbox(opts) {
                 (e) => e.meal_slot === m.slot && (e.meal_label ?? null) === (m.label ?? null)
               ).map((e) => ({
                 name: e.name,
-                grams: r02(e.grams),
-                energy_kcal: r02(e.energy_kcal),
+                grams: r03(e.grams),
+                energy_kcal: r03(e.energy_kcal),
                 protein_g: r1(e.protein_g)
               }))
             }))
@@ -7242,7 +7385,7 @@ function createToolbox(opts) {
         days_in_period: v.average.daysInPeriod,
         days_logged: v.average.daysLogged,
         average_per_logged_day: {
-          energy_kcal: r02(a.energy_kcal),
+          energy_kcal: r03(a.energy_kcal),
           protein_g: r1(a.protein_g),
           carbs_g: r1(a.carbs_g),
           fat_g: r1(a.fat_g),
@@ -7263,7 +7406,7 @@ function createToolbox(opts) {
         highlights: v.highlights,
         per_day: v.days.map((d) => ({
           date: d.date,
-          energy_kcal: r02(d.totals?.energy_kcal),
+          energy_kcal: r03(d.totals?.energy_kcal),
           protein_g: r1(d.totals?.protein_g),
           energy_pct_of_target: d.energyRatio === null ? null : Math.round(d.energyRatio * 100),
           trained: d.trained
@@ -7296,7 +7439,7 @@ function createToolbox(opts) {
         lines: r.lines.map((l) => ({
           name: l.name,
           grams: l.grams,
-          energy_kcal: r02(l.energy_kcal),
+          energy_kcal: r03(l.energy_kcal),
           protein_g: r1(l.protein_g)
         })),
         totals: r.totals,

@@ -24,7 +24,9 @@ import {
   CHECKIN_SCALE_MAX,
   CHECKIN_SCALE_MIN,
   COACH_TOOL_LABELS,
+  ageOn,
   formatHoursMinutes,
+  type SportType,
   type LoadSensitivity,
   type ProposalComputed,
   type ProposalKind,
@@ -32,6 +34,12 @@ import {
   type ProposalLine,
   type ValidationLevel,
 } from '@tandem/domain';
+import {
+  ACTIVITY_PAL,
+  dailyExpenditure,
+  estimateBmr,
+  NEEDS_ALGORITHM,
+} from '@tandem/nutrition-engine';
 import {
   algorithmTag,
   DAY_TOTALS_ALGORITHM,
@@ -249,6 +257,82 @@ export function createToolbox(opts: ToolboxOptions) {
   const constraints = () => once('constraints', () => data.constraints());
   const dayTypes = () => once('dayTypes', () => data.dayTypes());
   const memory = () => once('memory', () => data.memory());
+  /** Dernier poids pesé (180 jours), lu une fois par tour. */
+  const latestWeight = () =>
+    once('latestWeight', async () => {
+      const from = addDaysIso(today, -BODY_HISTORY_DAYS);
+      const rows = await data.bodyMeasurements(`${from}T00:00:00Z`);
+      const last = [...rows].reverse().find((r) => r.weight_kg !== null);
+      return last ? { kg: Number(last.weight_kg), date: last.measured_at.slice(0, 10) } : null;
+    });
+  /**
+   * Besoins estimés par le moteur (nutrition.needs, même calcul que « Estimer mes besoins ») et
+   * objectifs en g/kg, pour que le coach les cite sans calcul de tête (demande de Remi du
+   * 15/12/2026). Niveau d'activité hors sport : « léger » par défaut, comme le calculateur.
+   */
+  const energyNeeds = async (
+    sessions: readonly { sport: string; durationMin: number | null }[],
+    targets: { protein_g: number | null; carbs_g: number | null; fat_g: number | null } | null,
+    consumedProteinG: number | null,
+  ) => {
+    const p = await profile();
+    if (!p.healthConsent)
+      return { available: false, reason: 'Consentement santé non donné : poids inconnu du coach.' };
+    const w = await latestWeight();
+    if (!w) return { available: false, reason: 'Aucune pesée sur les 180 derniers jours.' };
+    const perKg = (g: number | null | undefined) =>
+      g === null || g === undefined ? null : r1(g / w.kg);
+    const heightCm = p.profile.height_m ? Math.round(Number(p.profile.height_m) * 100) : null;
+    const age = p.profile.birth_date ? ageOn(p.profile.birth_date, today) : null;
+    let needs: Record<string, unknown> = {
+      available: false,
+      reason: 'Taille ou date de naissance manquante dans le profil.',
+    };
+    if (heightCm && age !== null) {
+      try {
+        const bmr = estimateBmr('mifflin_st_jeor', {
+          weightKg: w.kg,
+          heightCm,
+          age,
+          sex: p.profile.biological_sex ?? null,
+        });
+        const exp = dailyExpenditure(
+          bmr.kcal,
+          'light',
+          sessions
+            .filter((s) => (s.durationMin ?? 0) > 0)
+            .map((s) => ({ sport: s.sport as SportType, durationMin: s.durationMin as number })),
+          w.kg,
+        );
+        needs = {
+          available: true,
+          bmr_kcal: exp.bmrKcal,
+          activity_level_assumed: 'léger (hors sport)',
+          activity_factor: ACTIVITY_PAL.light,
+          base_kcal: exp.baseKcal,
+          sessions_kcal: exp.activityKcal,
+          total_kcal: exp.totalKcal,
+          method: 'Mifflin-St Jeor',
+          warnings: bmr.warnings.map((x) => x.message),
+          note: 'Estimations (±10 à 15 %), pas des mesures ; les kcal de la montre non plus.',
+        };
+      } catch {
+        needs = { available: false, reason: 'Valeurs du profil hors des plages prises en charge.' };
+      }
+    }
+    return {
+      weight_kg: r1(w.kg),
+      weighed_on: w.date,
+      estimated_needs: needs,
+      targets_per_kg: targets && {
+        protein_g_per_kg: perKg(targets.protein_g),
+        carbs_g_per_kg: perKg(targets.carbs_g),
+        fat_g_per_kg: perKg(targets.fat_g),
+      },
+      consumed_protein_g_per_kg: perKg(consumedProteinG),
+      algorithm: algorithmTag(NEEDS_ALGORITHM),
+    };
+  };
   const recipes = () =>
     once('recipes', async () => {
       const list = await data.recipes();
@@ -456,9 +540,9 @@ export function createToolbox(opts: ToolboxOptions) {
       ]);
       const { type, fromPlan } = dayTypeFor(plan[0]?.day.day_type_id, types);
       const totals = dayTotals(entries);
-      const suggestion = types.length
-        ? suggestDayType(sessionsOf(planned, acts), types).value
-        : null;
+      const sessions = sessionsOf(planned, acts);
+      const suggestion = types.length ? suggestDayType(sessions, types).value : null;
+      const body = await energyNeeds(sessions, targetsOf(type), totals.protein_g);
       return {
         date,
         day_type: type
@@ -487,6 +571,7 @@ export function createToolbox(opts: ToolboxOptions) {
           meal_slot: i.meal_slot,
           grams: i.grams,
         })),
+        body_and_needs: body,
         algorithm: algorithmTag(DAY_TOTALS_ALGORITHM),
       };
     },

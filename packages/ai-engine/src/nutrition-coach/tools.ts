@@ -99,7 +99,7 @@ export const NUTRITION_COACH_TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     'get_nutrition_targets',
-    'Objectifs d’une date (type de journée prévu ou par défaut), consommé et reste à ce stade d’après le journal, et type de journée suggéré par le moteur selon les séances du jour.',
+    'Objectifs d’une date (type de journée prévu ou par défaut), consommé et reste à ce stade d’après le journal, type de journée suggéré par le moteur selon les séances du jour, et body_and_needs : dernier poids, besoins estimés par le moteur (métabolisme de base, dépense hors sport, dépense des séances du jour, dépense totale) et objectifs en g/kg. À lire pour toute question de besoins, de dépense ou de g/kg.',
     obj({ date: date('Date (AAAA-MM-JJ).') }),
   ),
   tool(
