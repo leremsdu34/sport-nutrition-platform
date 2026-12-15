@@ -120,8 +120,6 @@ function describe(
     avg_cadence_spm: a.avg_cadence_spm,
     elevation_gain_m: a.elevation_gain_m == null ? null : Math.round(Number(a.elevation_gain_m)),
     energy_kcal: a.energy_kcal == null ? null : Math.round(Number(a.energy_kcal)),
-    rpe: a.rpe,
-    fatigue_after: a.fatigue_after,
     notes: a.notes,
     ...(own.length ? { strength: strength(own, names) } : {}),
   };

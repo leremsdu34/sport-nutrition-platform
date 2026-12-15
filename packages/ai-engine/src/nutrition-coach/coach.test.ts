@@ -92,6 +92,26 @@ describe('outils', () => {
     expect(j.consumed.energy_kcal).toBe(349);
     expect(j.suggested_day_type.id).toBe(I.muscu);
   });
+  it('objectifs du jour : besoins estimés par le moteur et g/kg (Remi, 15/12/2026)', async () => {
+    const { toolbox } = setup({ weights: [80, 79] });
+    const j = JSON.parse((await toolbox.run('get_nutrition_targets', { date: FIX.today })).content);
+    const b = j.body_and_needs;
+    expect(b.weight_kg).toBe(79);
+    // Mifflin-St Jeor homme : 10 × 79 + 6,25 × 178 − 5 × âge + 5.
+    expect(b.estimated_needs.available).toBe(true);
+    expect(b.estimated_needs.bmr_kcal).toBeGreaterThan(1600);
+    expect(b.estimated_needs.total_kcal).toBe(
+      b.estimated_needs.base_kcal + b.estimated_needs.sessions_kcal,
+    );
+    expect(b.targets_per_kg.protein_g_per_kg).toBeGreaterThan(0);
+    expect(b.algorithm).toMatch(/^nutrition\.needs@/);
+    const sans = setup({ weights: [80], healthConsent: false });
+    const k = JSON.parse(
+      (await sans.toolbox.run('get_nutrition_targets', { date: FIX.today })).content,
+    );
+    expect(k.body_and_needs).toMatchObject({ available: false });
+    expect(sans.data.calls).not.toContain('bodyMeasurements');
+  });
   it('recherche puis calcul par le moteur', async () => {
     const { toolbox } = setup();
     const found = JSON.parse(

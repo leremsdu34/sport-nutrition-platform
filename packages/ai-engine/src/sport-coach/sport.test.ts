@@ -104,19 +104,19 @@ describe('définitions des outils du coach sportif', () => {
 });
 
 describe('outils de lecture', () => {
-  it('état d’entraînement calculé par les moteurs', async () => {
+  it('état du jour sur les mesures seulement, sans charge ni effort noté (Remi, 15/12/2026)', async () => {
     const { tb } = toolbox();
     const out = await tb.run('get_training_status', {});
     expect(out.isError).toBe(false);
     const v = JSON.parse(out.content);
-    expect(v.recent_weekly_load_4w).toBeGreaterThan(0);
-    expect(v.weekly_loads).toHaveLength(6);
-    expect(v.srpe.ratio).not.toBeNull();
+    expect(v).not.toHaveProperty('srpe');
+    expect(v).not.toHaveProperty('weekly_loads');
+    expect(out.content).not.toMatch(/load|rpe/i);
     // Plus de questionnaire de ressenti : aucun check-in réclamé.
     expect(v.readiness.signals.map((s: { code: string }) => s.code)).not.toContain(
       'checkin_missing',
     );
-    expect(v.algorithms).toEqual(['recovery.load_metrics@1.0.0', 'recovery.readiness@1.1.0']);
+    expect(v.algorithms).toEqual(['recovery.readiness@1.1.0']);
   });
 
   it('sommeil, récupération et alimentation des derniers jours, avec références', async () => {
@@ -199,7 +199,7 @@ describe('proposition de programme', () => {
     ]);
     expect(payload.creates[0]).toMatchObject({ running_type: 'easy', structure: [] });
     expect(p.computed.training?.operations.map((o) => o.op)).toEqual(['create', 'update']);
-    expect(p.algorithms).toEqual(['coach.training_validation@1.3.0']);
+    expect(p.algorithms).toEqual(['coach.training_validation@1.4.0']);
   });
 
   it('séance structurée : étapes rangées au format de l’app', async () => {
@@ -273,7 +273,7 @@ describe('proposition de programme', () => {
     expect(saved).toHaveLength(1);
   });
 
-  it('hausse brutale de charge : semaine programmée, avec un avertissement', async () => {
+  it('hausse brutale du volume : semaine programmée, avec un avertissement', async () => {
     const { tb, saved } = toolbox();
     const out = await tb.run('propose_training_change', {
       title: 'Grosse semaine',
@@ -291,8 +291,12 @@ describe('proposition de programme', () => {
       cancels: [],
     });
     expect(out.isError).toBeFalsy();
+    // Volume en minutes de séance, plus de charge sRPE (Remi, 15/12/2026).
     expect(out.content).toMatch(/hausse est brutale/);
+    expect(out.content).toMatch(/de séances prévues/);
+    expect(out.content).not.toMatch(/charge/);
     expect(saved).toHaveLength(1);
+    expect(JSON.stringify(saved[0])).toMatch(/hausse est brutale/);
   });
 
   it('un exercice inconnu est refusé', async () => {
@@ -398,7 +402,7 @@ describe('Edge Function coach-sport', () => {
     );
     expect(ev.map((e) => e.type)).toContain('proposal');
     expect(ev.at(-1)?.type).toBe('done');
-    expect(model.requests[0]?.system).toMatch(/coach sportif de Tandem/);
+    expect(model.requests[0]?.system).toMatch(/coach de l'écran Sport/);
     expect(model.requests[0]?.tools.map((t) => t.name)).toContain('propose_training_change');
     expect(db.rows('coach_conversations')[0]).toMatchObject({ coach: 'sport' });
     expect(db.rows('coach_proposals')[0]).toMatchObject({

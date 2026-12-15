@@ -24,7 +24,6 @@ import {
   MIN_BASELINE_DAYS,
   personalBaseline,
   READINESS_ALGORITHM,
-  LOAD_METRICS_ALGORITHM,
 } from '@tandem/recovery-engine';
 import {
   muscleGroupVolume,
@@ -111,6 +110,24 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         sensitivity: (p.training.load_sensitivity ?? 'standard') as LoadSensitivity,
       });
     });
+  /**
+   * État du jour vu par le coach : sur les seules mesures de la montre (sommeil, FC de repos,
+   * VFC), sans la charge sRPE ni l'effort noté (demande de Remi du 15/12/2026 : le coach analyse
+   * les séances par leurs données, pas par ces chiffres). La carte de proposition garde son
+   * propre contrôle.
+   */
+  const measuredStatus = () =>
+    once('measuredStatus', async () => {
+      const [p, nights, metrics] = await Promise.all([profile(), sleeps(), metrics90()]);
+      return trainingStatus({
+        today,
+        activities: [],
+        checkins: applyMeasuredSleep([], nights),
+        metrics,
+        measuredOnly: true,
+        sensitivity: (p.training.load_sensitivity ?? 'standard') as LoadSensitivity,
+      });
+    });
 
   async function finish(
     kind: ProposalKind,
@@ -141,8 +158,9 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         status: 'pending',
         validation: check.validationLevel,
         note: 'Carte affichée à l’utilisateur, qui valide ou refuse. Valeurs recalculées par le moteur :',
-        weeks: t?.weeks,
-        recent_weekly_load: t?.recent_weekly_load,
+        // Volume en minutes de séance (plus de charge sRPE, Remi 15/12/2026).
+        weeks_minutes: t?.weeks,
+        recent_weekly_minutes: t?.recent_weekly_load,
         day_types: t?.day_types?.map((d) => ({ date: d.date, name: d.name })),
         warnings: check.computed.warnings,
       }),
@@ -170,7 +188,6 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         available_days_iso: p.training.available_days,
         preferred_slots: p.training.preferred_slots,
         equipment: p.training.equipment,
-        load_sensitivity: p.training.load_sensitivity,
         schedule_constraints: c
           .filter((x) => x.is_active && x.category === 'schedule')
           .map((x) => x.label),
@@ -286,8 +303,7 @@ export function createSportToolbox(opts: SportToolboxOptions) {
       };
     },
     async get_training_status() {
-      const s = await status();
-      const r = s.readiness;
+      const r = (await measuredStatus()).readiness;
       return {
         date: today,
         readiness: {
@@ -299,27 +315,8 @@ export function createSportToolbox(opts: SportToolboxOptions) {
             source: x.source,
           })),
         },
-        srpe: s.srpe
-          ? {
-              acute: s.srpe.acute,
-              chronic: s.srpe.chronic,
-              ratio: s.srpe.ratio,
-              ratio_threshold: r.ratioThreshold,
-              week_load: s.srpe.weekLoad,
-              monotony: s.srpe.monotony,
-              weekly_change: s.srpe.weeklyChange,
-              days_of_history: s.srpe.daysOfHistory,
-            }
-          : null,
-        weekly_loads: s.weeks.map((w) => ({
-          week_start: w.weekStart,
-          load: w.load,
-          sessions: w.sessions,
-        })),
-        recent_weekly_load_4w: s.recentWeeklyLoad,
-        sessions_missing_rpe_7d: s.missingRpe,
-        load_sensitivity: s.sensitivity,
-        algorithms: [tag(LOAD_METRICS_ALGORITHM), tag(READINESS_ALGORITHM)],
+        basis: 'Mesures de la montre seulement (sommeil, FC de repos, VFC) ; ni charge ni effort noté.',
+        algorithms: [tag(READINESS_ALGORITHM)],
       };
     },
     async get_training_calendar({ from, to }) {
@@ -347,7 +344,6 @@ export function createSportToolbox(opts: SportToolboxOptions) {
             duration_min: p.planned_duration_min,
             duration: hm(p.planned_duration_min),
             distance_km: km(p.planned_distance_m),
-            target_rpe: p.target_rpe,
             structure: structureSummary(p.structure, names),
             notes: p.notes,
           };
@@ -359,8 +355,6 @@ export function createSportToolbox(opts: SportToolboxOptions) {
           type: a.running_type ?? a.strength_format ?? a.tennis_type,
           duration: formatHoursMinutes(a.duration_s / 60),
           distance_km: km(a.distance_m),
-          rpe: a.rpe,
-          fatigue_after: a.fatigue_after,
           planned_session_id: a.planned_session_id,
         })),
         day_types_available: types.map((t) => ({
@@ -397,9 +391,6 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         sessions: sum.sessions,
         active_days: sum.activeDays,
         duration: formatHoursMinutes(sum.durationS / 60),
-        srpe_load: sum.srpeLoad,
-        sessions_missing_rpe: sum.missingRpe,
-        avg_rpe: sum.avgRpe,
         by_sport: Object.entries(sum.bySport).map(([sport, v]) => ({
           sport,
           sessions: v.sessions,
@@ -517,7 +508,7 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         planned: planned.map(plannedInfo),
         exercises: new Map(ex.map((e) => [e.id, { id: e.id, name: e.name, measure: e.measure }])),
         status: {
-          recentWeeklyLoad: s.recentWeeklyLoad,
+          recentWeeklyMinutes: s.recentWeeklyMinutes,
           sensitivity: s.sensitivity,
           readiness: { level: s.readiness.level, signals: s.readiness.signals },
         },

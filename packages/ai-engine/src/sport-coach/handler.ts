@@ -27,7 +27,7 @@ export function sportTurnContext(
     );
   } else if (req.preset === 'weekly_review') {
     lines.push(
-      'Bilan de la semaine demandé : lis l’état d’entraînement, l’historique des 7 derniers jours et le calendrier des 7 prochains ; résume la régularité, la charge et l’adéquation prévu / réalisé, puis une à deux pistes. Propose un changement de programme seulement si les données le justifient.',
+      'Bilan de la semaine demandé : lis l’état d’entraînement, l’historique des 7 derniers jours et le calendrier des 7 prochains ; résume la régularité, le volume, ce que disent les données des séances (allure, FC, distance) et l’adéquation prévu / réalisé, puis une à deux pistes. Propose un changement de programme seulement si les données le justifient.',
     );
   }
   return lines.join('\n');

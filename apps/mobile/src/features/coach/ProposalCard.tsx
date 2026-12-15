@@ -7,6 +7,7 @@ import type {
   TargetField,
   TrainingComputed,
 } from '@tandem/domain';
+import { formatHoursMinutes } from '@tandem/domain';
 import { Button, Card, CardHeader, Chip, ProvenanceBadge, Text, Toggle } from '@tandem/ui';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -92,8 +93,7 @@ function Training({ t }: { t: TrainingComputed }) {
           <Text variant="caption">
             {o.previous_date ? `${dateText(o.previous_date)} → ` : ''}
             {dateText(o.date)} · {sportLabels[o.sport]}
-            {o.duration_min ? ` · ${o.duration_min} min` : ''}
-            {o.target_rpe ? ` · effort ${o.target_rpe}/10` : ''}
+            {o.duration_min ? ` · ${formatHoursMinutes(o.duration_min)}` : ''}
           </Text>
           {o.summary ? <Text variant="caption">{o.summary}</Text> : null}
         </View>
@@ -117,15 +117,23 @@ function Training({ t }: { t: TrainingComputed }) {
           ))}
         </View>
       ) : null}
-      {t.weeks.map((w) => (
-        <Text key={w.week_start} variant="caption">
-          Semaine du {dateText(w.week_start)} : charge prévue {n0(w.before)} →{' '}
-          <Text variant="caption" className="font-bold">
-            {n0(w.after)}
+      {t.weeks.map((w) => {
+        // Depuis le 15/12/2026 : volume en minutes de séance ; avant, charge sRPE.
+        const minutes = t.volume_unit === 'min';
+        const v = (x: number) => (minutes ? formatHoursMinutes(x) : n0(x));
+        return (
+          <Text key={w.week_start} variant="caption">
+            Semaine du {dateText(w.week_start)} : {minutes ? 'volume prévu' : 'charge prévue'}{' '}
+            {v(w.before)} →{' '}
+            <Text variant="caption" className="font-bold">
+              {v(w.after)}
+            </Text>
+            {t.recent_weekly_load
+              ? ` (${minutes ? 'habituel' : 'récente'} : ${v(t.recent_weekly_load)})`
+              : ''}
           </Text>
-          {t.recent_weekly_load ? ` (récente : ${n0(t.recent_weekly_load)})` : ''}
-        </Text>
-      ))}
+        );
+      })}
       {t.readiness ? (
         <Text variant="caption">État du jour : {readinessLabels[t.readiness]}</Text>
       ) : null}

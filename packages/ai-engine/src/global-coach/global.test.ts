@@ -80,7 +80,7 @@ describe('coach unique de l’onglet Coach', () => {
     );
     expect(ev.at(-1)?.type).toBe('done');
     const req = model.requests[0]!;
-    expect(req.system).toMatch(/nutritionniste du sport et entraîneur/);
+    expect(req.system).toMatch(/coach de l'onglet Coach/);
     // Profil lu d'office : préférences alimentaires ET jours disponibles.
     // Profil dans le préfixe stable mis en cache (PR 47), plus dans le contexte du tour.
     const ctx = req.stableContext ?? '';

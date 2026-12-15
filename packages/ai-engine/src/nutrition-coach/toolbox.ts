@@ -24,7 +24,9 @@ import {
   CHECKIN_SCALE_MAX,
   CHECKIN_SCALE_MIN,
   COACH_TOOL_LABELS,
+  ageOn,
   formatHoursMinutes,
+  type SportType,
   type LoadSensitivity,
   type ProposalComputed,
   type ProposalKind,
@@ -32,6 +34,12 @@ import {
   type ProposalLine,
   type ValidationLevel,
 } from '@tandem/domain';
+import {
+  ACTIVITY_PAL,
+  dailyExpenditure,
+  estimateBmr,
+  NEEDS_ALGORITHM,
+} from '@tandem/nutrition-engine';
 import {
   algorithmTag,
   DAY_TOTALS_ALGORITHM,
@@ -54,7 +62,6 @@ import {
   type ReviewDayInput,
 } from '@tandem/nutrition-engine';
 import {
-  LOAD_METRICS_ALGORITHM,
   mergeMetricsByDay,
   READINESS_ALGORITHM,
 } from '@tandem/recovery-engine';
@@ -249,6 +256,82 @@ export function createToolbox(opts: ToolboxOptions) {
   const constraints = () => once('constraints', () => data.constraints());
   const dayTypes = () => once('dayTypes', () => data.dayTypes());
   const memory = () => once('memory', () => data.memory());
+  /** Dernier poids pesé (180 jours), lu une fois par tour. */
+  const latestWeight = () =>
+    once('latestWeight', async () => {
+      const from = addDaysIso(today, -BODY_HISTORY_DAYS);
+      const rows = await data.bodyMeasurements(`${from}T00:00:00Z`);
+      const last = [...rows].reverse().find((r) => r.weight_kg !== null);
+      return last ? { kg: Number(last.weight_kg), date: last.measured_at.slice(0, 10) } : null;
+    });
+  /**
+   * Besoins estimés par le moteur (nutrition.needs, même calcul que « Estimer mes besoins ») et
+   * objectifs en g/kg, pour que le coach les cite sans calcul de tête (demande de Remi du
+   * 15/12/2026). Niveau d'activité hors sport : « léger » par défaut, comme le calculateur.
+   */
+  const energyNeeds = async (
+    sessions: readonly { sport: string; durationMin: number | null }[],
+    targets: { protein_g: number | null; carbs_g: number | null; fat_g: number | null } | null,
+    consumedProteinG: number | null,
+  ) => {
+    const p = await profile();
+    if (!p.healthConsent)
+      return { available: false, reason: 'Consentement santé non donné : poids inconnu du coach.' };
+    const w = await latestWeight();
+    if (!w) return { available: false, reason: 'Aucune pesée sur les 180 derniers jours.' };
+    const perKg = (g: number | null | undefined) =>
+      g === null || g === undefined ? null : r1(g / w.kg);
+    const heightCm = p.profile.height_m ? Math.round(Number(p.profile.height_m) * 100) : null;
+    const age = p.profile.birth_date ? ageOn(p.profile.birth_date, today) : null;
+    let needs: Record<string, unknown> = {
+      available: false,
+      reason: 'Taille ou date de naissance manquante dans le profil.',
+    };
+    if (heightCm && age !== null) {
+      try {
+        const bmr = estimateBmr('mifflin_st_jeor', {
+          weightKg: w.kg,
+          heightCm,
+          age,
+          sex: p.profile.biological_sex ?? null,
+        });
+        const exp = dailyExpenditure(
+          bmr.kcal,
+          'light',
+          sessions
+            .filter((s) => (s.durationMin ?? 0) > 0)
+            .map((s) => ({ sport: s.sport as SportType, durationMin: s.durationMin as number })),
+          w.kg,
+        );
+        needs = {
+          available: true,
+          bmr_kcal: exp.bmrKcal,
+          activity_level_assumed: 'léger (hors sport)',
+          activity_factor: ACTIVITY_PAL.light,
+          base_kcal: exp.baseKcal,
+          sessions_kcal: exp.activityKcal,
+          total_kcal: exp.totalKcal,
+          method: 'Mifflin-St Jeor',
+          warnings: bmr.warnings.map((x) => x.message),
+          note: 'Estimations (±10 à 15 %), pas des mesures ; les kcal de la montre non plus.',
+        };
+      } catch {
+        needs = { available: false, reason: 'Valeurs du profil hors des plages prises en charge.' };
+      }
+    }
+    return {
+      weight_kg: r1(w.kg),
+      weighed_on: w.date,
+      estimated_needs: needs,
+      targets_per_kg: targets && {
+        protein_g_per_kg: perKg(targets.protein_g),
+        carbs_g_per_kg: perKg(targets.carbs_g),
+        fat_g_per_kg: perKg(targets.fat_g),
+      },
+      consumed_protein_g_per_kg: perKg(consumedProteinG),
+      algorithm: algorithmTag(NEEDS_ALGORITHM),
+    };
+  };
   const recipes = () =>
     once('recipes', async () => {
       const list = await data.recipes();
@@ -456,9 +539,9 @@ export function createToolbox(opts: ToolboxOptions) {
       ]);
       const { type, fromPlan } = dayTypeFor(plan[0]?.day.day_type_id, types);
       const totals = dayTotals(entries);
-      const suggestion = types.length
-        ? suggestDayType(sessionsOf(planned, acts), types).value
-        : null;
+      const sessions = sessionsOf(planned, acts);
+      const suggestion = types.length ? suggestDayType(sessions, types).value : null;
+      const body = await energyNeeds(sessions, targetsOf(type), totals.protein_g);
       return {
         date,
         day_type: type
@@ -487,6 +570,7 @@ export function createToolbox(opts: ToolboxOptions) {
           meal_slot: i.meal_slot,
           grams: i.grams,
         })),
+        body_and_needs: body,
         algorithm: algorithmTag(DAY_TOTALS_ALGORITHM),
       };
     },
@@ -911,15 +995,15 @@ export function createToolbox(opts: ToolboxOptions) {
     },
     async get_recovery_status() {
       const from = addDaysIso(today, -RECOVERY_WINDOW_DAYS);
-      const [p, acts, checkins, metrics] = await Promise.all([
+      const [p, checkins, metrics] = await Promise.all([
         profile(),
-        data.activities(from, today),
         data.checkins(from, today),
         data.metrics(from, today),
       ]);
+      // Sans la charge ni l'effort noté (Remi, 15/12/2026) : état du jour sur les mesures.
       const st = trainingStatus({
         today,
-        activities: acts,
+        activities: [],
         checkins,
         metrics: mergeMetricsByDay(metrics),
         sensitivity: (p.training.load_sensitivity ?? 'standard') as LoadSensitivity,
@@ -944,17 +1028,10 @@ export function createToolbox(opts: ToolboxOptions) {
             soreness: c.soreness,
           })),
         checkin_scales: `notes de ${CHECKIN_SCALE_MIN} à ${CHECKIN_SCALE_MAX} : qualité du sommeil (haut = bon), fatigue, stress, courbatures (haut = élevé)`,
-        load: st.srpe && {
-          week_load: st.srpe.weekLoad,
-          acute_chronic_ratio: st.srpe.ratio,
-          ratio_threshold: r.ratioThreshold,
-          /** Charge 7 jours / moyenne des 4 blocs précédents (1 = stable). */
-          week_vs_previous_4: st.srpe.weeklyChange,
-        },
         health_data: p.healthConsent
           ? 'incluses (FC de repos, VFC, douleur)'
           : 'non visibles : consentement santé non donné',
-        algorithms: [tagOf(LOAD_METRICS_ALGORITHM), tagOf(READINESS_ALGORITHM)],
+        algorithms: [tagOf(READINESS_ALGORITHM)],
       };
     },
     async get_weekly_nutrition_summary({ from, to }) {
