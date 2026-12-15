@@ -17,6 +17,7 @@ import {
   type TrainingDayTypeView,
   type TrainingOperationView,
   type ValidationLevel,
+  formatHoursMinutes,
 } from '@tandem/domain';
 import {
   assessReadiness,
@@ -51,7 +52,7 @@ import type { ProposalCheck } from './nutrition-proposals';
  */
 export const TRAINING_VALIDATION_ALGORITHM = {
   id: 'coach.training_validation',
-  version: '1.3.0',
+  version: '1.4.0',
 } as const;
 
 export const TRAINING_RULES = {
@@ -116,6 +117,12 @@ export interface TrainingStatus {
   weeks: { weekStart: string; load: number; sessions: number }[];
   /** Moyenne des 4 dernières semaines complètes ; null sans 4 semaines d'historique. */
   recentWeeklyLoad: number | null;
+  /**
+   * Volume réalisé : minutes de séance par semaine, moyenne des 4 dernières semaines complètes
+   * (null sans 4 semaines d'historique). Base des avertissements de la carte depuis le 15/12/2026
+   * (demande de Remi : les chiffres des séances, pas la charge ni les notes d'effort).
+   */
+  recentWeeklyMinutes: number | null;
   readiness: Readiness;
   missingRpe: number;
 }
@@ -152,6 +159,13 @@ export function trainingStatus(input: {
   const recentWeeklyLoad = enough
     ? Math.round(last4.reduce((s, w) => s + w.load, 0) / last4.length)
     : null;
+  const minutesOf = (w: string) =>
+    past
+      .filter((a) => startOfWeek(a.local_date) === w)
+      .reduce((s, a) => s + a.duration_s / 60, 0);
+  const recentWeeklyMinutes = enough
+    ? Math.round(weekStarts.slice(-4).reduce((s, w) => s + minutesOf(w), 0) / 4)
+    : null;
   const missing = sessionsMissingRpe(past.filter((a) => a.local_date >= addDays(today, -6)));
   const readiness = assessReadiness({
     date: today,
@@ -168,6 +182,7 @@ export function trainingStatus(input: {
     srpe,
     weeks,
     recentWeeklyLoad,
+    recentWeeklyMinutes,
     readiness,
     missingRpe: missing.length,
   };
@@ -178,7 +193,7 @@ export interface TrainingProposalContext {
   /** Séances prévues de la fenêtre utile (semaines touchées par le changement). */
   planned: readonly PlannedInfo[];
   exercises: ReadonlyMap<string, ExerciseInfo>;
-  status: Pick<TrainingStatus, 'recentWeeklyLoad' | 'sensitivity'> & {
+  status: Pick<TrainingStatus, 'recentWeeklyMinutes' | 'sensitivity'> & {
     readiness: Pick<Readiness, 'level' | 'signals'>;
   };
   /**
@@ -451,7 +466,7 @@ export function validateTrainingChange(
 
   if (errors.length) return { ok: false, errors };
 
-  // ---------- Charge prévue par semaine, avant et après ----------
+  // ---------- Volume prévu par semaine (minutes), avant et après ----------
   const removed = new Set([...updates.map((u) => u.base.id), ...cancels.map((c) => c.id)]);
   const before = ctx.planned.filter((p) => p.status === 'planned' && p.scheduled_on >= ctx.today);
   const after: SessionDraft[] = [
@@ -475,10 +490,10 @@ export function validateTrainingChange(
     w: string,
   ) => {
     const inWeek = list.filter((s) => startOfWeek(s.scheduled_on) === w);
-    const loads = inWeek.map(plannedLoad);
+    const minutes = inWeek.map((s) => s.planned_duration_min);
     return {
-      load: Math.round(loads.reduce<number>((s, x) => s + (x ?? 0), 0)),
-      unknown: loads.filter((x) => x === null).length,
+      load: Math.round(minutes.reduce<number>((s, x) => s + (x ?? 0), 0)),
+      unknown: minutes.filter((x) => !x).length,
     };
   };
   const weeks = [...weekSet].sort().map((w) => {
@@ -488,41 +503,41 @@ export function validateTrainingChange(
   });
 
   const params = SENSITIVITY_PARAMS[ctx.status.sensitivity];
-  const recent = ctx.status.recentWeeklyLoad;
+  const recent = ctx.status.recentWeeklyMinutes;
   const sessionOps = creates.length + updates.length + cancels.length;
   const checks = sessionOps
     ? [
         'Séances vérifiées (dates, sport, structure, exercices).',
-        'Charge prévue = durée × effort visé (méthode sRPE du moteur d’entraînement).',
+        'Volume prévu = durées des séances de la semaine, comparé au volume réellement fait.',
       ]
     : [];
   if (!sessionOps) {
-    // Types de journée seuls : la charge ne change pas.
+    // Types de journée seuls : le volume ne change pas.
   } else if (recent && recent > 0) {
-    checks.push(`Comparée à ta charge réalisée récente (moyenne de 4 semaines : ${recent}).`);
+    checks.push(`Comparé à ton volume réalisé récent (moyenne de 4 semaines : ${formatHoursMinutes(recent)}).`);
     for (const w of weeks) {
       if (w.after <= w.before) continue;
       const ratio = w.after / recent;
-      // La charge ne bloque jamais une proposition (demande de l'utilisateur) : elle est
+      // Le volume ne bloque jamais une proposition (demande de l'utilisateur) : elle est
       // programmée telle quelle, avec un avertissement sur la carte.
       if (ratio > params.weeklyChange + TRAINING_RULES.strongWarningMargin) {
         warnings.push(
-          `Semaine du ${w.week_start} : charge prévue ${w.after}, soit ${Math.round(ratio * 100)} % de ta charge récente (${recent}). Au-delà de ${Math.round((params.weeklyChange + TRAINING_RULES.strongWarningMargin) * 100)} %, la hausse est brutale : surveille ta récupération (sommeil, FC de repos) et allège une séance si la fatigue s'installe.`,
+          `Semaine du ${w.week_start} : ${formatHoursMinutes(w.after)} de séances prévues, soit ${Math.round(ratio * 100)} % de ton volume récent (${formatHoursMinutes(recent)} par semaine). Au-delà de ${Math.round((params.weeklyChange + TRAINING_RULES.strongWarningMargin) * 100)} %, la hausse est brutale : surveille ta récupération (sommeil, FC de repos) et allège une séance si la fatigue s'installe.`,
         );
       } else if (ratio > params.weeklyChange) {
         warnings.push(
-          `Semaine du ${w.week_start} : charge prévue en hausse nette (${Math.round(ratio * 100)} % de ta charge récente). Écoute tes sensations.`,
+          `Semaine du ${w.week_start} : volume prévu en hausse nette (${Math.round(ratio * 100)} % de ton volume récent). Surveille ton sommeil et ta FC de repos.`,
         );
       }
     }
   } else {
     warnings.push(
-      'Pas encore 4 semaines d’historique avec effort renseigné : la charge prévue ne peut pas être comparée. Commence prudemment.',
+      'Pas encore 4 semaines de séances enregistrées : le volume prévu ne peut pas être comparé. Commence prudemment.',
     );
   }
   if (weeks.some((w) => w.unknown_sessions > 0)) {
     warnings.push(
-      'Des séances n’ont pas de durée ou d’effort visé : leur charge n’est pas comptée.',
+      'Des séances n’ont pas de durée : elles ne sont pas comptées dans le volume.',
     );
   }
 
@@ -535,7 +550,7 @@ export function validateTrainingChange(
     const bad = changed.filter((s) => soon(s.scheduled_on, TRAINING_RULES.easeDays) && hard(s));
     if (bad.length) {
       warnings.push(
-        `Ton état du jour est « à ménager » : une séance intense (effort ${TRAINING_RULES.hardRpe} ou plus) aujourd'hui ou demain est risquée. Garde-la si tu te sens bien, sinon allège-la ou décale-la.`,
+        `Ton état du jour est « à ménager » (sommeil, FC de repos, VFC) : une séance intense aujourd'hui ou demain est risquée. Garde-la si tu te sens bien, sinon allège-la ou décale-la.`,
       );
     }
   } else if (level === 'watch' && changed.some((s) => soon(s.scheduled_on, 2) && hard(s))) {
@@ -631,6 +646,7 @@ export function validateTrainingChange(
       operations,
       weeks,
       recent_weekly_load: recent,
+      volume_unit: 'min',
       readiness: level,
       ...(dayTypes.views.length ? { day_types: dayTypes.views } : {}),
     },

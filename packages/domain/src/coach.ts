@@ -167,6 +167,11 @@ export interface TrainingComputed {
   weeks: { week_start: string; before: number; after: number; unknown_sessions: number }[];
   /** Charge réalisée moyenne des 4 dernières semaines (sRPE), null sans historique. */
   recent_weekly_load: number | null;
+  /**
+   * 'min' : weeks et recent_weekly_load sont des minutes de séance (volume, depuis le 15/12/2026) ;
+   * absent : anciennes cartes en charge sRPE.
+   */
+  volume_unit?: 'min';
   readiness: ReadinessLevel | null;
   /** Types de journée programmés (plan alimentaire), avec l'ancien quand il change. */
   day_types?: TrainingDayTypeView[];

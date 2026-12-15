@@ -158,9 +158,11 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         status: 'pending',
         validation: check.validationLevel,
         note: 'Carte affichée à l’utilisateur, qui valide ou refuse. Valeurs recalculées par le moteur :',
+        // Volume en minutes de séance (plus de charge sRPE, Remi 15/12/2026).
+        weeks_minutes: t?.weeks,
+        recent_weekly_minutes: t?.recent_weekly_load,
         day_types: t?.day_types?.map((d) => ({ date: d.date, name: d.name })),
-        // Le coach ne commente pas la charge (Remi, 15/12/2026) : avertissements de charge omis.
-        warnings: check.computed.warnings.filter((w) => !/charge|effort visé/i.test(w)),
+        warnings: check.computed.warnings,
       }),
     };
   }
@@ -506,7 +508,7 @@ export function createSportToolbox(opts: SportToolboxOptions) {
         planned: planned.map(plannedInfo),
         exercises: new Map(ex.map((e) => [e.id, { id: e.id, name: e.name, measure: e.measure }])),
         status: {
-          recentWeeklyLoad: s.recentWeeklyLoad,
+          recentWeeklyMinutes: s.recentWeeklyMinutes,
           sensitivity: s.sensitivity,
           readiness: { level: s.readiness.level, signals: s.readiness.signals },
         },

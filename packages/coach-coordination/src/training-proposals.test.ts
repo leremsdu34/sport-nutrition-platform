@@ -61,7 +61,7 @@ const ctx = (over: Partial<TrainingProposalContext['status']> = {}): TrainingPro
   ],
   exercises: new Map([[SQUAT, { id: SQUAT, name: 'Squat', measure: 'reps' as const }]]),
   status: {
-    recentWeeklyLoad: 1000,
+    recentWeeklyMinutes: 1000,
     sensitivity: 'standard',
     readiness: { level: 'favorable', signals: [] },
     ...over,
@@ -209,9 +209,9 @@ describe('changement de programme', () => {
       ['cancel', '2026-12-06', null],
     ]);
     expect(t.operations[1]?.summary).toBe('Squat 3 × 10 à 40 kg');
-    // Avant : 50 × 8 + 90 × 6 = 940 ; après : 50 × 8 + 40 × 5 = 600.
+    // Volume en minutes de séance (Remi, 15/12/2026) : avant 50 + 90 = 140 ; après 50 + 40 = 90.
     expect(t.weeks).toEqual([
-      { week_start: '2026-11-30', before: 940, after: 600, unknown_sessions: 0 },
+      { week_start: '2026-11-30', before: 140, after: 90, unknown_sessions: 0 },
     ]);
   });
 
@@ -262,14 +262,14 @@ describe('changement de programme', () => {
     expect(r.errors).toHaveLength(3);
   });
 
-  it('une hausse de charge brutale ne bloque jamais : avertissement seulement', () => {
+  it('une hausse de volume brutale ne bloque jamais : avertissement seulement', () => {
     const big = validateTrainingChange(
       change({
         creates: [spec({ scheduled_on: '2026-12-03', planned_duration_min: 120, target_rpe: 7 })],
       }),
-      ctx({ recentWeeklyLoad: 700 }),
+      ctx({ recentWeeklyMinutes: 100 }),
     );
-    // 940 + 840 = 1780, soit 254 % de 700 : programmée, avec un avertissement.
+    // 140 + 120 = 260 min, soit 260 % de 100 : programmée, avec un avertissement.
     expect(big.ok).toBe(true);
     if (big.ok) {
       expect(big.computed.warnings.join(' ')).toMatch(/hausse est brutale/);
@@ -279,17 +279,17 @@ describe('changement de programme', () => {
       change({
         creates: [spec({ scheduled_on: '2026-12-04', planned_duration_min: 30, target_rpe: 4 })],
       }),
-      ctx({ recentWeeklyLoad: 800 }),
+      ctx({ recentWeeklyMinutes: 130 }),
     );
-    // 940 + 120 = 1060, soit 133 % de 800 : avertissement (seuil standard 130 %, avertissement renforcé à 150 %).
+    // 140 + 30 = 170 min, soit 131 % de 130 : avertissement (seuil standard 130 %, renforcé à 150 %).
     expect(mid.ok).toBe(true);
     if (mid.ok) expect(mid.computed.warnings.join(' ')).toMatch(/hausse nette/);
   });
 
-  it('une baisse de charge passe toujours', () => {
+  it('une baisse de volume passe toujours', () => {
     const r = validateTrainingChange(
       change({ cancels: [ID.long] }),
-      ctx({ recentWeeklyLoad: 100 }),
+      ctx({ recentWeeklyMinutes: 100 }),
     );
     expect(r.ok).toBe(true);
   });
@@ -297,7 +297,7 @@ describe('changement de programme', () => {
   it('sans historique, prévient sans comparer', () => {
     const r = validateTrainingChange(
       change({ creates: [spec()] }),
-      ctx({ recentWeeklyLoad: null }),
+      ctx({ recentWeeklyMinutes: null }),
     );
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.computed.warnings.join(' ')).toMatch(/4 semaines/);
@@ -344,7 +344,7 @@ describe('changement de programme', () => {
     const creates = [0, 7, 14, 21].map((k) => spec({ scheduled_on: addDays('2026-12-07', k) }));
     const r = validateTrainingChange(
       change({ block: true, creates }),
-      ctx({ recentWeeklyLoad: 1000 }),
+      ctx({ recentWeeklyMinutes: 1000 }),
     );
     expect(r.ok).toBe(true);
     if (!r.ok) return;

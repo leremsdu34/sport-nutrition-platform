@@ -6055,7 +6055,7 @@ function runningPeriodStats(activities, from, to) {
 // packages/coach-coordination/src/training-proposals.ts
 var TRAINING_VALIDATION_ALGORITHM = {
   id: "coach.training_validation",
-  version: "1.3.0"
+  version: "1.4.0"
 };
 var TRAINING_RULES = {
   /** Horizon d'un changement de programme : 12 semaines. */
@@ -6096,6 +6096,8 @@ function trainingStatus(input) {
   const enough = historyStart !== null && historyStart <= addDays(thisWeek, -7 * TRAINING_RULES.minHistoryWeeks);
   const last4 = weeks.slice(-4);
   const recentWeeklyLoad = enough ? Math.round(last4.reduce((s, w) => s + w.load, 0) / last4.length) : null;
+  const minutesOf = (w) => past.filter((a) => startOfWeek(a.local_date) === w).reduce((s, a) => s + a.duration_s / 60, 0);
+  const recentWeeklyMinutes = enough ? Math.round(weekStarts.slice(-4).reduce((s, w) => s + minutesOf(w), 0) / 4) : null;
   const missing = sessionsMissingRpe(past.filter((a) => a.local_date >= addDays(today, -6)));
   const readiness = assessReadiness({
     date: today,
@@ -6112,6 +6114,7 @@ function trainingStatus(input) {
     srpe,
     weeks,
     recentWeeklyLoad,
+    recentWeeklyMinutes,
     readiness,
     missingRpe: missing.length
   };
@@ -6340,10 +6343,10 @@ function validateTrainingChange(input, ctx) {
     weekSet.add(startOfWeek(d));
   const sumWeek = (list, w) => {
     const inWeek = list.filter((s) => startOfWeek(s.scheduled_on) === w);
-    const loads = inWeek.map(plannedLoad);
+    const minutes = inWeek.map((s) => s.planned_duration_min);
     return {
-      load: Math.round(loads.reduce((s, x) => s + (x ?? 0), 0)),
-      unknown: loads.filter((x) => x === null).length
+      load: Math.round(minutes.reduce((s, x) => s + (x ?? 0), 0)),
+      unknown: minutes.filter((x) => !x).length
     };
   };
   const weeks = [...weekSet].sort().map((w) => {
@@ -6352,36 +6355,36 @@ function validateTrainingChange(input, ctx) {
     return { week_start: w, before: b.load, after: a.load, unknown_sessions: a.unknown };
   });
   const params = SENSITIVITY_PARAMS[ctx.status.sensitivity];
-  const recent = ctx.status.recentWeeklyLoad;
+  const recent = ctx.status.recentWeeklyMinutes;
   const sessionOps = creates.length + updates.length + cancels.length;
   const checks = sessionOps ? [
     "S\xE9ances v\xE9rifi\xE9es (dates, sport, structure, exercices).",
-    "Charge pr\xE9vue = dur\xE9e \xD7 effort vis\xE9 (m\xE9thode sRPE du moteur d\u2019entra\xEEnement)."
+    "Volume pr\xE9vu = dur\xE9es des s\xE9ances de la semaine, compar\xE9 au volume r\xE9ellement fait."
   ] : [];
   if (!sessionOps) {
   } else if (recent && recent > 0) {
-    checks.push(`Compar\xE9e \xE0 ta charge r\xE9alis\xE9e r\xE9cente (moyenne de 4 semaines : ${recent}).`);
+    checks.push(`Compar\xE9 \xE0 ton volume r\xE9alis\xE9 r\xE9cent (moyenne de 4 semaines : ${formatHoursMinutes(recent)}).`);
     for (const w of weeks) {
       if (w.after <= w.before) continue;
       const ratio = w.after / recent;
       if (ratio > params.weeklyChange + TRAINING_RULES.strongWarningMargin) {
         warnings.push(
-          `Semaine du ${w.week_start} : charge pr\xE9vue ${w.after}, soit ${Math.round(ratio * 100)} % de ta charge r\xE9cente (${recent}). Au-del\xE0 de ${Math.round((params.weeklyChange + TRAINING_RULES.strongWarningMargin) * 100)} %, la hausse est brutale : surveille ta r\xE9cup\xE9ration (sommeil, FC de repos) et all\xE8ge une s\xE9ance si la fatigue s'installe.`
+          `Semaine du ${w.week_start} : ${formatHoursMinutes(w.after)} de s\xE9ances pr\xE9vues, soit ${Math.round(ratio * 100)} % de ton volume r\xE9cent (${formatHoursMinutes(recent)} par semaine). Au-del\xE0 de ${Math.round((params.weeklyChange + TRAINING_RULES.strongWarningMargin) * 100)} %, la hausse est brutale : surveille ta r\xE9cup\xE9ration (sommeil, FC de repos) et all\xE8ge une s\xE9ance si la fatigue s'installe.`
         );
       } else if (ratio > params.weeklyChange) {
         warnings.push(
-          `Semaine du ${w.week_start} : charge pr\xE9vue en hausse nette (${Math.round(ratio * 100)} % de ta charge r\xE9cente). \xC9coute tes sensations.`
+          `Semaine du ${w.week_start} : volume pr\xE9vu en hausse nette (${Math.round(ratio * 100)} % de ton volume r\xE9cent). Surveille ton sommeil et ta FC de repos.`
         );
       }
     }
   } else {
     warnings.push(
-      "Pas encore 4 semaines d\u2019historique avec effort renseign\xE9 : la charge pr\xE9vue ne peut pas \xEAtre compar\xE9e. Commence prudemment."
+      "Pas encore 4 semaines de s\xE9ances enregistr\xE9es : le volume pr\xE9vu ne peut pas \xEAtre compar\xE9. Commence prudemment."
     );
   }
   if (weeks.some((w) => w.unknown_sessions > 0)) {
     warnings.push(
-      "Des s\xE9ances n\u2019ont pas de dur\xE9e ou d\u2019effort vis\xE9 : leur charge n\u2019est pas compt\xE9e."
+      "Des s\xE9ances n\u2019ont pas de dur\xE9e : elles ne sont pas compt\xE9es dans le volume."
     );
   }
   const level = ctx.status.readiness.level;
@@ -6392,7 +6395,7 @@ function validateTrainingChange(input, ctx) {
     const bad = changed.filter((s) => soon(s.scheduled_on, TRAINING_RULES.easeDays) && hard(s));
     if (bad.length) {
       warnings.push(
-        `Ton \xE9tat du jour est \xAB \xE0 m\xE9nager \xBB : une s\xE9ance intense (effort ${TRAINING_RULES.hardRpe} ou plus) aujourd'hui ou demain est risqu\xE9e. Garde-la si tu te sens bien, sinon all\xE8ge-la ou d\xE9cale-la.`
+        `Ton \xE9tat du jour est \xAB \xE0 m\xE9nager \xBB (sommeil, FC de repos, VFC) : une s\xE9ance intense aujourd'hui ou demain est risqu\xE9e. Garde-la si tu te sens bien, sinon all\xE8ge-la ou d\xE9cale-la.`
       );
     }
   } else if (level === "watch" && changed.some((s) => soon(s.scheduled_on, 2) && hard(s))) {
@@ -6472,6 +6475,7 @@ function validateTrainingChange(input, ctx) {
       operations,
       weeks,
       recent_weekly_load: recent,
+      volume_unit: "min",
       readiness: level,
       ...dayTypes.views.length ? { day_types: dayTypes.views } : {}
     },
@@ -7905,9 +7909,11 @@ function createSportToolbox(opts) {
         status: "pending",
         validation: check.validationLevel,
         note: "Carte affich\xE9e \xE0 l\u2019utilisateur, qui valide ou refuse. Valeurs recalcul\xE9es par le moteur :",
+        // Volume en minutes de séance (plus de charge sRPE, Remi 15/12/2026).
+        weeks_minutes: t?.weeks,
+        recent_weekly_minutes: t?.recent_weekly_load,
         day_types: t?.day_types?.map((d) => ({ date: d.date, name: d.name })),
-        // Le coach ne commente pas la charge (Remi, 15/12/2026) : avertissements de charge omis.
-        warnings: check.computed.warnings.filter((w) => !/charge|effort visé/i.test(w))
+        warnings: check.computed.warnings
       })
     };
   }
@@ -8229,7 +8235,7 @@ function createSportToolbox(opts) {
         planned: planned.map(plannedInfo),
         exercises: new Map(ex.map((e) => [e.id, { id: e.id, name: e.name, measure: e.measure }])),
         status: {
-          recentWeeklyLoad: s.recentWeeklyLoad,
+          recentWeeklyMinutes: s.recentWeeklyMinutes,
           sensitivity: s.sensitivity,
           readiness: { level: s.readiness.level, signals: s.readiness.signals }
         },

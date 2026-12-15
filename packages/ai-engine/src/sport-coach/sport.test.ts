@@ -199,7 +199,7 @@ describe('proposition de programme', () => {
     ]);
     expect(payload.creates[0]).toMatchObject({ running_type: 'easy', structure: [] });
     expect(p.computed.training?.operations.map((o) => o.op)).toEqual(['create', 'update']);
-    expect(p.algorithms).toEqual(['coach.training_validation@1.3.0']);
+    expect(p.algorithms).toEqual(['coach.training_validation@1.4.0']);
   });
 
   it('séance structurée : étapes rangées au format de l’app', async () => {
@@ -273,7 +273,7 @@ describe('proposition de programme', () => {
     expect(saved).toHaveLength(1);
   });
 
-  it('hausse brutale de charge : semaine programmée, avec un avertissement', async () => {
+  it('hausse brutale du volume : semaine programmée, avec un avertissement', async () => {
     const { tb, saved } = toolbox();
     const out = await tb.run('propose_training_change', {
       title: 'Grosse semaine',
@@ -291,8 +291,10 @@ describe('proposition de programme', () => {
       cancels: [],
     });
     expect(out.isError).toBeFalsy();
-    // La carte garde l'avertissement ; le coach ne le reçoit pas (pas de charge, Remi 15/12).
-    expect(out.content).not.toMatch(/hausse est brutale/);
+    // Volume en minutes de séance, plus de charge sRPE (Remi, 15/12/2026).
+    expect(out.content).toMatch(/hausse est brutale/);
+    expect(out.content).toMatch(/de séances prévues/);
+    expect(out.content).not.toMatch(/charge/);
     expect(saved).toHaveLength(1);
     expect(JSON.stringify(saved[0])).toMatch(/hausse est brutale/);
   });
