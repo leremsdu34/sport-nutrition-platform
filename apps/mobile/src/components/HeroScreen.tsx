@@ -1,7 +1,7 @@
 import { Icon, Text, type IconName } from '@tandem/ui';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GradientFill } from '@/components/Gradient';
@@ -27,6 +27,8 @@ export interface HeroAction {
  */
 export function HeroScreen({
   kicker,
+  onKickerPress,
+  kickerHint,
   title,
   actions = [],
   hero,
@@ -36,6 +38,10 @@ export function HeroScreen({
   /** Écran ouvert depuis un autre (ex. bilan des macros) : bouton de retour à gauche du titre. */
   onBack?: () => void;
   kicker: string;
+  /** Surtitre touchable (ex. Sport : la date ramène au jour actuel). */
+  onKickerPress?: () => void;
+  /** Ce que fait le toucher du surtitre, pour les lecteurs d'écran. */
+  kickerHint?: string;
   title: string;
   /** Boutons placés à gauche du « + » (ex. roue crantée de Nutrition). */
   actions?: HeroAction[];
@@ -45,6 +51,15 @@ export function HeroScreen({
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { frameRef, scrollRef, inset, onScroll, reveal, scroll } = useKeyboardAwareScroll();
+  const kickerText = (
+    <Text
+      className="font-medium text-[14px] leading-[18px]"
+      style={{ color: onHero, opacity: 0.85 }}
+      numberOfLines={1}
+    >
+      {kicker}
+    </Text>
+  );
   return (
     <View ref={frameRef} className="flex-1 bg-bg" collapsable={false}>
       <ScrollView
@@ -67,13 +82,19 @@ export function HeroScreen({
                 </HeroRoundButton>
               ) : null}
               <View className="flex-1">
-                <Text
-                  className="font-medium text-[14px] leading-[18px]"
-                  style={{ color: onHero, opacity: 0.85 }}
-                  numberOfLines={1}
-                >
-                  {kicker}
-                </Text>
+                {onKickerPress ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityHint={kickerHint}
+                    onPress={onKickerPress}
+                    hitSlop={8}
+                    className="self-start"
+                  >
+                    {kickerText}
+                  </Pressable>
+                ) : (
+                  kickerText
+                )}
                 <Text
                   accessibilityRole="header"
                   className="font-extrabold text-[28px] leading-[34px]"
