@@ -398,7 +398,7 @@ describe('Edge Function coach-sport', () => {
     );
     expect(ev.map((e) => e.type)).toContain('proposal');
     expect(ev.at(-1)?.type).toBe('done');
-    expect(model.requests[0]?.system).toMatch(/coach sportif de Tandem/);
+    expect(model.requests[0]?.system).toMatch(/coach de l'écran Sport/);
     expect(model.requests[0]?.tools.map((t) => t.name)).toContain('propose_training_change');
     expect(db.rows('coach_conversations')[0]).toMatchObject({ coach: 'sport' });
     expect(db.rows('coach_proposals')[0]).toMatchObject({
