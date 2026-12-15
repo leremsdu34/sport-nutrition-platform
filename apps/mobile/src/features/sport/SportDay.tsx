@@ -69,6 +69,7 @@ export function HeroWeek({
         );
         const missed = open && d < today;
         const color = isSel ? undefined : onHero;
+        const isToday = d === today;
         return (
           <Pressable
             key={d}
@@ -81,12 +82,24 @@ export function HeroWeek({
             className={`flex-1 items-center gap-[2px] rounded-control py-s8 active:opacity-80 ${
               isSel ? 'bg-surface' : ''
             }`}
+            // Jour actuel encadré : contour blanc, fond éclairci et « Auj. » (choix C de Remi, 15/12).
+            style={
+              isToday
+                ? {
+                    borderWidth: 2,
+                    borderColor: onHero,
+                    backgroundColor: isSel ? undefined : `${onHero}33`,
+                  }
+                : undefined
+            }
           >
             <Text
-              className={`text-[12px] leading-[16px] ${isSel ? 'text-energy' : ''}`}
+              className={`text-[12px] leading-[16px] ${isSel ? 'text-energy' : ''} ${
+                isToday ? 'font-extrabold' : ''
+              }`}
               style={color ? { color, opacity: 0.9 } : undefined}
             >
-              {dayLabels[weekday(d)]}
+              {isToday ? 'Auj.' : dayLabels[weekday(d)]}
             </Text>
             <Text
               className={`font-bold text-[17px] leading-[22px] ${isSel ? 'text-energy' : ''}`}
