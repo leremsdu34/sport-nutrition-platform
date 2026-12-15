@@ -104,19 +104,19 @@ describe('définitions des outils du coach sportif', () => {
 });
 
 describe('outils de lecture', () => {
-  it('état d’entraînement calculé par les moteurs', async () => {
+  it('état du jour sur les mesures seulement, sans charge ni effort noté (Remi, 15/12/2026)', async () => {
     const { tb } = toolbox();
     const out = await tb.run('get_training_status', {});
     expect(out.isError).toBe(false);
     const v = JSON.parse(out.content);
-    expect(v.recent_weekly_load_4w).toBeGreaterThan(0);
-    expect(v.weekly_loads).toHaveLength(6);
-    expect(v.srpe.ratio).not.toBeNull();
+    expect(v).not.toHaveProperty('srpe');
+    expect(v).not.toHaveProperty('weekly_loads');
+    expect(out.content).not.toMatch(/load|rpe/i);
     // Plus de questionnaire de ressenti : aucun check-in réclamé.
     expect(v.readiness.signals.map((s: { code: string }) => s.code)).not.toContain(
       'checkin_missing',
     );
-    expect(v.algorithms).toEqual(['recovery.load_metrics@1.0.0', 'recovery.readiness@1.1.0']);
+    expect(v.algorithms).toEqual(['recovery.readiness@1.1.0']);
   });
 
   it('sommeil, récupération et alimentation des derniers jours, avec références', async () => {
@@ -291,8 +291,10 @@ describe('proposition de programme', () => {
       cancels: [],
     });
     expect(out.isError).toBeFalsy();
-    expect(out.content).toMatch(/hausse est brutale/);
+    // La carte garde l'avertissement ; le coach ne le reçoit pas (pas de charge, Remi 15/12).
+    expect(out.content).not.toMatch(/hausse est brutale/);
     expect(saved).toHaveLength(1);
+    expect(JSON.stringify(saved[0])).toMatch(/hausse est brutale/);
   });
 
   it('un exercice inconnu est refusé', async () => {

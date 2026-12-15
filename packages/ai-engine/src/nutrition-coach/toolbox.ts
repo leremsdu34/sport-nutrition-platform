@@ -62,7 +62,6 @@ import {
   type ReviewDayInput,
 } from '@tandem/nutrition-engine';
 import {
-  LOAD_METRICS_ALGORITHM,
   mergeMetricsByDay,
   READINESS_ALGORITHM,
 } from '@tandem/recovery-engine';
@@ -996,15 +995,15 @@ export function createToolbox(opts: ToolboxOptions) {
     },
     async get_recovery_status() {
       const from = addDaysIso(today, -RECOVERY_WINDOW_DAYS);
-      const [p, acts, checkins, metrics] = await Promise.all([
+      const [p, checkins, metrics] = await Promise.all([
         profile(),
-        data.activities(from, today),
         data.checkins(from, today),
         data.metrics(from, today),
       ]);
+      // Sans la charge ni l'effort noté (Remi, 15/12/2026) : état du jour sur les mesures.
       const st = trainingStatus({
         today,
-        activities: acts,
+        activities: [],
         checkins,
         metrics: mergeMetricsByDay(metrics),
         sensitivity: (p.training.load_sensitivity ?? 'standard') as LoadSensitivity,
@@ -1029,17 +1028,10 @@ export function createToolbox(opts: ToolboxOptions) {
             soreness: c.soreness,
           })),
         checkin_scales: `notes de ${CHECKIN_SCALE_MIN} à ${CHECKIN_SCALE_MAX} : qualité du sommeil (haut = bon), fatigue, stress, courbatures (haut = élevé)`,
-        load: st.srpe && {
-          week_load: st.srpe.weekLoad,
-          acute_chronic_ratio: st.srpe.ratio,
-          ratio_threshold: r.ratioThreshold,
-          /** Charge 7 jours / moyenne des 4 blocs précédents (1 = stable). */
-          week_vs_previous_4: st.srpe.weeklyChange,
-        },
         health_data: p.healthConsent
           ? 'incluses (FC de repos, VFC, douleur)'
           : 'non visibles : consentement santé non donné',
-        algorithms: [tagOf(LOAD_METRICS_ALGORITHM), tagOf(READINESS_ALGORITHM)],
+        algorithms: [tagOf(READINESS_ALGORITHM)],
       };
     },
     async get_weekly_nutrition_summary({ from, to }) {

@@ -97,13 +97,13 @@ const shared = (name: string) => {
 export const SPORT_COACH_TOOLS: readonly ToolDefinition[] = [
   tool(
     'get_user_profile',
-    'Profil sportif : niveau, objectifs, sports pratiqués (séances par semaine, durée habituelle), jours disponibles, créneaux préférés, matériel, sensibilité à la charge, contraintes d’emploi du temps. À lire avant toute proposition.',
+    'Profil sportif : niveau, objectifs, sports pratiqués (séances par semaine, durée habituelle), jours disponibles, créneaux préférés, matériel, contraintes d’emploi du temps. À lire avant toute proposition.',
     obj({}),
   ),
   shared('get_coach_memory'),
   tool(
     'get_training_status',
-    'État d’entraînement du jour calculé par les moteurs : état du jour (favorable, à surveiller, à ménager) et ses signaux, charge sRPE (aiguë, chronique, rapport, monotonie, variation hebdomadaire), charge des 6 dernières semaines et moyenne des 4 dernières, séances sans effort noté.',
+    'État du jour calculé par le moteur sur les seules mesures de la montre (sommeil, FC de repos, VFC) : favorable, à surveiller ou à ménager, et ses signaux. Ni charge ni effort noté.',
     obj({}),
   ),
   tool(
@@ -123,7 +123,7 @@ export const SPORT_COACH_TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     'get_session_analysis',
-    'Analyse des séances réalisées un jour donné, calculée par le moteur : durée, distance, allure, vitesse, FC moyenne et max, mètres par battement, cadence, dénivelé, kcal, effort noté, exercices et charges (musculation), séance prévue liée, et les 3 séances semblables précédentes (même sport et même type) avec les écarts déjà calculés. À lire pour tout avis sur une séance réalisée.',
+    'Analyse des séances réalisées un jour donné, calculée par le moteur : durée, distance, allure, vitesse, FC moyenne et max, mètres par battement, cadence, dénivelé, kcal, exercices et charges (musculation), séance prévue liée, et les 3 séances semblables précédentes (même sport et même type) avec les écarts déjà calculés. À lire pour tout avis sur une séance réalisée.',
     obj({ date: date('Date de la séance (AAAA-MM-JJ).') }),
   ),
   tool(

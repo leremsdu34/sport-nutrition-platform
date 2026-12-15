@@ -31,7 +31,7 @@ export const TRAINING_TOOLS_FOR_GLOBAL = [
 ] as const;
 
 const PROFILE_DESCRIPTION =
-  'Profil de l’utilisateur : objectifs, niveau et sports pratiqués (séances par semaine, durée habituelle), jours disponibles, créneaux préférés, matériel et sensibilité à la charge, préférences alimentaires (régime, repas par jour, temps de cuisine, aliments aimés et exclus), allergies et intolérances déclarées (si le consentement santé est donné). À lire avant toute proposition.';
+  'Profil de l’utilisateur : objectifs, niveau et sports pratiqués (séances par semaine, durée habituelle), jours disponibles, créneaux préférés, matériel, préférences alimentaires (régime, repas par jour, temps de cuisine, aliments aimés et exclus), allergies et intolérances déclarées (si le consentement santé est donné). À lire avant toute proposition.';
 
 export const GLOBAL_COACH_TOOLS: readonly ToolDefinition[] = [
   ...NUTRITION_COACH_TOOLS.map((t) =>
@@ -61,7 +61,7 @@ export function globalTurnContext(
     );
   } else if (req.preset === 'weekly_review') {
     lines.push(
-      'Bilan de la semaine demandé : lis get_weekly_nutrition_summary et get_training_history sur les 7 derniers jours, get_training_status, puis get_training_calendar sur les 7 prochains. Résume en quelques points la régularité de l’entraînement, la charge, l’alimentation par rapport aux objectifs et aux séances (glucides les jours intenses, protéines), puis une piste pour l’alimentation et une pour l’entraînement. Propose un changement seulement si les données le justifient.',
+      'Bilan de la semaine demandé : lis get_weekly_nutrition_summary et get_training_history sur les 7 derniers jours, get_training_status, puis get_training_calendar sur les 7 prochains. Résume en quelques points la régularité et le volume de l’entraînement, ce que disent les données des séances (allure, FC), l’alimentation par rapport aux objectifs et aux séances (glucides les jours intenses, protéines), puis une piste pour l’alimentation et une pour l’entraînement. Propose un changement seulement si les données le justifient.',
     );
   }
   return lines.join('\n');

@@ -129,7 +129,7 @@ export const NUTRITION_COACH_TOOLS: readonly ToolDefinition[] = [
   ),
   tool(
     'get_recovery_status',
-    'Récupération du jour calculée par le moteur (même calcul que la rubrique Récupération) : état du jour (bon, à surveiller, à ménager), signaux, check-in du jour et des 7 derniers jours (sommeil, fatigue, stress, courbatures), rapport de charge aigu/chronique. À lire pour adapter les repas à la fatigue, au sommeil ou à une semaine chargée.',
+    'Récupération du jour calculée par le moteur (même calcul que la rubrique Récupération) : état du jour (bon, à surveiller, à ménager), signaux, check-in du jour et des 7 derniers jours (sommeil, fatigue, stress, courbatures). Sans charge d’entraînement. À lire pour adapter les repas à la fatigue, au sommeil ou à une semaine chargée.',
     obj({}),
   ),
   tool(

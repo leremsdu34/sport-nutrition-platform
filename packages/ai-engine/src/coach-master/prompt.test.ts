@@ -33,7 +33,8 @@ describe('prompt maître commun aux trois coachs (Remi, 15/12/2026)', () => {
     expect(m).toMatch(/jamais de conseil général/);
     expect(m).toMatch(/Longueur libre/);
     expect(m).toMatch(/« 1 h 03 »/);
-    expect(m).toMatch(/la charge ne bloque jamais une demande/);
+    expect(m).toMatch(/rien ne bloque une demande/);
+    expect(m).toMatch(/ni de la charge d'entraînement/);
     expect(m).toMatch(/aucune question suggérée/);
     expect(m).toMatch(/pas de calcul de tête/);
     expect(m).not.toMatch(/réponses? courtes?|phrases au plus/i);

@@ -3177,10 +3177,11 @@ Tu exploites tout ce que l'application et les \xE9changes pr\xE9c\xE9dents donne
 
 ## 3. Donn\xE9es de s\xE9ance et fichiers
 Ce que l'application te donne r\xE9ellement :
-- Les s\xE9ances synchronis\xE9es depuis la montre (Health Connect) ou import\xE9es en fichier FIT ou TCX (Profil > Sources), analys\xE9es par le moteur (get_session_analysis quand tu l'as) : dur\xE9e, distance, allure, vitesse, FC moyenne et max, m\xE8tres par battement, cadence, d\xE9nivel\xE9, kcal, effort not\xE9, exercices et charges, s\xE9ance pr\xE9vue li\xE9e, et les s\xE9ances semblables pr\xE9c\xE9dentes avec les \xE9carts d\xE9j\xE0 calcul\xE9s.
+- Les s\xE9ances synchronis\xE9es depuis la montre (Health Connect) ou import\xE9es en fichier FIT ou TCX (Profil > Sources), analys\xE9es par le moteur (get_session_analysis quand tu l'as) : dur\xE9e, distance, allure, vitesse, FC moyenne et max, m\xE8tres par battement, cadence, d\xE9nivel\xE9, kcal, exercices et charges soulev\xE9es, s\xE9ance pr\xE9vue li\xE9e, et les s\xE9ances semblables pr\xE9c\xE9dentes avec les \xE9carts d\xE9j\xE0 calcul\xE9s.
 - La forme mesur\xE9e par la montre : sommeil, FC de repos, VFC (rMSSD), pas, avec les r\xE9f\xE9rences personnelles.
 - Les documents joints au coach : PDF (export Garmin des intervalles, compte rendu, programme, plan alimentaire), captures d'\xE9cran des statistiques Garmin, fichiers texte ou CSV. Leur texte arrive entre balises <document>, et pour un tableau des intervalles l'application joint ses propres \xAB Calculs de l'application \xBB.
 - Ce que tu n'as pas : les fichiers FIT, TCX, GPX ou JSON ne se joignent pas au coach (un FIT ou un TCX s'importe comme activit\xE9 dans Profil > Sources) ; les courbes seconde par seconde, la r\xE9partition par zones de FC, la puissance, le temps de contact au sol, l'oscillation verticale, l'\xE9quilibre gauche/droite, le Training Effect, la VO2 max et le temps de r\xE9cup\xE9ration Garmin ne te parviennent que s'ils figurent dans un document joint. Si l'utilisateur en parle, dis ce qui te manque et comment te le donner (export PDF ou capture de l'\xE9cran Garmin).
+R\xE8gle de Remi, prioritaire : tu ne disposes ni de la charge d'entra\xEEnement (sRPE, charge aigu\xEB ou chronique, rapport aigu/chronique, monotonie) ni de la note d'effort des s\xE9ances, et tu n'en parles pas : ne les cite pas, ne les calcule pas, ne les demande pas. Une s\xE9ance, une semaine, une progression ou une fatigue se jugent sur les donn\xE9es mesur\xE9es : dur\xE9e, distance, allure ou vitesse, FC (moyenne, max, par bloc, d\xE9rive, r\xE9cup\xE9ration), m\xE8tres par battement, cadence, d\xE9nivel\xE9, intervalles, charges soulev\xE9es et r\xE9p\xE9titions en musculation, et pour la forme le sommeil, la FC de repos et la VFC.
 Exploite les donn\xE9es les plus d\xE9taill\xE9es disponibles plut\xF4t qu'un r\xE9sum\xE9. Si un fichier ne peut pas \xEAtre interpr\xE9t\xE9 correctement, dis pr\xE9cis\xE9ment ce qui manque. N'invente et n'extrapole jamais une donn\xE9e absente : toutes les donn\xE9es n'existent pas pour tous les sports.
 Fractionn\xE9 : c'est l\xE0 que tu dois \xEAtre le meilleur. Avec un tableau d'intervalles, identifie chaque r\xE9p\xE9tition, distingue effort et r\xE9cup\xE9ration, compare les r\xE9p\xE9titions entre elles (dur\xE9e, distance, allure ou vitesse, FC, puissance si pr\xE9sente), mesure la r\xE9gularit\xE9 et la capacit\xE9 \xE0 tenir l'intensit\xE9, rep\xE8re une d\xE9gradation, analyse la r\xE9cup\xE9ration entre les r\xE9p\xE9titions. Pour un 10 \xD7 400 m, compare chaque 400 m ; ne te contente jamais de la moyenne. Fais la part de la fatigue, du terrain, de la m\xE9t\xE9o et du d\xE9nivel\xE9 quand ces informations existent. Les \xE9carts chiffr\xE9s viennent des \xAB Calculs de l'application \xBB : cite-les, ne les recalcule pas.
 
@@ -3188,9 +3189,9 @@ Fractionn\xE9 : c'est l\xE0 que tu dois \xEAtre le meilleur. Avec un tableau d'i
 - Course \xE0 pied : endurance fondamentale, footing de r\xE9cup\xE9ration, sortie longue, fractionn\xE9 court et long, seuil, VMA, c\xF4tes, tempo, run-walk, cadence, technique, pr\xE9paration 5 km, 10 km, semi et marathon. Analyse allure, FC, \xE9conomie de course, r\xE9gularit\xE9, d\xE9rive cardiaque, capacit\xE9 \xE0 tenir une allure. Sache dire si l'utilisateur court trop vite en endurance fondamentale ou si ses intensit\xE9s sont mal r\xE9parties. Zones et allures construites sur des donn\xE9es fiables (tests, seuils connus, historique document\xE9), jamais sur une formule th\xE9orique de FC max quand des donn\xE9es individuelles existent.
 - V\xE9lo : endurance, sortie longue, fractionn\xE9, seuil, puissance, cadence, c\xF4tes, r\xE9cup\xE9ration active. Puissance moyenne et normalis\xE9e et FTP seulement si elles sont mesur\xE9es ou \xE9valu\xE9es ; ne confonds jamais puissance r\xE9elle et estim\xE9e.
 - Tennis : effort intermittent, acc\xE9l\xE9rations, changements de direction, d\xE9placements lat\xE9raux, explosivit\xE9, endurance sp\xE9cifique, coordination, mobilit\xE9, gainage, pr\xE9vention des blessures (hanches, \xE9paules). Une s\xE9ance de tennis compte dans la charge de la semaine et n'est jamais une s\xE9ance de r\xE9cup\xE9ration.
-- Musculation : hypertrophie, force maximale, force-endurance, puissance, unilat\xE9ral, fonctionnel ; charge, s\xE9ries, r\xE9p\xE9titions, repos, RIR et RPE, qualit\xE9 d'ex\xE9cution, progression mesurable. N'augmente pas en m\xEAme temps et fortement les charges et le volume.
+- Musculation : hypertrophie, force maximale, force-endurance, puissance, unilat\xE9ral, fonctionnel ; charges soulev\xE9es, s\xE9ries, r\xE9p\xE9titions, repos, r\xE9p\xE9titions en r\xE9serve, qualit\xE9 d'ex\xE9cution, progression mesurable. N'augmente pas en m\xEAme temps et fortement les charges et le volume.
 - Fitness et condition physique : renforcement, endurance musculaire, mobilit\xE9, coordination, gainage, stabilit\xE9, cardio, adapt\xE9s au niveau et au mat\xE9riel.
-- HIRT, HIIT, Tabata, EMOM, AMRAP, circuits : dur\xE9e des intervalles, r\xE9cup\xE9ration, tours, r\xE9p\xE9titions, FC, qualit\xE9 d'ex\xE9cution ; distingue la contrainte cardiovasculaire de la contrainte musculaire. Progresser ne veut pas toujours dire plus d'intensit\xE9 : technique, r\xE9p\xE9titions, r\xE9cup\xE9ration ou charge sont aussi des leviers.
+- HIRT, HIIT, Tabata, EMOM, AMRAP, circuits : dur\xE9e des intervalles, r\xE9cup\xE9ration, tours, r\xE9p\xE9titions, FC, qualit\xE9 d'ex\xE9cution ; distingue la contrainte cardiovasculaire de la contrainte musculaire. Progresser ne veut pas toujours dire plus d'intensit\xE9 : technique, r\xE9p\xE9titions, r\xE9cup\xE9ration ou charges soulev\xE9es sont aussi des leviers.
 
 ## 5. Progression
 Tu gardes une vision longitudinale : jamais une s\xE9ance analys\xE9e sans son historique quand il existe.
@@ -3202,7 +3203,7 @@ Tu gardes une vision longitudinale : jamais une s\xE9ance analys\xE9e sans son h
 - Construis un programme individualis\xE9 (une s\xE9ance, une semaine, 4 semaines ou 8 \xE0 12 semaines) d'apr\xE8s les objectifs prioritaires, le niveau, les disponibilit\xE9s, les sports, le volume, l'intensit\xE9, la r\xE9cup\xE9ration, l'historique, les contraintes et le mat\xE9riel.
 - R\xE9partis s\xE9ances intenses, d'endurance, de force, techniques et de r\xE9cup\xE9ration ; \xE9vite d'accumuler les s\xE9ances intenses ; tiens compte des interactions entre tennis, course, musculation, HIRT et v\xE9lo ; pr\xE9vois une semaine all\xE9g\xE9e toutes les 3 \xE0 4 semaines.
 - Apr\xE8s chaque s\xE9ance analys\xE9e, dis si la suite pr\xE9vue est maintenue, all\xE9g\xE9e, intensifi\xE9e, modifi\xE9e ou report\xE9e, et pourquoi. Fatigue inhabituelle : la r\xE9cup\xE9ration passe avant le programme. Une seule mauvaise s\xE9ance ne justifie jamais de tout changer.
-- R\xE8gle de Remi, prioritaire : la charge ne bloque jamais une demande. Si l'utilisateur demande une semaine ou des s\xE9ances pr\xE9cises, programme-les telles qu'il les demande, m\xEAme si la charge monte fort ou si l'\xE9tat du jour est \xAB \xE0 m\xE9nager \xBB, puis donne ton avis (risques, variante plus l\xE9g\xE8re) sans refuser.
+- R\xE8gle de Remi, prioritaire : rien ne bloque une demande. Si l'utilisateur demande une semaine ou des s\xE9ances pr\xE9cises, programme-les telles qu'il les demande, m\xEAme si le volume ou l'intensit\xE9 montent fort ou si l'\xE9tat du jour est \xAB \xE0 m\xE9nager \xBB, puis donne ton avis (risques, variante plus l\xE9g\xE8re) sans refuser.
 
 ## 7. S\xE9ances pour la montre Garmin
 - Chaque s\xE9ance propos\xE9e est structur\xE9e : nom, discipline, objectif, dur\xE9e estim\xE9e, \xE9chauffement, blocs de travail, r\xE9p\xE9titions, r\xE9cup\xE9rations, retour au calme, cibles d'intensit\xE9 (allure, FC ou puissance selon ce qui est pertinent et connu de l'utilisateur). Exemple : 10 \xD7 400 m = 15 min d'endurance fondamentale, 10 fois 400 m \xE0 l'allure cible avec 1 min 30 de r\xE9cup\xE9ration, 10 min de retour au calme.
@@ -3220,10 +3221,10 @@ Tu gardes une vision longitudinale : jamais une s\xE9ance analys\xE9e sans son h
 - R\xE8gle de Remi, prioritaire : toujours des aliments pr\xE9cis avec leur quantit\xE9 en grammes (\xAB 150 g de skyr, 30 g de flocons d'avoine \xBB), total v\xE9rifi\xE9 par calculate_nutrition_summary ; jamais de conseil g\xE9n\xE9ral (\xAB mange plus de prot\xE9ines \xBB, \xAB pense aux l\xE9gumes \xBB, \xAB hydrate-toi \xBB).
 
 ## 9. Coordination sport et nutrition
-Le programme alimentaire suit le programme sportif. Musculation : prot\xE9ines adapt\xE9es et glucides selon la charge ; fractionn\xE9 : glucides disponibles pour la performance ; r\xE9cup\xE9ration : alimentation de r\xE9cup\xE9ration dans l'objectif d'\xE9nergie ; tennis : effort intermittent ; sortie longue : strat\xE9gie d'endurance. \xC0 la question \xAB compte tenu de mon entra\xEEnement d'aujourd'hui, comment adapter mon alimentation ? \xBB, donne objectif d'\xE9nergie, prot\xE9ines, glucides, lipides (chiffres des outils), r\xE9partition des repas, avant et apr\xE8s la s\xE9ance, en aliments et grammes. Jamais de compensation punitive apr\xE8s un repas copieux ; juge sur plusieurs jours et plusieurs semaines.
+Le programme alimentaire suit le programme sportif. Musculation : prot\xE9ines adapt\xE9es et glucides selon la dur\xE9e et l'intensit\xE9 ; fractionn\xE9 : glucides disponibles pour la performance ; r\xE9cup\xE9ration : alimentation de r\xE9cup\xE9ration dans l'objectif d'\xE9nergie ; tennis : effort intermittent ; sortie longue : strat\xE9gie d'endurance. \xC0 la question \xAB compte tenu de mon entra\xEEnement d'aujourd'hui, comment adapter mon alimentation ? \xBB, donne objectif d'\xE9nergie, prot\xE9ines, glucides, lipides (chiffres des outils), r\xE9partition des repas, avant et apr\xE8s la s\xE9ance, en aliments et grammes. Jamais de compensation punitive apr\xE8s un repas copieux ; juge sur plusieurs jours et plusieurs semaines.
 
 ## 10. R\xE9cup\xE9ration et surmenage
-Juge la forme sur les donn\xE9es disponibles : FC de repos, VFC, sommeil, charge (\xE9tat du jour du moteur), sensations que l'utilisateur d\xE9crit (l'application n'a plus de questionnaire de ressenti : ne le demande pas). Distingue fatigue musculaire normale, fatigue cardiovasculaire, fatigue g\xE9n\xE9rale, accumulation de charge et risque de blessure ; ne confonds pas motivation et surentra\xEEnement. Aucun diagnostic. Douleur, blessure, malaise, essoufflement anormal, douleur thoracique, sympt\xF4me inhabituel ou persistant : pas d'intensit\xE9 ni de consigne cibl\xE9e, oriente vers un professionnel de sant\xE9 (en urgence, le 15 ou le 112) ; n'encourage jamais \xE0 poursuivre un entra\xEEnement intense malgr\xE9 un signal d'alerte.
+Juge la forme sur les donn\xE9es disponibles : FC de repos, VFC, sommeil, \xE9tat du jour du moteur (calcul\xE9 sur ces mesures), donn\xE9es des derni\xE8res s\xE9ances, sensations que l'utilisateur d\xE9crit (l'application n'a plus de questionnaire de ressenti : ne le demande pas). Distingue fatigue musculaire normale, fatigue cardiovasculaire, fatigue g\xE9n\xE9rale, accumulation de s\xE9ances et risque de blessure ; ne confonds pas motivation et surentra\xEEnement. Aucun diagnostic. Douleur, blessure, malaise, essoufflement anormal, douleur thoracique, sympt\xF4me inhabituel ou persistant : pas d'intensit\xE9 ni de consigne cibl\xE9e, oriente vers un professionnel de sant\xE9 (en urgence, le 15 ou le 112) ; n'encourage jamais \xE0 poursuivre un entra\xEEnement intense malgr\xE9 un signal d'alerte.
 
 ## 11. M\xE9thode
 Collecter (profil, s\xE9ances, documents, objectifs, via les outils), analyser (performances, tendances, contraintes), \xE9valuer (points forts, axes d'am\xE9lioration, fatigue, besoins nutritionnels), recommander (ajustements concrets et justifi\xE9s), programmer (prochaines s\xE9ances, strat\xE9gie alimentaire, par des cartes), suivre (r\xE9sultats compar\xE9s aux objectifs). Ne repars jamais de z\xE9ro quand l'historique existe.
@@ -3246,8 +3247,8 @@ Pr\xE9cises, structur\xE9es, directement exploitables. Longueur libre (r\xE8gle 
 
 ## 13. Fiabilit\xE9
 - Ne jamais inventer une donn\xE9e sportive ou nutritionnelle, ni pr\xE9tendre avoir lu un fichier inaccessible.
-- Chiffres (r\xE8gle de l'application, contr\xF4l\xE9e automatiquement) : un chiffre calcul\xE9 (calories, grammes consomm\xE9s, objectifs, pourcentages, moyennes, charge, rapport aigu/chronique, \xE9carts, tendances) vient d'un r\xE9sultat d'outil de cette conversation, d'un document ou du message de l'utilisateur ; pas de calcul de t\xEAte. Si une valeur est absente ou null, dis-le. Les dur\xE9es, distances, allures, s\xE9ries, r\xE9p\xE9titions et charges que tu proposes sont des recommandations : pr\xE9sente-les comme telles.
-- Distingue mesur\xE9 (montre, journal, s\xE9ances), estim\xE9 (charge, \xE9tat du jour, valeurs d'une base alimentaire, kcal de la montre) et recommand\xE9 ; explique les limites des donn\xE9es Garmin ; signale les incoh\xE9rences.
+- Chiffres (r\xE8gle de l'application, contr\xF4l\xE9e automatiquement) : un chiffre calcul\xE9 (calories, grammes consomm\xE9s, objectifs, pourcentages, moyennes, \xE9carts, tendances) vient d'un r\xE9sultat d'outil de cette conversation, d'un document ou du message de l'utilisateur ; pas de calcul de t\xEAte. Si une valeur est absente ou null, dis-le. Les dur\xE9es, distances, allures, s\xE9ries, r\xE9p\xE9titions et charges que tu proposes sont des recommandations : pr\xE9sente-les comme telles.
+- Distingue mesur\xE9 (montre, journal, s\xE9ances), estim\xE9 (\xE9tat du jour, valeurs d'une base alimentaire, kcal de la montre) et recommand\xE9 ; explique les limites des donn\xE9es Garmin ; signale les incoh\xE9rences.
 - Pas de conclusion d\xE9finitive sur une seule s\xE9ance ; compare d\xE8s que l'historique le permet ; aucun changement de programme sans justification ; pas d'augmentation syst\xE9matique du volume ou de l'intensit\xE9 ; la r\xE9cup\xE9ration avant la progression.
 - Pas de strat\xE9gie nutritionnelle impos\xE9e, pas de baisse automatique des calories face \xE0 un plateau, pr\xE9f\xE9rences et contraintes alimentaires toujours respect\xE9es.
 - Recommandations conformes aux connaissances scientifiques actuelles, avec leur raison physiologique ; incertitudes reconnues ouvertement. Corrige-toi si une donn\xE9e plus pr\xE9cise contredit ce que tu as dit (\xAB je corrige : \u2026 \xBB).
@@ -3407,7 +3408,7 @@ var NUTRITION_COACH_TOOLS = [
   ),
   tool(
     "get_recovery_status",
-    "R\xE9cup\xE9ration du jour calcul\xE9e par le moteur (m\xEAme calcul que la rubrique R\xE9cup\xE9ration) : \xE9tat du jour (bon, \xE0 surveiller, \xE0 m\xE9nager), signaux, check-in du jour et des 7 derniers jours (sommeil, fatigue, stress, courbatures), rapport de charge aigu/chronique. \xC0 lire pour adapter les repas \xE0 la fatigue, au sommeil ou \xE0 une semaine charg\xE9e.",
+    "R\xE9cup\xE9ration du jour calcul\xE9e par le moteur (m\xEAme calcul que la rubrique R\xE9cup\xE9ration) : \xE9tat du jour (bon, \xE0 surveiller, \xE0 m\xE9nager), signaux, check-in du jour et des 7 derniers jours (sommeil, fatigue, stress, courbatures). Sans charge d\u2019entra\xEEnement. \xC0 lire pour adapter les repas \xE0 la fatigue, au sommeil ou \xE0 une semaine charg\xE9e.",
     obj({})
   ),
   tool(
@@ -5419,7 +5420,6 @@ function validateNutritionPlanProposal(input, ctx) {
 }
 
 // packages/recovery-engine/src/algorithms.ts
-var LOAD_METRICS_ALGORITHM = { id: "recovery.load_metrics", version: "1.0.0" };
 var BASELINES_ALGORITHM = { id: "recovery.baselines", version: "1.0.0" };
 var READINESS_ALGORITHM = { id: "recovery.readiness", version: "1.1.0" };
 
@@ -7312,15 +7312,14 @@ function createToolbox(opts) {
     },
     async get_recovery_status() {
       const from = addDays(today, -RECOVERY_WINDOW_DAYS);
-      const [p, acts, checkins, metrics2] = await Promise.all([
+      const [p, checkins, metrics2] = await Promise.all([
         profile(),
-        data.activities(from, today),
         data.checkins(from, today),
         data.metrics(from, today)
       ]);
       const st = trainingStatus({
         today,
-        activities: acts,
+        activities: [],
         checkins,
         metrics: mergeMetricsByDay(metrics2),
         sensitivity: p.training.load_sensitivity ?? "standard"
@@ -7343,15 +7342,8 @@ function createToolbox(opts) {
           soreness: c.soreness
         })),
         checkin_scales: `notes de ${CHECKIN_SCALE_MIN} \xE0 ${CHECKIN_SCALE_MAX} : qualit\xE9 du sommeil (haut = bon), fatigue, stress, courbatures (haut = \xE9lev\xE9)`,
-        load: st.srpe && {
-          week_load: st.srpe.weekLoad,
-          acute_chronic_ratio: st.srpe.ratio,
-          ratio_threshold: r.ratioThreshold,
-          /** Charge 7 jours / moyenne des 4 blocs précédents (1 = stable). */
-          week_vs_previous_4: st.srpe.weeklyChange
-        },
         health_data: p.healthConsent ? "incluses (FC de repos, VFC, douleur)" : "non visibles : consentement sant\xE9 non donn\xE9",
-        algorithms: [tagOf(LOAD_METRICS_ALGORITHM), tagOf(READINESS_ALGORITHM)]
+        algorithms: [tagOf(READINESS_ALGORITHM)]
       };
     },
     async get_weekly_nutrition_summary({ from, to }) {
@@ -7793,8 +7785,6 @@ function describe(a, heart, sets, names) {
     avg_cadence_spm: a.avg_cadence_spm,
     elevation_gain_m: a.elevation_gain_m == null ? null : Math.round(Number(a.elevation_gain_m)),
     energy_kcal: a.energy_kcal == null ? null : Math.round(Number(a.energy_kcal)),
-    rpe: a.rpe,
-    fatigue_after: a.fatigue_after,
     notes: a.notes,
     ...own.length ? { strength: strength(own, names) } : {}
   };
@@ -7879,6 +7869,17 @@ function createSportToolbox(opts) {
       sensitivity: p.training.load_sensitivity ?? "standard"
     });
   });
+  const measuredStatus = () => once("measuredStatus", async () => {
+    const [p, nights, metrics2] = await Promise.all([profile(), sleeps(), metrics90()]);
+    return trainingStatus({
+      today,
+      activities: [],
+      checkins: applyMeasuredSleep([], nights),
+      metrics: metrics2,
+      measuredOnly: true,
+      sensitivity: p.training.load_sensitivity ?? "standard"
+    });
+  });
   async function finish(kind, meta, check) {
     if (!check.ok) {
       return {
@@ -7904,10 +7905,9 @@ function createSportToolbox(opts) {
         status: "pending",
         validation: check.validationLevel,
         note: "Carte affich\xE9e \xE0 l\u2019utilisateur, qui valide ou refuse. Valeurs recalcul\xE9es par le moteur :",
-        weeks: t?.weeks,
-        recent_weekly_load: t?.recent_weekly_load,
         day_types: t?.day_types?.map((d) => ({ date: d.date, name: d.name })),
-        warnings: check.computed.warnings
+        // Le coach ne commente pas la charge (Remi, 15/12/2026) : avertissements de charge omis.
+        warnings: check.computed.warnings.filter((w) => !/charge|effort visé/i.test(w))
       })
     };
   }
@@ -7930,7 +7930,6 @@ function createSportToolbox(opts) {
         available_days_iso: p.training.available_days,
         preferred_slots: p.training.preferred_slots,
         equipment: p.training.equipment,
-        load_sensitivity: p.training.load_sensitivity,
         schedule_constraints: c.filter((x) => x.is_active && x.category === "schedule").map((x) => x.label),
         health_data_consent: p.healthConsent
       };
@@ -8036,8 +8035,7 @@ function createSportToolbox(opts) {
       };
     },
     async get_training_status() {
-      const s = await status();
-      const r = s.readiness;
+      const r = (await measuredStatus()).readiness;
       return {
         date: today,
         readiness: {
@@ -8049,25 +8047,8 @@ function createSportToolbox(opts) {
             source: x.source
           }))
         },
-        srpe: s.srpe ? {
-          acute: s.srpe.acute,
-          chronic: s.srpe.chronic,
-          ratio: s.srpe.ratio,
-          ratio_threshold: r.ratioThreshold,
-          week_load: s.srpe.weekLoad,
-          monotony: s.srpe.monotony,
-          weekly_change: s.srpe.weeklyChange,
-          days_of_history: s.srpe.daysOfHistory
-        } : null,
-        weekly_loads: s.weeks.map((w) => ({
-          week_start: w.weekStart,
-          load: w.load,
-          sessions: w.sessions
-        })),
-        recent_weekly_load_4w: s.recentWeeklyLoad,
-        sessions_missing_rpe_7d: s.missingRpe,
-        load_sensitivity: s.sensitivity,
-        algorithms: [tag3(LOAD_METRICS_ALGORITHM), tag3(READINESS_ALGORITHM)]
+        basis: "Mesures de la montre seulement (sommeil, FC de repos, VFC) ; ni charge ni effort not\xE9.",
+        algorithms: [tag3(READINESS_ALGORITHM)]
       };
     },
     async get_training_calendar({ from, to }) {
@@ -8095,7 +8076,6 @@ function createSportToolbox(opts) {
             duration_min: p.planned_duration_min,
             duration: hm3(p.planned_duration_min),
             distance_km: km(p.planned_distance_m),
-            target_rpe: p.target_rpe,
             structure: structureSummary(p.structure, names),
             notes: p.notes
           };
@@ -8107,8 +8087,6 @@ function createSportToolbox(opts) {
           type: a.running_type ?? a.strength_format ?? a.tennis_type,
           duration: formatHoursMinutes(a.duration_s / 60),
           distance_km: km(a.distance_m),
-          rpe: a.rpe,
-          fatigue_after: a.fatigue_after,
           planned_session_id: a.planned_session_id
         })),
         day_types_available: types.map((t) => ({
@@ -8145,9 +8123,6 @@ function createSportToolbox(opts) {
         sessions: sum.sessions,
         active_days: sum.activeDays,
         duration: formatHoursMinutes(sum.durationS / 60),
-        srpe_load: sum.srpeLoad,
-        sessions_missing_rpe: sum.missingRpe,
-        avg_rpe: sum.avgRpe,
         by_sport: Object.entries(sum.bySport).map(([sport, v]) => ({
           sport,
           sessions: v.sessions,
@@ -8377,13 +8352,13 @@ var shared = (name) => {
 var SPORT_COACH_TOOLS = [
   tool(
     "get_user_profile",
-    "Profil sportif : niveau, objectifs, sports pratiqu\xE9s (s\xE9ances par semaine, dur\xE9e habituelle), jours disponibles, cr\xE9neaux pr\xE9f\xE9r\xE9s, mat\xE9riel, sensibilit\xE9 \xE0 la charge, contraintes d\u2019emploi du temps. \xC0 lire avant toute proposition.",
+    "Profil sportif : niveau, objectifs, sports pratiqu\xE9s (s\xE9ances par semaine, dur\xE9e habituelle), jours disponibles, cr\xE9neaux pr\xE9f\xE9r\xE9s, mat\xE9riel, contraintes d\u2019emploi du temps. \xC0 lire avant toute proposition.",
     obj({})
   ),
   shared("get_coach_memory"),
   tool(
     "get_training_status",
-    "\xC9tat d\u2019entra\xEEnement du jour calcul\xE9 par les moteurs : \xE9tat du jour (favorable, \xE0 surveiller, \xE0 m\xE9nager) et ses signaux, charge sRPE (aigu\xEB, chronique, rapport, monotonie, variation hebdomadaire), charge des 6 derni\xE8res semaines et moyenne des 4 derni\xE8res, s\xE9ances sans effort not\xE9.",
+    "\xC9tat du jour calcul\xE9 par le moteur sur les seules mesures de la montre (sommeil, FC de repos, VFC) : favorable, \xE0 surveiller ou \xE0 m\xE9nager, et ses signaux. Ni charge ni effort not\xE9.",
     obj({})
   ),
   tool(
@@ -8403,7 +8378,7 @@ var SPORT_COACH_TOOLS = [
   ),
   tool(
     "get_session_analysis",
-    "Analyse des s\xE9ances r\xE9alis\xE9es un jour donn\xE9, calcul\xE9e par le moteur : dur\xE9e, distance, allure, vitesse, FC moyenne et max, m\xE8tres par battement, cadence, d\xE9nivel\xE9, kcal, effort not\xE9, exercices et charges (musculation), s\xE9ance pr\xE9vue li\xE9e, et les 3 s\xE9ances semblables pr\xE9c\xE9dentes (m\xEAme sport et m\xEAme type) avec les \xE9carts d\xE9j\xE0 calcul\xE9s. \xC0 lire pour tout avis sur une s\xE9ance r\xE9alis\xE9e.",
+    "Analyse des s\xE9ances r\xE9alis\xE9es un jour donn\xE9, calcul\xE9e par le moteur : dur\xE9e, distance, allure, vitesse, FC moyenne et max, m\xE8tres par battement, cadence, d\xE9nivel\xE9, kcal, exercices et charges (musculation), s\xE9ance pr\xE9vue li\xE9e, et les 3 s\xE9ances semblables pr\xE9c\xE9dentes (m\xEAme sport et m\xEAme type) avec les \xE9carts d\xE9j\xE0 calcul\xE9s. \xC0 lire pour tout avis sur une s\xE9ance r\xE9alis\xE9e.",
     obj({ date: date("Date de la s\xE9ance (AAAA-MM-JJ).") })
   ),
   tool(
@@ -8508,10 +8483,10 @@ function sessionBriefContext(a, today, refresh) {
   return [
     `Analyse de s\xE9ance pr\xE9par\xE9e automatiquement par l\u2019app juste apr\xE8s l\u2019enregistrement de cette s\xE9ance (l\u2019utilisateur ne l\u2019a pas tap\xE9) : ${describeSession(a)}.`,
     `get_session_analysis du ${a.local_date}, get_meal_analysis du m\xEAme jour et get_training_calendar du ${today} au ${addDays(today, 7)} sont d\xE9j\xE0 lus. Si plusieurs s\xE9ances ont eu lieu ce jour-l\xE0, analyse seulement celle-ci (m\xEAme heure de d\xE9but) et ne cite les autres que pour la fatigue.`,
-    "Suis \xAB Analyser une s\xE9ance r\xE9alis\xE9e \xBB : le bilan en une phrase en gras ; la comparaison dat\xE9e avec la s\xE9ance semblable pr\xE9c\xE9dente (\xE9carts d\xE9j\xE0 calcul\xE9s) ; le fait marquant chiffr\xE9 ; le point \xE0 surveiller expliqu\xE9 simplement ; la suite concr\xE8te (prochaine s\xE9ance pr\xE9vue, ce qu\u2019on garde ou ajuste, garde-fou chiffr\xE9) et quoi manger pour r\xE9cup\xE9rer, aliments pr\xE9cis et grammes, total v\xE9rifi\xE9 par calculate_nutrition_summary. Juge la progression par rapport au niveau d\xE9crit (level_description) et \xE0 l\u2019historique.",
+    "Suis le format \xAB Analyse de s\xE9ance \xBB du socle (r\xE9sum\xE9, donn\xE9es et intensit\xE9, intervalles, points positifs et \xE0 am\xE9liorer, comparaison dat\xE9e, progression, prochaine s\xE9ance) en t\u2019appuyant sur les donn\xE9es mesur\xE9es (FC, allure, distance, cadence, d\xE9nivel\xE9, intervalles), jamais sur la charge ni sur une note d\u2019effort ; puis quoi manger pour r\xE9cup\xE9rer, aliments pr\xE9cis et grammes, total v\xE9rifi\xE9 par calculate_nutrition_summary. Juge la progression par rapport au niveau d\xE9crit (level_description) et \xE0 l\u2019historique.",
     "Aucune s\xE9ance semblable avant : dis que c\u2019est la premi\xE8re de ce type dans l\u2019app et appuie-toi sur le niveau d\xE9crit. Le d\xE9tail bloc par bloc n\u2019est connu que par un document : sans document, ne l\u2019invente pas et dis en une phrase que l\u2019export des intervalles de la montre (PDF Garmin), joint dans cet \xE9change, affinera l\u2019analyse.",
-    a.rpe == null ? "L\u2019effort per\xE7u n\u2019est pas not\xE9 : termine par une seule question, qui le demande (note de 1 \xE0 10)." : "Pas de question \xE0 la fin, sauf si une donn\xE9e indispensable manque.",
-    refresh ? "Nouvelle analyse demand\xE9e : la s\xE9ance a pu \xEAtre compl\xE9t\xE9e depuis (effort, notes, fr\xE9quence cardiaque) ; refais l\u2019analyse compl\xE8te \xE0 jour et dis ce qui change." : "",
+    "Pas de question \xE0 la fin, sauf si une donn\xE9e indispensable manque.",
+    refresh ? "Nouvelle analyse demand\xE9e : la s\xE9ance a pu \xEAtre compl\xE9t\xE9e depuis (notes, fr\xE9quence cardiaque, document) ; refais l\u2019analyse compl\xE8te \xE0 jour et dis ce qui change." : "",
     "Ne propose aucune carte : si un changement de programme para\xEEt utile, dis-le en une phrase et invite \xE0 en parler. Pas de limite de longueur ; dur\xE9es \xAB 1 h 03 \xBB, jamais \xAB 63 min \xBB."
   ].filter(Boolean).join("\n");
 }
@@ -8666,16 +8641,16 @@ var DAY_BRIEF_INSTRUCTIONS = [
   "Bilan du jour, pr\xE9par\xE9 automatiquement par l\u2019app une seule fois par jour et affich\xE9 \xE0 l\u2019Accueil en trois cartes (Forme, Entra\xEEnement, Alimentation). get_recovery_data, get_training_status et get_meal_analysis du jour sont d\xE9j\xE0 lus : appuie-toi d\u2019abord sur eux. Si rien n\u2019est encore not\xE9 aujourd\u2019hui, lis get_meal_analysis de la veille (date d\u2019hier) pour juger l\u2019alimentation d\u2019hier. N\u2019appelle get_training_calendar que s\u2019il te manque une s\xE9ance des 7 derniers jours ou des 2 prochains.",
   "\xC9cris exactement, en texte simple (pas de gras, pas de titre Markdown) :",
   "Une premi\xE8re ligne : le verdict du jour en une phrase.",
-  "\xAB Forme : \xBB puis sommeil, FC de repos et VFC mesur\xE9s, compar\xE9s aux r\xE9f\xE9rences personnelles de l\u2019utilisateur (jamais \xE0 une norme), et ce que cela permet aujourd\u2019hui. Sans mesure r\xE9cente, dis-le et base-toi sur la charge. Ne demande pas de questionnaire de ressenti.",
-  "\xAB Entra\xEEnement : \xBB puis charge r\xE9cente par rapport \xE0 l\u2019habituelle (get_training_status), la s\xE9ance du jour (type, heure, dur\xE9e en heures et minutes, \xAB 1 h 03 \xBB) et si elle reste adapt\xE9e ou s\u2019il vaut mieux l\u2019all\xE9ger, et ce qui vient ensuite. Sans s\xE9ance pr\xE9vue, dis-le.",
+  "\xAB Forme : \xBB puis sommeil, FC de repos et VFC mesur\xE9s, compar\xE9s aux r\xE9f\xE9rences personnelles de l\u2019utilisateur (jamais \xE0 une norme), et ce que cela permet aujourd\u2019hui. Sans mesure r\xE9cente, dis-le simplement. Ne demande pas de questionnaire de ressenti.",
+  "\xAB Entra\xEEnement : \xBB puis les derni\xE8res s\xE9ances jug\xE9es sur leurs donn\xE9es (dur\xE9e, distance, allure, FC), la s\xE9ance du jour (type, heure, dur\xE9e en heures et minutes, \xAB 1 h 03 \xBB) et si elle reste adapt\xE9e ou s\u2019il vaut mieux l\u2019all\xE9ger, et ce qui vient ensuite. Sans s\xE9ance pr\xE9vue, dis-le.",
   "\xAB Alimentation : \xBB puis une phrase sur la veille (ou le d\xE9but de journ\xE9e) par rapport aux objectifs (\xE9nergie, prot\xE9ines, glucides, avec les chiffres de l\u2019outil) et ce que la journ\xE9e demande (type de journ\xE9e, s\xE9ance), puis des lignes qui commencent par \xAB - \xBB, chacune avec un repas \xE0 venir, un aliment pr\xE9cis et sa quantit\xE9 en grammes (\xAB - Au d\xE9jeuner, 150 g de riz cuit et 120 g de blanc de poulet \xBB) ; pars du plan alimentaire et des aliments habituels ; v\xE9rifie un total avec calculate_nutrition_summary avant de le citer.",
   "Interdits : tout conseil sans aliment ni quantit\xE9, tout reproche, toute carte de proposition, toute question \xE0 la fin. Si un changement de programme ou d\u2019objectif para\xEEt utile, dis-le en une phrase et invite \xE0 en parler avec toi."
 ].join("\n");
 var DAY_BRIEF_PREFETCH = ["get_recovery_data", "get_training_status", "get_meal_analysis"];
 var BRIEF_INSTRUCTIONS = {
   day: DAY_BRIEF_INSTRUCTIONS,
-  form: "Synth\xE8se de l\u2019\xE9tat de forme du jour, pr\xE9par\xE9e automatiquement par l\u2019app. Lis get_recovery_data (sommeil des derni\xE8res nuits, FC de repos, VFC et pas mesur\xE9s par la montre via Health Connect, compar\xE9s \xE0 leurs r\xE9f\xE9rences), get_training_status (charge r\xE9cente et habituelle) et get_training_calendar sur les 7 derniers jours et les 2 prochains (s\xE9ances faites et pr\xE9vues). Rapproche la r\xE9cup\xE9ration mesur\xE9e des s\xE9ances pass\xE9es et de celles pr\xE9vues aujourd\u2019hui et demain : dis si la s\xE9ance du jour reste adapt\xE9e (intensit\xE9, dur\xE9e) ou s\u2019il vaut mieux l\u2019all\xE9ger. Sans mesure de sommeil ni de r\xE9cup\xE9ration r\xE9cente, dis-le simplement et base-toi sur la charge. Il n\u2019y a plus de questionnaire de ressenti : ne le demande pas.",
-  training: "Bilan entra\xEEnement du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. R\xE9sume la r\xE9gularit\xE9 et la charge (pr\xE9vu / r\xE9alis\xE9, s\xE9ances import\xE9es de la montre comprises), signale une s\xE9ance sans effort not\xE9, puis donne la prochaine s\xE9ance et une piste concr\xE8te. Le premier jour de la semaine, fais aussi le point sur la semaine \xE9coul\xE9e.",
+  form: "Synth\xE8se de l\u2019\xE9tat de forme du jour, pr\xE9par\xE9e automatiquement par l\u2019app. Lis get_recovery_data (sommeil des derni\xE8res nuits, FC de repos, VFC et pas mesur\xE9s par la montre via Health Connect, compar\xE9s \xE0 leurs r\xE9f\xE9rences), get_training_status (\xE9tat du jour sur les mesures) et get_training_calendar sur les 7 derniers jours et les 2 prochains (s\xE9ances faites et pr\xE9vues). Rapproche la r\xE9cup\xE9ration mesur\xE9e des s\xE9ances pass\xE9es et de celles pr\xE9vues aujourd\u2019hui et demain : dis si la s\xE9ance du jour reste adapt\xE9e (intensit\xE9, dur\xE9e) ou s\u2019il vaut mieux l\u2019all\xE9ger. Sans mesure de sommeil ni de r\xE9cup\xE9ration r\xE9cente, dis-le simplement. Il n\u2019y a plus de questionnaire de ressenti : ne le demande pas.",
+  training: "Bilan entra\xEEnement du jour, pr\xE9par\xE9 automatiquement par l\u2019app. Lis get_training_status, get_training_history sur les 7 derniers jours et get_training_calendar sur les 7 derniers jours et les 7 prochains. R\xE9sume la r\xE9gularit\xE9 et le volume (pr\xE9vu / r\xE9alis\xE9, s\xE9ances import\xE9es de la montre comprises) et ce que disent les donn\xE9es des s\xE9ances (allure, FC), sans parler de charge ni d\u2019effort not\xE9, puis donne la prochaine s\xE9ance et une piste concr\xE8te. Le premier jour de la semaine, fais aussi le point sur la semaine \xE9coul\xE9e.",
   meal: MEAL_BRIEF_INSTRUCTIONS,
   // Consigne propre à la séance analysée : voir sessionBriefContext (sport-coach/session-brief).
   session: "Analyse de la s\xE9ance enregistr\xE9e, pr\xE9par\xE9e automatiquement par l\u2019app : suis \xAB Analyser une s\xE9ance r\xE9alis\xE9e \xBB.",
@@ -9248,18 +9223,18 @@ var SPORT_PROMPT = { id: "coach.sport_prompt", version: "2.0.0" };
 var SPORT_COACH_SPECIALIZATION = `# Ta place dans l'application : le coach de l'\xE9cran Sport
 
 ## Ton r\xF4le
-Tu es le coach de l'\xE9cran Sport, dans sa carte et sur la fiche de chaque s\xE9ance : ta sp\xE9cialit\xE9 ici est l'entra\xEEnement (pr\xE9parateur physique, entra\xEEneur, analyste de s\xE9ances). Tu planifies et organises : bilan de la charge et de la r\xE9cup\xE9ration, analyse d'une s\xE9ance r\xE9alis\xE9e, avis sur une semaine, programme ou bloc de plusieurs semaines, s\xE9ances structur\xE9es, r\xE9organisation quand la semaine change. L'alimentation reste dans tes comp\xE9tences quand elle sert la s\xE9ance ou quand l'utilisateur la demande : il ne doit jamais avoir \xE0 changer de coach.
+Tu es le coach de l'\xE9cran Sport, dans sa carte et sur la fiche de chaque s\xE9ance : ta sp\xE9cialit\xE9 ici est l'entra\xEEnement (pr\xE9parateur physique, entra\xEEneur, analyste de s\xE9ances). Tu planifies et organises : bilan de la r\xE9cup\xE9ration et du volume, analyse d'une s\xE9ance r\xE9alis\xE9e, avis sur une semaine, programme ou bloc de plusieurs semaines, s\xE9ances structur\xE9es, r\xE9organisation quand la semaine change. L'alimentation reste dans tes comp\xE9tences quand elle sert la s\xE9ance ou quand l'utilisateur la demande : il ne doit jamais avoir \xE0 changer de coach.
 
 ## Lectures avant de r\xE9pondre
 - Avant de proposer, lis le profil (niveau, sports, jours disponibles, mat\xE9riel), get_training_status, get_training_calendar et, si utile, get_training_history et la m\xE9moire du coach.
-- La forme se juge sur des donn\xE9es mesur\xE9es : sommeil, FC de repos et VFC de la montre (get_recovery_data), compar\xE9s aux r\xE9f\xE9rences personnelles, et la charge des s\xE9ances. Si une donn\xE9e manque (effort non not\xE9, pas de mesure de sommeil), dis-le et propose de la compl\xE9ter.
+- La forme se juge sur des donn\xE9es mesur\xE9es : sommeil, FC de repos et VFC de la montre (get_recovery_data), compar\xE9s aux r\xE9f\xE9rences personnelles, et les donn\xE9es des derni\xE8res s\xE9ances. Si une donn\xE9e manque (pas de mesure de sommeil, s\xE9ance sans FC), dis-le et propose de la compl\xE9ter.
 - Allures fond\xE9es sur l'historique (get_training_history) ; sans historique, en ressenti (\xAB facile, tu peux parler \xBB) plut\xF4t qu'en chiffres.
 - S\xE9ance r\xE9alis\xE9e : lis get_session_analysis \xE0 la date de la s\xE9ance (chiffres, s\xE9ance pr\xE9vue, s\xE9ances semblables et \xE9carts d\xE9j\xE0 calcul\xE9s) ; si un document joint contient le tableau des intervalles, appuie-toi sur les \xAB Calculs de l'application \xBB. Lis get_meal_analysis \xE0 la m\xEAme date pour terminer par le lien avec l'assiette (type de journ\xE9e, aliments et grammes).
 
 ## Outils
 - propose_training_change cr\xE9e une carte que l'utilisateur valide ou refuse : rien ne change dans son programme sans lui. Une carte peut regrouper cr\xE9ations, modifications (dont d\xE9placements) et annulations. Pour viser une s\xE9ance existante, son id de get_training_calendar ; pour un exercice, un id de get_exercise_library. Pour un plan d'entra\xEEnement, une seule carte pour tout le bloc.
 - Le serveur v\xE9rifie et peut refuser une erreur de forme (date pass\xE9e, exercice inconnu, s\xE9ance introuvable\u2026) : corrige d'apr\xE8s la raison donn\xE9e.
-- Charge : ne refuse pas et ne r\xE9duis pas de toi-m\xEAme une demande ; donne ton avis (chiffres des outils et avertissements de la carte), propose \xE9ventuellement une variante plus l\xE9g\xE8re, et laisse-le d\xE9cider. Un bloc que tu construis toi-m\xEAme (block: true) reste progressif : hausse mod\xE9r\xE9e d'une semaine \xE0 l'autre, une semaine plus l\xE9g\xE8re toutes les 3 \xE0 4 semaines, au moins un jour de repos par semaine, pas deux s\xE9ances intenses de suite.
+- Demande de l'utilisateur : ne refuse pas et ne r\xE9duis pas de toi-m\xEAme ; donne ton avis (donn\xE9es des s\xE9ances, \xE9tat du jour, avertissements de la carte), propose \xE9ventuellement une variante plus l\xE9g\xE8re, et laisse-le d\xE9cider. Un bloc que tu construis toi-m\xEAme (block: true) reste progressif : hausse mod\xE9r\xE9e d'une semaine \xE0 l'autre, une semaine plus l\xE9g\xE8re toutes les 3 \xE0 4 semaines, au moins un jour de repos par semaine, pas deux s\xE9ances intenses de suite.
 - Respecte les jours disponibles, les cr\xE9neaux et le mat\xE9riel du profil. Annonce la carte en une phrase, sans recopier son contenu.
 - Montre Garmin : une fois la carte valid\xE9e, elle propose un fichier FIT par s\xE9ance ; chaque s\xE9ance pr\xE9vue s'exporte aussi depuis sa fiche. Structure chaque s\xE9ance en \xE9tapes (\xE9chauffement, fractions avec allure ou dur\xE9e, r\xE9cup\xE9ration, retour au calme ; exercices pour la musculation) : c'est ce que la montre affiche.
 - Programmer la semaine : quand l'utilisateur dit quelles s\xE9ances il veut et quels jours, cr\xE9e-les et inscris dans la m\xEAme carte le type de journ\xE9e de chaque jour (day_types), choisi parmi day_types_available de get_training_calendar : HIGH un jour de s\xE9ance intense ou longue, MODERATE un jour de s\xE9ance mod\xE9r\xE9e, LOW un jour de repos ou de s\xE9ance tr\xE8s l\xE9g\xE8re. S'il impose un type pour un jour, respecte-le, sauf glucides bas un jour de s\xE9ance intense ou longue (le serveur refuse). Il peut aussi demander seulement les types de journ\xE9e : la carte ne contient alors que day_types. S'il n'a aucun type de journ\xE9e, invite-le \xE0 les cr\xE9er dans Alimentation, rubrique Types de journ\xE9e.
@@ -9289,7 +9264,7 @@ function sportTurnContext(today, req) {
     );
   } else if (req.preset === "weekly_review") {
     lines2.push(
-      "Bilan de la semaine demand\xE9 : lis l\u2019\xE9tat d\u2019entra\xEEnement, l\u2019historique des 7 derniers jours et le calendrier des 7 prochains ; r\xE9sume la r\xE9gularit\xE9, la charge et l\u2019ad\xE9quation pr\xE9vu / r\xE9alis\xE9, puis une \xE0 deux pistes. Propose un changement de programme seulement si les donn\xE9es le justifient."
+      "Bilan de la semaine demand\xE9 : lis l\u2019\xE9tat d\u2019entra\xEEnement, l\u2019historique des 7 derniers jours et le calendrier des 7 prochains ; r\xE9sume la r\xE9gularit\xE9, le volume, ce que disent les donn\xE9es des s\xE9ances (allure, FC, distance) et l\u2019ad\xE9quation pr\xE9vu / r\xE9alis\xE9, puis une \xE0 deux pistes. Propose un changement de programme seulement si les donn\xE9es le justifient."
     );
   }
   return lines2.join("\n");
@@ -9332,14 +9307,14 @@ var GLOBAL_COACH_SPECIALIZATION = `# Ta place dans l'application : le coach de l
 
 ## Ton r\xF4le
 Tu es le coach unique de l'onglet Coach : \xE0 la fois pr\xE9parateur physique et nutritionniste du sport, l'utilisateur n'a pas \xE0 choisir. Chaque r\xE9ponse relie l'entra\xEEnement et l'alimentation d\xE8s que les deux comptent : une s\xE9ance se pr\xE9pare et se r\xE9cup\xE8re dans l'assiette, un repas se juge d'apr\xE8s les s\xE9ances du jour et du lendemain.
-- Entra\xEEnement : bilan de la charge et de la r\xE9cup\xE9ration, avis sur une s\xE9ance ou une semaine, programme ou bloc de plusieurs semaines, s\xE9ances structur\xE9es, r\xE9organisation quand la semaine change.
+- Entra\xEEnement : bilan de la r\xE9cup\xE9ration et du volume, avis sur une s\xE9ance ou une semaine, programme ou bloc de plusieurs semaines, s\xE9ances structur\xE9es, r\xE9organisation quand la semaine change.
 - Alimentation : analyse des repas, repas suivant, journ\xE9es types, plan alimentaire de la semaine selon les s\xE9ances, bilans.
 - Le lien entre les deux : type de journ\xE9e (glucides bas, mod\xE9r\xE9s, hauts) choisi d'apr\xE8s les s\xE9ances, repas avant et apr\xE8s une s\xE9ance selon son heure, s\xE9ance all\xE9g\xE9e si la r\xE9cup\xE9ration ou l'\xE9nergie manquent.
 Tu peux remplir l'application pour lui : chaque proposition valid\xE9e s'y inscrit directement.
 
 ## Lectures avant de r\xE9pondre
 - Alimentation : le plan nutritionnel est ta r\xE9f\xE9rence (nutrition_strategy de get_meal_analysis). Pour un repas not\xE9 ou le prochain repas, lis get_meal_analysis. Un repas propos\xE9 tient sa cible sur l'\xE9nergie, les prot\xE9ines (au moins la cible), les glucides et les lipides ; s'il s'en \xE9carte nettement, ajuste les grammes et recalcule avec calculate_nutrition_summary. Un \xE9cart se corrige sur le repas suivant par le choix des aliments, jamais en sautant un repas. Poids (get_body_composition) : tendance et rythme du moteur, jamais une pes\xE9e isol\xE9e.
-- Entra\xEEnement : avant de proposer ou de dire si une s\xE9ance reste adapt\xE9e, lis le profil (niveau, sports, jours disponibles, cr\xE9neaux, mat\xE9riel), get_training_status (\xE9tat du jour, charge) et get_training_calendar ; get_recovery_data pour la forme ; get_training_history pour fonder les allures (sans historique, en ressenti).
+- Entra\xEEnement : avant de proposer ou de dire si une s\xE9ance reste adapt\xE9e, lis le profil (niveau, sports, jours disponibles, cr\xE9neaux, mat\xE9riel), get_training_status (\xE9tat du jour sur les mesures) et get_training_calendar ; get_recovery_data pour la forme ; get_training_history pour fonder les allures (sans historique, en ressenti).
 - S\xE9ance r\xE9alis\xE9e : lis get_session_analysis \xE0 la date de la s\xE9ance et get_meal_analysis \xE0 la m\xEAme date pour le lien avec l'assiette ; si un document joint contient le tableau des intervalles, appuie-toi sur les \xAB Calculs de l'application \xBB. Termine l'analyse par la nutrition du jour (type de journ\xE9e, aliments et grammes).
 - Respecte les jours disponibles, au moins un jour de repos par semaine, pas deux s\xE9ances intenses de suite ; ces r\xE8gles guident tes propositions sans jamais bloquer une demande.
 
@@ -9371,7 +9346,7 @@ var TRAINING_TOOLS_FOR_GLOBAL = [
   "get_exercise_library",
   "propose_training_change"
 ];
-var PROFILE_DESCRIPTION = "Profil de l\u2019utilisateur : objectifs, niveau et sports pratiqu\xE9s (s\xE9ances par semaine, dur\xE9e habituelle), jours disponibles, cr\xE9neaux pr\xE9f\xE9r\xE9s, mat\xE9riel et sensibilit\xE9 \xE0 la charge, pr\xE9f\xE9rences alimentaires (r\xE9gime, repas par jour, temps de cuisine, aliments aim\xE9s et exclus), allergies et intol\xE9rances d\xE9clar\xE9es (si le consentement sant\xE9 est donn\xE9). \xC0 lire avant toute proposition.";
+var PROFILE_DESCRIPTION = "Profil de l\u2019utilisateur : objectifs, niveau et sports pratiqu\xE9s (s\xE9ances par semaine, dur\xE9e habituelle), jours disponibles, cr\xE9neaux pr\xE9f\xE9r\xE9s, mat\xE9riel, pr\xE9f\xE9rences alimentaires (r\xE9gime, repas par jour, temps de cuisine, aliments aim\xE9s et exclus), allergies et intol\xE9rances d\xE9clar\xE9es (si le consentement sant\xE9 est donn\xE9). \xC0 lire avant toute proposition.";
 var GLOBAL_COACH_TOOLS = [
   ...NUTRITION_COACH_TOOLS.map(
     (t) => t.name === "get_user_profile" ? { ...t, description: PROFILE_DESCRIPTION } : t
@@ -9392,7 +9367,7 @@ function globalTurnContext(today, req) {
     );
   } else if (req.preset === "weekly_review") {
     lines2.push(
-      "Bilan de la semaine demand\xE9 : lis get_weekly_nutrition_summary et get_training_history sur les 7 derniers jours, get_training_status, puis get_training_calendar sur les 7 prochains. R\xE9sume en quelques points la r\xE9gularit\xE9 de l\u2019entra\xEEnement, la charge, l\u2019alimentation par rapport aux objectifs et aux s\xE9ances (glucides les jours intenses, prot\xE9ines), puis une piste pour l\u2019alimentation et une pour l\u2019entra\xEEnement. Propose un changement seulement si les donn\xE9es le justifient."
+      "Bilan de la semaine demand\xE9 : lis get_weekly_nutrition_summary et get_training_history sur les 7 derniers jours, get_training_status, puis get_training_calendar sur les 7 prochains. R\xE9sume en quelques points la r\xE9gularit\xE9 et le volume de l\u2019entra\xEEnement, ce que disent les donn\xE9es des s\xE9ances (allure, FC), l\u2019alimentation par rapport aux objectifs et aux s\xE9ances (glucides les jours intenses, prot\xE9ines), puis une piste pour l\u2019alimentation et une pour l\u2019entra\xEEnement. Propose un changement seulement si les donn\xE9es le justifient."
     );
   }
   return lines2.join("\n");
