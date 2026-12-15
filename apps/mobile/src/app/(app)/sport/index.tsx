@@ -43,10 +43,17 @@ export default function SportScreen() {
     setWeekOffset((w) => w + n);
     setSelected(null);
   };
+  // Un toucher sur la date de l'en-tête ramène à aujourd'hui (demande de Remi, 15/12/2026).
+  const backToToday = () => {
+    setWeekOffset(0);
+    setSelected(null);
+  };
 
   return (
     <HeroScreen
       kicker={longDate(ctx.today).replace(/^./, (c) => c.toUpperCase())}
+      onKickerPress={backToToday}
+      kickerHint="Revenir au jour actuel"
       title="Sport"
       actions={[
         {
