@@ -27,6 +27,11 @@ import {
   hhmm,
 } from '@/features/coach/ChatBubbles';
 import { useBriefRun, useDayBrief, useGenerateBrief } from '@/features/coach/dailyBriefs';
+import {
+  AttachButton,
+  AttachmentList,
+  attachmentOnlyMessage,
+} from '@/features/coach/Attachments';
 import { ProposalCard } from '@/features/coach/ProposalCard';
 import {
   pendingEchoes,
@@ -38,7 +43,6 @@ import {
   useConversations,
   useMessages,
   useProposals,
-  type Attachment,
   type PendingTurn,
 } from '@/features/coach/hooks';
 import { useAutoGrow } from '@/components/autoGrow';
@@ -205,9 +209,7 @@ function Chat({
 
   const submit = (typed = draft) => {
     const docs = attachments.ready;
-    const text =
-      typed.trim() ||
-      (docs.length > 1 ? 'Analyse ces documents.' : docs.length ? 'Analyse ce document.' : '');
+    const text = typed.trim() || attachmentOnlyMessage(docs.length);
     if (!text || chat.busy || attachments.reading) return;
     setDraft('');
     setHistory(false);
@@ -381,27 +383,9 @@ function Chat({
               </Pressable>
             ))}
           </ScrollView>
-          {attachments.items.length ? (
-            <View className="gap-s8 px-s16">
-              {attachments.items.map((a) => (
-                <AttachmentRow key={a.key} a={a} onRemove={() => attachments.remove(a.key)} />
-              ))}
-            </View>
-          ) : null}
+          <AttachmentList attachments={attachments} className="px-s16" />
           <View className="flex-row items-end gap-s8 px-s16">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Joindre un document"
-              accessibilityHint="PDF, photo ou fichier texte de 5 Mo au plus. Seul son texte est conservé."
-              accessibilityState={{ disabled: chat.busy || attachments.full }}
-              disabled={chat.busy || attachments.full}
-              onPress={() => void attachments.add()}
-              className={`h-[44px] w-[44px] items-center justify-center rounded-pill bg-surface-2 ${
-                chat.busy || attachments.full ? 'opacity-50' : 'active:opacity-80'
-              }`}
-            >
-              <Icon name="attach" size={20} color={semantic['ink-2'][scheme]} />
-            </Pressable>
+            <AttachButton attachments={attachments} disabled={chat.busy} />
             <TextInput
               accessibilityLabel="Message au coach"
               accessibilityHint="Entrée pour aller à la ligne, bouton Envoyer pour envoyer."
@@ -518,42 +502,6 @@ function History({
           <Icon name="chevron" size={18} color={chevron} />
         </Pressable>
       ))}
-    </View>
-  );
-}
-
-const ATTACHMENT_STATUS: Record<Attachment['status'], string> = {
-  reading: 'Lecture en cours…',
-  ready: 'Prêt à envoyer',
-  error: 'Non joint',
-};
-
-function AttachmentRow({ a, onRemove }: { a: Attachment; onRemove: () => void }) {
-  return (
-    <View className="flex-row items-center gap-s8 rounded-control bg-surface-2 px-s12 py-s8">
-      {a.status === 'reading' ? <ActivityIndicator /> : null}
-      <View className="flex-1 gap-s4">
-        <Text variant="body" numberOfLines={1}>
-          {a.name}
-        </Text>
-        <Text
-          variant="caption"
-          className={a.status === 'error' ? 'text-error' : undefined}
-          accessibilityRole={a.status === 'error' ? 'alert' : undefined}
-        >
-          {a.status === 'error'
-            ? (a.error ?? ATTACHMENT_STATUS.error)
-            : ATTACHMENT_STATUS[a.status]}
-        </Text>
-      </View>
-      <Button
-        label="Retirer"
-        variant="outline"
-        size={36}
-        accessibilityLabel={`Retirer ${a.name}`}
-        disabled={a.status === 'reading'}
-        onPress={onRemove}
-      />
     </View>
   );
 }
