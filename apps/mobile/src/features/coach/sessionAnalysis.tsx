@@ -4,7 +4,12 @@ import {
   type ActivityRow,
   type SessionAnalysis,
 } from '@tandem/api-client';
-import { addDays, SESSION_ANALYSIS_MAX_PER_SESSION, sessionAnalysisDue } from '@tandem/domain';
+import {
+  addDays,
+  coachSummaryLine,
+  SESSION_ANALYSIS_MAX_PER_SESSION,
+  sessionAnalysisDue,
+} from '@tandem/domain';
 import { Button, Card, Chip, ProvenanceBadge, Text } from '@tandem/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetch as expoFetch } from 'expo/fetch';
@@ -14,7 +19,7 @@ import { ActivityIndicator, Platform, View } from 'react-native';
 import { create } from 'zustand';
 
 import { GradientBadge } from '@/components/Gradient';
-import { CoachInlineChat, CoachText, coachTextLines } from '@/features/coach/CoachInlineChat';
+import { CoachInlineChat, CoachText } from '@/features/coach/CoachInlineChat';
 import { useBriefsAllowed } from '@/features/coach/dailyBriefs';
 import { coachKeys, useCoachChat, useCoachService } from '@/features/coach/hooks';
 import { sportKeys, useSportContext, useTrainingService } from '@/features/sport/hooks';
@@ -186,7 +191,7 @@ function Header({ subtitle }: { subtitle?: string | null }) {
 
 /** Premier paragraphe de l'analyse (le bilan en une phrase), pour l'écran Sport. */
 export function analysisSummary(text: string): string {
-  const first = coachTextLines(text)[0]?.text ?? '';
+  const first = coachSummaryLine(text);
   return first.length > 280 ? `${first.slice(0, 277)}…` : first;
 }
 

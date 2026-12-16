@@ -389,7 +389,9 @@ const fold = (s: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .trim();
+    .trim()
+    // émoticône ou puce devant le titre (« 💪 Forme : ») tolérée
+    .replace(/^[^a-z]+/, '');
 
 /**
  * Découpe le bilan du jour en ses trois parties (« Forme : », « Entraînement : »,
