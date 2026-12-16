@@ -1,7 +1,8 @@
 import { createTrainingService, type TrainingService } from '@tandem/api-client';
 import type { SportType, UnitSystem } from '@tandem/domain';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 
 import { useProfile } from '@/features/profile/hooks';
 import { useSessionStore } from '@/lib/session';
@@ -35,22 +36,53 @@ export function useSportContext() {
     weekStartsOn: (p?.preferences.week_starts_on === 7 ? 7 : 1) as 1 | 7,
     healthConsent: p?.healthConsent ?? false,
     birthDate: p?.profile.birth_date ?? null,
-    today: todayIn(timezone),
+    today: useToday(timezone),
   };
 }
 
-/** Date du jour (AAAA-MM-JJ) dans le fuseau de l'utilisateur. */
-export function todayIn(timeZone: string): string {
+/**
+ * Abonnement à l'horloge : vérifie la date chaque minute et au retour de l'appli au premier
+ * plan. Sans lui, un écran resté ouvert depuis la veille (onglets toujours montés) gardait
+ * la date d'hier : « Aujourd'hui » de Nutrition montrait hier, et le type de journée choisi
+ * s'inscrivait sur hier pendant que l'Accueil, rafraîchi entre-temps, lisait aujourd'hui.
+ */
+function subscribeClock(onChange: () => void): () => void {
+  const timer = setInterval(onChange, 60_000);
+  const sub = AppState.addEventListener('change', (s) => {
+    if (s === 'active') onChange();
+  });
+  return () => {
+    clearInterval(timer);
+    sub.remove();
+  };
+}
+
+/** Date du jour dans le fuseau, qui change d'elle-même à minuit (le composant se redessine). */
+export function useToday(timeZone: string): string {
+  return useSyncExternalStore(subscribeClock, () => todayIn(timeZone));
+}
+
+/**
+ * Date du jour (AAAA-MM-JJ) dans le fuseau de l'utilisateur. Assemblée à partir des parties
+ * (le format « en-CA » n'est pas garanti partout) ; à défaut, la date locale du téléphone,
+ * jamais la date UTC (avant 1 h à Paris, elle donnait la veille).
+ */
+export function todayIn(timeZone: string, now: Date = new Date()): string {
   try {
-    return new Intl.DateTimeFormat('en-CA', {
+    const parts = new Intl.DateTimeFormat('en-US', {
       timeZone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(new Date());
+    }).formatToParts(now);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+    const iso = `${get('year')}-${get('month')}-${get('day')}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    // Fuseau inconnu : date locale ci-dessous.
   }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 const enabled = (s: TrainingService | null, extra = true) => s !== null && extra;
