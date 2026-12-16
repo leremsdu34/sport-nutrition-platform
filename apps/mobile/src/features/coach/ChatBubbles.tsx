@@ -1,3 +1,4 @@
+import { parseCoachText, type CoachSpan } from '@tandem/domain';
 import { Icon, Text, semantic } from '@tandem/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, View } from 'react-native';
@@ -25,28 +26,72 @@ export function coachTextLines(text: string): { bullet: boolean; text: string }[
     });
 }
 
-/** Texte du coach : lignes et puces ; une ligne « Titre : » seule devient un intertitre. */
+/** Segments d'une ligne : le gras du coach (chiffres clés) rendu en gras. */
+function Spans({ spans }: { spans: readonly CoachSpan[] }) {
+  return spans.map((s, i) =>
+    s.bold ? (
+      <Text key={i} variant="body" className="font-bold">
+        {s.text}
+      </Text>
+    ) : (
+      s.text
+    ),
+  );
+}
+
+/**
+ * Texte du coach mis en forme (demande de Remi du 16/12/2026 : compte rendu hiérarchisé,
+ * gras, émoticônes) : intertitres en gras avec un filet au-dessus, puces et sous-puces,
+ * listes numérotées, chiffres clés en gras, recommandation « 👉 » encadrée.
+ */
 export function CoachText({ text }: { text: string }) {
   return (
     <View className="gap-s4">
-      {coachTextLines(text).map((l, i) =>
-        l.bullet ? (
-          <View key={i} className="flex-row gap-s8 pl-s4">
-            <Text variant="body">•</Text>
-            <Text variant="body" className="flex-1">
-              {l.text}
-            </Text>
-          </View>
-        ) : /^[^.!?]{2,30}\s?:$/.test(l.text) ? (
-          <Text key={i} variant="label" className="pt-s4">
-            {l.text}
-          </Text>
-        ) : (
+      {parseCoachText(text).map((b, i) => {
+        if (b.kind === 'heading')
+          return (
+            <View key={i} className={i === 0 ? '' : 'mt-s8 border-t border-line pt-s12'}>
+              <Text variant="heading" accessibilityRole="header">
+                {b.text}
+              </Text>
+            </View>
+          );
+        if (b.kind === 'bullet')
+          return (
+            <View key={i} className={`flex-row gap-s8 ${b.depth === 1 ? 'pl-[22px]' : 'pl-s4'}`}>
+              <Text variant="body" className={b.depth === 1 ? 'text-ink-2' : 'text-energy'}>
+                {b.depth === 1 ? '◦' : '•'}
+              </Text>
+              <Text variant="body" className="flex-1">
+                <Spans spans={b.spans} />
+              </Text>
+            </View>
+          );
+        if (b.kind === 'numbered')
+          return (
+            <View key={i} className="flex-row gap-s8 pl-s4">
+              <Text variant="body" className="font-bold text-energy">
+                {b.n}.
+              </Text>
+              <Text variant="body" className="flex-1">
+                <Spans spans={b.spans} />
+              </Text>
+            </View>
+          );
+        if (b.kind === 'callout')
+          return (
+            <View key={i} className="mt-s4 rounded-[14px] bg-energy/10 px-s12 py-s8">
+              <Text variant="body" className="font-semibold">
+                <Spans spans={b.spans} />
+              </Text>
+            </View>
+          );
+        return (
           <Text key={i} variant="body">
-            {l.text}
+            <Spans spans={b.spans} />
           </Text>
-        ),
-      )}
+        );
+      })}
     </View>
   );
 }
@@ -85,7 +130,7 @@ export function CoachAvatar({ size = 30 }: { size?: number }) {
   );
 }
 
-/** Bulle du coach : avatar, texte mis en forme (puces, intertitres), heure en dessous. */
+/** Bulle du coach : avatar, texte mis en forme (intertitres, gras, puces), heure en dessous. */
 export function CoachBubble({
   text,
   time,
@@ -103,7 +148,7 @@ export function CoachBubble({
       <View className="shrink gap-s4">
         <View
           className="gap-s8 rounded-[20px] rounded-bl-[6px] border border-line bg-surface px-[14px] py-s12"
-          accessibilityLabel={text ? `Ton coach : ${text}` : undefined}
+          accessibilityLabel={text ? `Ton coach : ${text.replace(/\*\*|^#+\s*/gm, '')}` : undefined}
         >
           {text ? <CoachText text={text} /> : null}
           {children}
