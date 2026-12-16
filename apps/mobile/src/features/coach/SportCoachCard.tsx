@@ -52,8 +52,11 @@ function SportCoachBody({ header, large }: { header: React.ReactNode; large: boo
     if (conversationId && chat.conversationId !== conversationId && !chat.busy)
       chat.open(conversationId);
   }, [conversationId, chat]);
-  const send = (q: string, preset: 'daily_review' | null = null) =>
-    chat.send(q, preset, 'sport', [], today);
+  const send = (
+    q: string,
+    preset: 'daily_review' | null = null,
+    docs: readonly { id: string; name: string }[] = [],
+  ) => chat.send(q, preset, 'sport', docs, today);
   const empty = !conversationId && !chat.conversationId && !chat.pending;
 
   return (
@@ -82,7 +85,7 @@ function SportCoachBody({ header, large }: { header: React.ReactNode; large: boo
         chat={chat}
         conversationId={chat.conversationId ?? conversationId}
         placeholder="Ma séance de demain est-elle adaptée ?"
-        send={(q) => send(q)}
+        send={(q, docs) => send(q, null, docs)}
         variant="sport"
         large={large}
         footer={

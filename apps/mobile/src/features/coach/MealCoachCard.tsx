@@ -136,8 +136,11 @@ function TodayMealCoachBody({ today }: { today: string }) {
     if (due) void generate('meal');
   }, [due, generate]);
 
-  const send = (q: string, preset: 'daily_review' | null = null) =>
-    chat.send(q, preset, 'nutrition', [], today);
+  const send = (
+    q: string,
+    preset: 'daily_review' | null = null,
+    docs: readonly { id: string; name: string }[] = [],
+  ) => chat.send(q, preset, 'nutrition', docs, today);
 
   let body;
   if (analysis) {
@@ -219,7 +222,7 @@ function TodayMealCoachBody({ today }: { today: string }) {
         conversationId={shownConversation}
         since={analysis?.created_at ?? null}
         placeholder="Par quoi remplacer le riz ce soir ?"
-        send={(q) => send(q)}
+        send={(q, docs) => send(q, null, docs)}
         variant="nutrition"
         footer={
           <>
@@ -268,8 +271,11 @@ function DayCoachBody({ date }: { date: string }) {
     if (conversationId && chat.conversationId !== conversationId && !chat.busy)
       chat.open(conversationId);
   }, [conversationId, chat]);
-  const send = (q: string, preset: 'daily_review' | null = null) =>
-    chat.send(q, preset, 'nutrition', [], date);
+  const send = (
+    q: string,
+    preset: 'daily_review' | null = null,
+    docs: readonly { id: string; name: string }[] = [],
+  ) => chat.send(q, preset, 'nutrition', docs, date);
   const empty = !conversationId && !chat.conversationId && !chat.pending;
 
   return (
@@ -287,7 +293,7 @@ function DayCoachBody({ date }: { date: string }) {
         chat={chat}
         conversationId={chat.conversationId ?? conversationId}
         placeholder="Mon dîner était-il assez riche en glucides ?"
-        send={(q) => send(q)}
+        send={(q, docs) => send(q, null, docs)}
         variant="nutrition"
         footer={
           <Button

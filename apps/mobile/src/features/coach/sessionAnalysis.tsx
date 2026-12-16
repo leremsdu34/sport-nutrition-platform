@@ -301,7 +301,7 @@ function SessionAnalysisBody({ activity }: { activity: ActivityRow }) {
           since={analysis?.created_at ?? null}
           quickQuestions={QUICK_QUESTIONS}
           placeholder="Ma FC était-elle trop haute ?"
-          send={(q) => chat.send(q, null, 'sport')}
+          send={(q, docs) => chat.send(q, null, 'sport', docs)}
           variant="sport"
           footer={
             canRun && !tooOld ? (

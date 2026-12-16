@@ -248,6 +248,7 @@ export function useCoachChat(coach: CoachKind, initialConversation: string | nul
   );
 
   return {
+    coach,
     conversationId,
     open: (id: string | null) => {
       setPending(null);
