@@ -39,9 +39,9 @@ describe('adaptateur d’évaluation Groq / Cloudflare', () => {
       url = String(input);
       payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return streamResponse([
-        'data: {"model":"qwen-test","choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"get_nutrition_targets","arguments":"{}"}}]},"finish_reason":null}]}\\n\\n',
-        'data: {"model":"qwen-test","choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":120,"completion_tokens":8}}\\n\\n',
-        'data: [DONE]\\n\\n',
+        'data: {"model":"qwen-test","choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"get_nutrition_targets","arguments":"{}"}}]},"finish_reason":null}]}\n\n',
+        'data: {"model":"qwen-test","choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":120,"completion_tokens":8}}\n\n',
+        'data: [DONE]\n\n',
       ]);
     }) as typeof fetch;
     const model = createEvalCompatibleModel({
@@ -75,8 +75,8 @@ describe('adaptateur d’évaluation Groq / Cloudflare', () => {
 
   it('diffuse le texte et conserve la réponse assistant native pour le tour suivant', async () => {
     const fetcher = (async () => streamResponse([
-      'data: {"choices":[{"delta":{"content":"Bonjour "},"finish_reason":null}]}\\n\\n',
-      'data: {"choices":[{"delta":{"content":"Rémi."},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":4}}\\n\\n',
+      'data: {"choices":[{"delta":{"content":"Bonjour "},"finish_reason":null}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"Rémi."},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":4}}\n\n',
     ])) as typeof fetch;
     const model = createEvalCompatibleModel({
       provider: 'cloudflare',
