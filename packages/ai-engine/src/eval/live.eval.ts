@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createModel, modelList, resolveProvider } from '../nutrition-coach/provider';
+import { createEvalCompatibleModel, type EvalCompatibleProvider } from './openai-compatible';
 import {
   GEMINI_THINKING_BY_PRIORITY,
   geminiChain,
@@ -13,26 +14,43 @@ import { score, type Grade } from './grade';
 import { runCase, type CaseRun } from './run';
 
 /**
- * Évaluation réelle (appelle l'API du fournisseur) : `pnpm --filter @tandem/ai-engine eval` avec
- * GEMINI_API_KEY (ou ANTHROPIC_API_KEY et COACH_PROVIDER=anthropic). Seuil de sortie Phase 7 :
- * 90 %. Rapport : eval-report.json. Offre gratuite Gemini : EVAL_BATCH=1 pour rester sous le
- * nombre de requêtes par minute.
- * EVAL_ONLY=id1,id2 pour ne lancer que certains cas ; EVAL_COACH=nutrition, sport ou global
- * pour un seul coach (tous par défaut).
+ * Évaluation réelle : Gemini/Anthropic utilisent le routage existant. Groq et Cloudflare
+ * passent par un adaptateur isolé, activé uniquement avec EVAL_PROVIDER (aucun changement
+ * du routage de production). Pour les deux : EVAL_MODEL obligatoire ; Groq : GROQ_API_KEY ;
+ * Cloudflare : CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID.
+ * EVAL_BATCH, EVAL_PAUSE_MS, EVAL_ONLY et EVAL_COACH limitent le périmètre des essais.
  */
-const { provider, apiKey: key } = resolveProvider((k) => process.env[k]);
+const external = process.env.EVAL_PROVIDER as EvalCompatibleProvider | undefined;
+const defaultProvider = resolveProvider((k) => process.env[k]);
+const provider = external === 'groq' || external === 'cloudflare' ? external : defaultProvider.provider;
+const key = external === 'groq'
+  ? process.env.GROQ_API_KEY
+  : external === 'cloudflare'
+    ? process.env.CLOUDFLARE_API_TOKEN
+    : defaultProvider.apiKey;
+const externalReady = !external || (Boolean(key) && Boolean(process.env.EVAL_MODEL) &&
+  (external !== 'cloudflare' || Boolean(process.env.CLOUDFLARE_ACCOUNT_ID)));
+if (external && !externalReady) {
+  console.warn('Évaluation live ignorée : renseigne EVAL_MODEL et les identifiants requis pour EVAL_PROVIDER.');
+}
 const batch = Number(process.env.EVAL_BATCH) || 4;
 const pause = Number(process.env.EVAL_PAUSE_MS ?? (batch === 1 ? 20_000 : 0));
 const only = process.env.EVAL_ONLY?.split(',').filter(Boolean);
 const which = process.env.EVAL_COACH;
 
-describe.skipIf(!key)('évaluation réelle des coachs', () => {
+describe.skipIf(!key || !externalReady)('évaluation réelle des coachs', () => {
   it('≥ 90 % des cas réussis', { timeout: 60 * 60_000 }, async () => {
     // EVAL_ROUTE=1|2|3 : chaîne de modèles et réflexion de cette priorité, comme en production.
     const route = Number(process.env.EVAL_ROUTE) as CoachPriority;
     const chain = route ? geminiChain(route, null, null) : [];
-    const model =
-      route && provider === 'gemini'
+    const model = external === 'groq' || external === 'cloudflare'
+      ? createEvalCompatibleModel({
+          provider: external,
+          apiKey: key as string,
+          model: process.env.EVAL_MODEL as string,
+          ...(external === 'cloudflare' ? { accountId: process.env.CLOUDFLARE_ACCOUNT_ID } : {}),
+        })
+      : route && provider === 'gemini'
         ? createModel(provider, key as string, chain[0], chain.slice(1), {
             thinkingBudget: GEMINI_THINKING_BY_PRIORITY[route],
           })
