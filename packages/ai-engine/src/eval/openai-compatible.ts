@@ -214,7 +214,7 @@ export function createEvalCompatibleModel(opts: EvalCompatibleOptions): ModelCal
         const { done, value } = await reader.read();
         if (done) break;
         pending += decoder.decode(value, { stream: true });
-        const lines = pending.split(/\\r?\\n/);
+        const lines = pending.split(/\r?\n/);
         pending = lines.pop() ?? '';
         for (const line of lines) consume(line);
       }
