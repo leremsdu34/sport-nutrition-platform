@@ -96,7 +96,7 @@ describe('adaptateur d’évaluation Groq / Cloudflare', () => {
 
   it('construit l’URL Cloudflare et distingue les erreurs HTTP', async () => {
     let url = '';
-    const fetcher = (async (input: RequestInfo | URL) => {
+    const fetcher = (async (input: string | URL | Request) => {
       url = String(input);
       return new Response('quota exceeded', { status: 429 });
     }) as typeof fetch;
