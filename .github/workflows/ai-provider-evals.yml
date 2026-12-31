@@ -11,6 +11,16 @@ on:
       - "package.json"
       - "pnpm-workspace.yaml"
       - "turbo.json"
+  pull_request:
+    branches:
+      - experiment/ai-provider-evals-groq-cloudflare
+    paths:
+      - "packages/ai-engine/**"
+      - ".github/workflows/ai-provider-evals.yml"
+      - "pnpm-lock.yaml"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "turbo.json"
   workflow_dispatch:
     inputs:
       run_live:
@@ -65,7 +75,7 @@ jobs:
   live-provider-eval:
     name: Small live provider evaluation (no deployment)
     needs: adapter-tests
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_live) || github.event_name == 'push' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_live) || github.event_name == 'push' || github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
