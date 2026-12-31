@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ModelError } from '../nutrition-coach/loop';
+import { ModelError, type ModelRequest } from '../nutrition-coach/loop';
 import { createEvalCompatibleModel } from './openai-compatible';
+import type { ToolDefinition } from '../nutrition-coach/tools';
 
-const request = {
+const request: ModelRequest = {
   system: 'Prompt du coach',
   stableContext: 'Profil stable',
   messages: [{ role: 'user' as const, text: 'Analyse ma journée.' }],
@@ -16,8 +17,8 @@ const request = {
       additionalProperties: false as const,
     },
     strict: true as const,
-  }],
-  effort: 'medium' as const,
+  } satisfies ToolDefinition],
+  effort: 'medium',
   maxTokens: 4096,
 };
 
@@ -35,7 +36,7 @@ describe('adaptateur d’évaluation Groq / Cloudflare', () => {
   it('envoie le prompt et les outils, puis reconstitue un tool call streamé et son usage', async () => {
     let url = '';
     let payload: Record<string, unknown> = {};
-    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const fetcher = (async (input: string | URL, init?: RequestInit) => {
       url = String(input);
       payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return streamResponse([
