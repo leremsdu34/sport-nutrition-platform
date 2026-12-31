@@ -84,10 +84,7 @@ function stopReason(reason: string | null | undefined, hasTools: boolean): StopR
   return 'end_turn';
 }
 
-function parseResponse(data: OpenAIResponse, requestedModel: string, onText?: (delta: string) => void) {
-  const choice = data.choices?.[0];
-  const msg = choice?.message;
-  if (!msg) throw new ModelError('Réponse /** Appel streaming, appels d'outils et conversion des messages vers l'API compatible OpenAI. */
+/** Appel streaming, appels d'outils et conversion des messages vers l'API compatible OpenAI. */
 export function createEvalCompatibleModel(opts: EvalCompatibleOptions): ModelCall {
   const fetcher = opts.fetcher ?? fetch;
   const url = endpoint(opts);
