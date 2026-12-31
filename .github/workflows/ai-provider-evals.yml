@@ -115,3 +115,5 @@ jobs:
           path: packages/ai-engine/eval-report.json
           if-no-files-found: warn
           retention-days: 14
+
+# Experimental-only workflow; no deployment steps.
