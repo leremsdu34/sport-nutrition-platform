@@ -37,16 +37,6 @@ interface OpenAIMessage {
   refusal?: string | null;
 }
 
-interface OpenAIResponse {
-  id?: string;
-  model?: string;
-  choices?: {
-    message?: OpenAIMessage;
-    finish_reason?: string | null;
-  }[];
-  usage?: { prompt_tokens?: number; completion_tokens?: number };
-}
-
 function endpoint(opts: EvalCompatibleOptions): string {
   if (opts.provider === 'groq') return 'https://api.groq.com/openai/v1/chat/completions';
   if (!opts.accountId) throw new ModelError('CLOUDFLARE_ACCOUNT_ID manquant', 400);
@@ -97,36 +87,7 @@ function stopReason(reason: string | null | undefined, hasTools: boolean): StopR
 function parseResponse(data: OpenAIResponse, requestedModel: string, onText?: (delta: string) => void) {
   const choice = data.choices?.[0];
   const msg = choice?.message;
-  if (!msg) throw new ModelError('Réponse vide du fournisseur compatible OpenAI', 502);
-  const blocks: AssistantBlock[] = [];
-  if (msg.content) {
-    blocks.push({ type: 'text', text: msg.content });
-    onText?.(msg.content);
-  }
-  if (msg.refusal) blocks.push({ type: 'text', text: msg.refusal });
-  for (const call of msg.tool_calls ?? []) {
-    let input: unknown;
-    try {
-      input = JSON.parse(call.function.arguments || '{}');
-    } catch {
-      throw new ModelError(`Arguments JSON invalides pour l'outil ${call.function.name}`, 502);
-    }
-    blocks.push({ type: 'tool_use', id: call.id, name: call.function.name, input });
-  }
-  return {
-    message: { role: 'assistant' as const, blocks, raw: msg },
-    stopReason: stopReason(choice?.finish_reason, (msg.tool_calls?.length ?? 0) > 0),
-    usage: {
-      input: data.usage?.prompt_tokens ?? 0,
-      output: data.usage?.completion_tokens ?? 0,
-      cacheRead: 0,
-      cacheCreation: 0,
-    },
-    model: data.model ?? requestedModel,
-  };
-}
-
-/** Appel streaming, appels d'outils et conversion des messages vers l'API compatible OpenAI. */
+  if (!msg) throw new ModelError('Réponse /** Appel streaming, appels d'outils et conversion des messages vers l'API compatible OpenAI. */
 export function createEvalCompatibleModel(opts: EvalCompatibleOptions): ModelCall {
   const fetcher = opts.fetcher ?? fetch;
   const url = endpoint(opts);
