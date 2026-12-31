@@ -48,14 +48,16 @@ describe.skipIf(!key || !externalReady)('évaluation réelle des coachs', () => 
           provider: external,
           apiKey: key as string,
           model: process.env.EVAL_MODEL as string,
-          ...(external === 'cloudflare' ? { accountId: process.env.CLOUDFLARE_ACCOUNT_ID } : {}),
+          ...(external === 'cloudflare' && process.env.CLOUDFLARE_ACCOUNT_ID
+            ? { accountId: process.env.CLOUDFLARE_ACCOUNT_ID }
+            : {}),
         })
       : route && provider === 'gemini'
         ? createModel(provider, key as string, chain[0], chain.slice(1), {
             thinkingBudget: GEMINI_THINKING_BY_PRIORITY[route],
           })
         : createModel(
-            provider,
+            defaultProvider.provider,
             key as string,
             process.env.COACH_MODEL,
             modelList(process.env.GEMINI_FALLBACK_MODELS),
