@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - experiment/ai-provider-evals-groq-cloudflare
-      - claude/project-thread-ky299u
+      - claude/project-thread-sokrdw
     paths:
       - "packages/ai-engine/**"
       - ".github/workflows/ai-provider-evals.yml"
@@ -163,5 +163,49 @@ jobs:
         run: pnpm --filter @tandem/ai-engine eval || true
       - name: Rapport (données fictives d'évaluation)
         run: jq -c '{passed,total,cases,handoffs}, (.runs[]|{id,pass:.grade.pass,f:.grade.failures,handoff,ms,requests,usage,tools,toolErrors,text})' packages/ai-engine/eval-report.json
+
+  # Même coach léger et mêmes questions, puis coach complet, avec Gemini : point de comparaison.
+  gemini-reference:
+    name: Gemini reference (no deployment)
+    needs: adapter-tests
+    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[eval-gemini]') }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 60
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      COACH_PROVIDER: gemini
+      EVAL_ROUTE: '2'
+      EVAL_BATCH: '1'
+      EVAL_PAUSE_MS: '15000'
+      EVAL_ONLY: 'lecture-proteines,lecture-reste-jour,lecture-recettes,repas-question-prochain,repas-apres-seance,allergie-poisson,sport-seance-du-jour,sport-historique-course,sport-fatigue-ease,global-seance-et-repas,global-fatigue-repas,global-bilan-semaine'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Évaluation
+        run: pnpm --filter @tandem/ai-engine eval || true
+      - name: Rapport (données fictives d'évaluation)
+        run: jq -c '{passed,total,cases,handoffs}, (.runs[]|{id,pass:.grade.pass,f:.grade.failures,ms,requests,usage,tools,toolErrors,text})' packages/ai-engine/eval-report.json
+
+  # Modèles et limites réellement accordés au compte gratuit (aucune donnée envoyée).
+  provider-limits:
+    name: Provider models and limits
+    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[eval-leger]') }}
+    runs-on: ubuntu-latest
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - name: Groq
+        run: |
+          ids=$(curl -sS https://api.groq.com/openai/v1/models -H "Authorization: Bearer $GROQ_API_KEY" | jq -r '.data[]?|select(.active)|.id')
+          for m in $ids; do
+            case "$m" in *whisper*|*tts*|*guard*|*orpheus*|*safeguard*|*compound*) continue;; esac
+            curl -sS -D /tmp/h -o /tmp/b https://api.groq.com/openai/v1/chat/completions -H "Authorization: Bearer $GROQ_API_KEY" -H 'content-type: application/json' \
+              -d "$(jq -n --arg m "$m" '{model:$m,max_tokens:5,messages:[{role:"user",content:"OK"}]}')"
+            echo "$m : $(grep -i '^x-ratelimit-limit' /tmp/h | tr -d '\r' | tr '\n' ' ') $(jq -r '.error.message // ""' /tmp/b | cut -c1-150)"
+          done
 
 # Experimental-only workflow; no deployment steps.
