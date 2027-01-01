@@ -66,6 +66,8 @@ export function createLightModel(
   const now = opts.now ?? Date.now;
   const calls = env.models.map((m) => ({
     id: `${m.provider}:${m.model}`,
+    // Qwen gratuit sur Groq : 1 000 jetons de réponse par minute, réservés dès la demande.
+    maxTokens: m.provider === 'groq' && /qwen/.test(m.model) ? 900 : Infinity,
     call: createCompatibleModel({
       provider: m.provider,
       model: m.model,
@@ -77,11 +79,11 @@ export function createLightModel(
   }));
   return async (req, onText) => {
     let last: unknown = new ModelError('Modèles légers au repos (quota atteint)', 429);
-    for (const { id, call } of calls) {
+    for (const { id, call, maxTokens } of calls) {
       if ((paused.get(id) ?? 0) > now()) continue;
       let text = '';
       try {
-        const res = await call(req, (d) => {
+        const res = await call({ ...req, maxTokens: Math.min(req.maxTokens, maxTokens) }, (d) => {
           text += d;
         });
         onText(text);

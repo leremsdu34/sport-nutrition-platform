@@ -210,6 +210,21 @@ describe('modèles du coach léger', () => {
     expect(lightEnvFrom((k) => (k === 'COACH_LIGHT' ? 'true' : undefined))).toBeNull();
     expect(lightEnvFrom(get({ COACH_LIGHT: 'true' }))?.models.length).toBeGreaterThan(1);
   });
+  it('Qwen sur Groq : réponse plafonnée sous son quota par minute', async () => {
+    const env = lightEnvFrom(
+      get({ COACH_LIGHT: 'true', COACH_LIGHT_MODELS: 'groq:qwen/qwen3.8-27b' }),
+    )!;
+    let sent = 0;
+    const fetcher = (async (_u: string, init: RequestInit) => {
+      sent = (JSON.parse(String(init.body)) as { max_tokens: number }).max_tokens;
+      return new Response('data: [DONE]\n\n');
+    }) as unknown as typeof fetch;
+    await createLightModel(env, { fetcher })(
+      { system: '', messages: [], tools: [], effort: 'medium', maxTokens: 1800 },
+      () => undefined,
+    );
+    expect(sent).toBe(900);
+  });
   it('quota atteint : modèle suivant, et le premier mis au repos une minute', async () => {
     resetLightPauses();
     const env = lightEnvFrom(

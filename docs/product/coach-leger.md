@@ -67,4 +67,6 @@ Workflow « AI provider evaluations » : un commit contenant `[eval-leger]` lanc
 - Gemini, coach complet, 12 questions : 10 réussites, de 2 à 41 s.
 - gpt-oss-120b (Groq) : écarté, il invente des quantités et a conseillé de garder un fractionné à une
   personne épuisée. GLM 4.7 Flash (Cloudflare) : correct, moins fiable que Gemma.
+- Qwen 3.8 27B (Groq), secours : 7 réussites sur 7 réponses, 8e cas bloqué par son quota de 1 000 jetons
+  de réponse par minute (plafond corrigé depuis). Bon, mais environ une question par minute.
 - Consommation moyenne : 54 neurones par question, soit environ 180 questions par jour sur Cloudflare.
