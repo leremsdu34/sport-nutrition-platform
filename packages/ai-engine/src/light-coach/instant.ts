@@ -85,9 +85,10 @@ async function left(box: CoachToolbox, today: string, asked: string[]) {
         : `objectif dépassé de **${fr(-p.remaining)}${unit}**`;
     return [{ m, line: `${state} (${fr(p.consumed)} sur ${fr(p.target)}${unit})` }];
   });
+  if (t && !rows.length)
+    return 'Aucun objectif n’est réglé pour aujourd’hui : je ne peux pas calculer ce qu’il te reste. Tu peux en choisir un dans l’écran Nutrition.';
   const main = rows.filter((r) => asked.some((w) => r.m.re.test(w)));
-  if (!rows.length || (!main.length && asked.some((w) => MACROS.some((m) => m.re.test(w)))))
-    return null;
+  if (!t || (!main.length && asked.some((w) => MACROS.some((m) => m.re.test(w))))) return null;
   const shown = main.length ? main : rows;
   return shown.length === 1
     ? `${shown[0]!.m.name} : ${shown[0]!.line} pour aujourd’hui.`

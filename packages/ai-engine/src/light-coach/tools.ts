@@ -40,6 +40,9 @@ export const LIGHT_MEAL_TOOLS = [
 ] as const;
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const weekday = (day: string) =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString('fr-FR', { weekday: 'long', timeZone: 'UTC' });
 /** Clés sans intérêt pour le modèle : versions, doublons, effort noté (règle de Remi du 15/12). */
 const NOISE = new Set([
   'algorithm',
@@ -71,7 +74,9 @@ export function lightToolbox(inner: CoachToolbox, withIds: boolean): CoachToolbo
   };
   const walk = (v: unknown, parent: string): unknown => {
     if (Array.isArray(v)) return v.map((x) => walk(x, parent));
-    if (typeof v === 'string') return v.replace(EFFORT, '');
+    if (typeof v === 'string')
+      // Jour de la semaine joint à la date : ces modèles se trompent en le calculant.
+      return DAY.test(v) ? `${v} (${weekday(v)})` : v.replace(EFFORT, '');
     if (!v || typeof v !== 'object') return v;
     const out: [string, unknown][] = [];
     for (const [k, x] of Object.entries(v)) {
@@ -122,7 +127,12 @@ export function lightToolbox(inner: CoachToolbox, withIds: boolean): CoachToolbo
           : name === 'calculate_nutrition_summary'
             ? { items: lines(i.items) }
             : name === 'create_meal_proposal'
-              ? { ...i, meal_label: null, items: lines(i.items) }
+              ? {
+                  ...i,
+                  date: String(i.date ?? '').slice(0, 10),
+                  meal_label: null,
+                  items: lines(i.items),
+                }
               : input;
       const out = await inner.run(name, full);
       return { ...out, content: clean(out.content) };

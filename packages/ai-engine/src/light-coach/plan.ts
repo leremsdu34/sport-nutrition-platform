@@ -15,7 +15,7 @@ import { LIGHT_MEAL_TOOLS } from './tools';
  */
 export type LightTopic = 'meal' | 'food' | 'training' | 'both' | 'general';
 export type HandoffReason =
-  'documents' | 'health' | 'planning' | 'targets' | 'memory' | 'other_day';
+  'documents' | 'health' | 'planning' | 'targets' | 'memory' | 'other_day' | 'analysis';
 
 export type LightPlan =
   | { kind: 'handoff'; reason: HandoffReason }
@@ -30,7 +30,6 @@ export type LightPlan =
 export interface LightRequest {
   message: string;
   today: string;
-  preset?: string | null;
   /** Journée affichée sur l'écran Nutrition. */
   day?: string | null;
   documents?: boolean;
@@ -44,6 +43,10 @@ const TARGETS =
 /** Création ou changement de séances, de plans et de journées types. */
 const PLANNING =
   /\b(programme[rz]?(-moi)?\b(?= mes| ma| une| \d| moi|-)|planifie|r[ée]organise|d[ée]cale|d[ée]place|annule|reporte|all[èe]ge|ajoute|bloc de|journ[ée]e type|plan alimentaire|doubler)|(cr[ée]e|pr[ée]pare|propose|construis|fais-moi|mets)(-moi)? [^.?!]{0,12}(une? |des |les |mon |le )[^.?!]{0,30}(s[ée]ances?\b(?! d[eu] )|fractionn[ée]|programme|plan\b|bloc|s[ée]ance de (muscu|fractionn|course|gainage))/i;
+
+/** Bilans, analyses de séance, records : demandent plus de données et la qualité du coach complet. */
+const ANALYSIS =
+  /\bbilans?\b|\b(analyse[rsz]?|d[ée]brief\w*)\b|\brecords?\b|\bcharge d|aigu|chronique|(derni[èe]re|cette) s[ée]ance|s[ée]ance d'hier/i;
 
 const MEAL =
   /(propose|pr[ée]pare|donne|sugg[èe]re|id[ée]e)[^.?!]{0,40}(repas|d[îi]ner|d[ée]jeuner|collation|go[ûu]ter|recette|quelque chose)|que (dois-je |puis-je )?manger|quoi manger|(mange|manger) quoi|what should i eat|pour d[ée]jeuner, propose/i;
@@ -70,6 +73,7 @@ export function lightPlan(r: LightRequest): LightPlan {
   if (MEMORY.test(m)) return handoff('memory');
   if (TARGETS.test(m)) return handoff('targets');
   if (PLANNING.test(m)) return handoff('planning');
+  if (ANALYSIS.test(m)) return handoff('analysis');
 
   const t = r.today;
   // Jours complets seulement : la journée en cours fausserait les moyennes.
@@ -82,7 +86,8 @@ export function lightPlan(r: LightRequest): LightPlan {
   };
   const history: Prefetch = {
     name: 'get_training_history',
-    input: { from: addDays(t, -27), to: t },
+    // « Cette semaine » : 7 jours, sinon le modèle présente 4 semaines comme une seule.
+    input: { from: addDays(t, /semaine/i.test(m) ? -6 : -27), to: t },
   };
   const weekFood: Prefetch = { name: 'get_weekly_nutrition_summary', input: week };
   const light = (
@@ -97,8 +102,6 @@ export function lightPlan(r: LightRequest): LightPlan {
     maxTokens: tools.length ? MEAL_TOKENS : READ_TOKENS,
   });
 
-  if (r.preset === 'daily_review') return light('both', ['get_meal_analysis', status, calendar]);
-  if (r.preset === 'weekly_review') return light('both', [weekFood, history, status, calendar]);
   const training = TRAINING.test(m);
   if (MEAL.test(m))
     return light(

@@ -13,6 +13,7 @@ import { lightPlan, lightPlanInConversation } from './plan';
 import { instantAnswer } from './instant';
 import { createLightModel, lightEnvFrom, resetLightPauses } from './model';
 import { extractNumbers } from '../nutrition-coach/number-guard';
+import { polish } from './turn';
 import { lightToolbox } from './tools';
 
 const plan = (message: string) => lightPlan({ message, today: '2026-12-01' });
@@ -132,6 +133,14 @@ describe('coach léger : tour', () => {
       lightPlanInConversation('Oui, vas-y', '2026-12-01', h(before));
     expect(follow('Décale mon fractionné à vendredi')).toMatchObject({ reason: 'planning' });
     expect(follow('Propose-moi un dîner')).toMatchObject({ topic: 'meal' });
+  });
+});
+
+describe('mise en forme', () => {
+  it('virgule décimale et identifiants retirés', () => {
+    expect(polish('- 150 g de poulet (a5)\n**52.5 g**, 4.2 km, 5:32/km')).toBe(
+      '- 150 g de poulet\n**52,5 g**, 4,2 km, 5:32/km',
+    );
   });
 });
 

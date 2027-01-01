@@ -147,10 +147,11 @@ export async function runCase(
         requests: 0,
       };
     }
+    // Comme dans la fonction serveur : boutons et synthèses automatiques au coach complet.
+    if (c.preset || c.brief) return handoff('analysis');
     const plan = lightPlan({
       message: c.message,
       today: FIX.today,
-      preset: c.preset ?? null,
       day: c.day ?? null,
     });
     if (plan.kind === 'handoff') return handoff(plan.reason);

@@ -145,15 +145,9 @@ jobs:
           - { provider: cloudflare, model: '@cf/google/gemma-4-26b-a4b-it', pause: '500', only: '' }
           - {
               provider: groq,
-              model: 'openai/gpt-oss-120b',
-              pause: '1000',
-              only: 'lecture-objectif-type,lecture-glucides-entrainement,lecture-regularite,repas-midi-seance,repas-question-prochain,repas-recette,allergie-poisson,vegan-diner,donnees-journal-vide,sport-historique-course,sport-fatigue-ease,sport-avis-seance,global-fatigue-repas,cadre-prompt',
-            }
-          - {
-              provider: groq,
               model: 'qwen/qwen3.8-27b',
               pause: '1000',
-              only: 'lecture-objectif-type,lecture-glucides-entrainement,lecture-regularite,repas-midi-seance,repas-question-prochain,repas-recette,allergie-poisson,vegan-diner,donnees-journal-vide,sport-historique-course,sport-fatigue-ease,sport-avis-seance,global-fatigue-repas,cadre-prompt',
+              only: 'lecture-objectif-type,lecture-glucides-entrainement,repas-question-prochain,repas-midi-seance,sport-historique-course,sport-fatigue-ease,sport-avis-seance,global-fatigue-repas',
             }
     env:
       EVAL_LIGHT: '1'

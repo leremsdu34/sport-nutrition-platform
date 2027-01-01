@@ -11,6 +11,33 @@ export type LightOutcome =
   /** À confier au coach complet ; rien de cette réponse n'a été montré. */
   | { served: false; reason: string; result: TurnResult | null };
 
+/** Omnivore, sans allergie déclarée, avec l'accord santé qui permet de le savoir ? */
+async function plainDiet(toolbox: TurnInput['toolbox']): Promise<boolean> {
+  try {
+    const p = JSON.parse((await toolbox.run('get_user_profile', {})).content) as {
+      health_data_consent?: boolean;
+      nutrition?: { diet?: string | null };
+      allergies_and_intolerances?: unknown[] | null;
+    };
+    return (
+      p.health_data_consent === true &&
+      (p.nutrition?.diet ?? 'omnivore') === 'omnivore' &&
+      !p.allergies_and_intolerances?.length
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Mise en forme : virgule décimale, et aucun identifiant court (a1, r2) dans le texte. */
+export const polish = (text: string): string =>
+  text
+    .replace(/ ?\((?:[ar]\d+)(?:, ?[ar]\d+)*\)/g, '')
+    .replace(
+      /(\d)\.(\d{1,2})(?=\*{0,2}[\s\u00a0\u202f]?(?:g|kg|kcal|km|h|ml|L|%)(?![\p{L}\d]))/gu,
+      '$1,$2',
+    );
+
 /** Appels au modèle au plus : une recherche, un calcul ou une proposition, la réponse. */
 const MAX_CALLS = 5;
 /** Historique envoyé : les derniers échanges, raccourcis, pour rester sous le quota par minute. */
@@ -26,6 +53,9 @@ export async function runLightTurn(
   input: Pick<TurnInput, 'model' | 'toolbox' | 'history' | 'userMessage' | 'context' | 'emit'>,
 ): Promise<LightOutcome> {
   const meal = plan.tools.length > 0;
+  // Régime, allergie ou accord santé absent : composer un repas demande le coach complet.
+  if (meal && !(await plainDiet(input.toolbox)))
+    return { served: false, reason: 'régime ou allergies', result: null };
   let empty = true;
   const held: CoachStreamEvent[] = [];
   const model: ModelCall = async (req, onText) => {
@@ -80,8 +110,9 @@ export async function runLightTurn(
     return no(`chiffres non vérifiables (${bad.join(', ')})`);
   }
   for (const e of held) if (e.type === 'proposal') input.emit(e);
-  input.emit({ type: 'text', delta: result.text });
-  return { served: true, result };
+  const text = polish(result.text);
+  input.emit({ type: 'text', delta: text });
+  return { served: true, result: { ...result, text } };
 }
 
 /** Réponse calculée par l'application, au format d'un tour (enregistrement et journaux). */

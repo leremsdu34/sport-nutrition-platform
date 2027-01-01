@@ -13,8 +13,8 @@ export interface LightModelRef {
 
 /** Ordre retenu d'après l'évaluation du 01/01/2027 (docs/product/coach-leger.md). */
 export const LIGHT_MODELS: readonly LightModelRef[] = [
-  { provider: 'groq', model: 'openai/gpt-oss-120b' },
   { provider: 'cloudflare', model: '@cf/google/gemma-4-26b-a4b-it' },
+  { provider: 'groq', model: 'qwen/qwen3.8-27b' },
 ];
 
 export interface LightKeys {

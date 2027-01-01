@@ -2085,8 +2085,8 @@ function createIntegrationService(client) {
      * séances déjà liées à un import Health Connect (jamais réécrites).
      */
     async exportContext(fromIso, fromDate) {
-      const DAY = 864e5;
-      const linkFrom = new Date(Date.parse(fromIso) - DAY).toISOString();
+      const DAY2 = 864e5;
+      const linkFrom = new Date(Date.parse(fromIso) - DAY2).toISOString();
       const [activities, links, measurements, foodEntries, hydration] = await Promise.all([
         client.from("activities").select(
           "id, sport, title, started_at, duration_s, distance_m, energy_kcal, notes, source_type, updated_at"
@@ -8646,9 +8646,10 @@ async function left(box, today, asked) {
     const state = p.remaining >= 0 ? `il te reste **${fr2(p.remaining)}${unit}**` : `objectif d\xE9pass\xE9 de **${fr2(-p.remaining)}${unit}**`;
     return [{ m, line: `${state} (${fr2(p.consumed)} sur ${fr2(p.target)}${unit})` }];
   });
+  if (t && !rows.length)
+    return "Aucun objectif n\u2019est r\xE9gl\xE9 pour aujourd\u2019hui : je ne peux pas calculer ce qu\u2019il te reste. Tu peux en choisir un dans l\u2019\xE9cran Nutrition.";
   const main = rows.filter((r) => asked.some((w) => r.m.re.test(w)));
-  if (!rows.length || !main.length && asked.some((w) => MACROS.some((m) => m.re.test(w))))
-    return null;
+  if (!t || !main.length && asked.some((w) => MACROS.some((m) => m.re.test(w)))) return null;
   const shown = main.length ? main : rows;
   return shown.length === 1 ? `${shown[0].m.name} : ${shown[0].line} pour aujourd\u2019hui.` : `Pour aujourd\u2019hui :
 ${shown.map((r) => `- ${r.m.name} : ${r.line}`).join("\n")}`;
@@ -8923,8 +8924,8 @@ function createCompatibleModel(opts) {
 
 // packages/ai-engine/src/light-coach/model.ts
 var LIGHT_MODELS = [
-  { provider: "groq", model: "openai/gpt-oss-120b" },
-  { provider: "cloudflare", model: "@cf/google/gemma-4-26b-a4b-it" }
+  { provider: "cloudflare", model: "@cf/google/gemma-4-26b-a4b-it" },
+  { provider: "groq", model: "qwen/qwen3.8-27b" }
 ];
 function parseLightModels(raw) {
   const list = (raw ?? "").split(",").flatMap((x) => {
@@ -9017,6 +9018,8 @@ var LIGHT_MEAL_TOOLS = [
   )
 ];
 var UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+var DAY = /^\d{4}-\d{2}-\d{2}$/;
+var weekday = (day) => (/* @__PURE__ */ new Date(`${day}T12:00:00Z`)).toLocaleDateString("fr-FR", { weekday: "long", timeZone: "UTC" });
 var NOISE = /* @__PURE__ */ new Set([
   "algorithm",
   "algorithms",
@@ -9041,7 +9044,8 @@ function lightToolbox(inner, withIds) {
   };
   const walk = (v, parent) => {
     if (Array.isArray(v)) return v.map((x) => walk(x, parent));
-    if (typeof v === "string") return v.replace(EFFORT, "");
+    if (typeof v === "string")
+      return DAY.test(v) ? `${v} (${weekday(v)})` : v.replace(EFFORT, "");
     if (!v || typeof v !== "object") return v;
     const out = [];
     for (const [k, x] of Object.entries(v)) {
@@ -9084,7 +9088,12 @@ function lightToolbox(inner, withIds) {
           isError: true,
           content: `Identifiant inconnu : ${unknown.map((l) => l?.id).join(", ")}. Recopie un identifiant des donn\xE9es (a1, r2\u2026) ou cherche l\u2019aliment avec search_foods.`
         };
-      const full = name === "search_foods" ? { query: i.query, limit: 5 } : name === "calculate_nutrition_summary" ? { items: lines2(i.items) } : name === "create_meal_proposal" ? { ...i, meal_label: null, items: lines2(i.items) } : input;
+      const full = name === "search_foods" ? { query: i.query, limit: 5 } : name === "calculate_nutrition_summary" ? { items: lines2(i.items) } : name === "create_meal_proposal" ? {
+        ...i,
+        date: String(i.date ?? "").slice(0, 10),
+        meal_label: null,
+        items: lines2(i.items)
+      } : input;
       const out = await inner.run(name, full);
       return { ...out, content: clean2(out.content) };
     }
@@ -9096,6 +9105,7 @@ var HEALTH = /douleur|\bmal (au|aux|à la|à l|dans)|bless|malaise|vertige|vomi|
 var MEMORY = /\b(retiens|m[ée]morise|souviens-toi|note que|rappelle-toi)\b/i;
 var TARGETS = /objectifs?[^.?!]{0,40}\b(à|de|pour) ?\d|(baisse|monte|augmente|r[ée]dui[st]?|change|modifie|diminue)r?\b[^.?!]{0,40}(calorie|kcal|[ée]nergie|objectif|prot[ée]ine|glucide|lipide|fibre)|monter mon objectif/i;
 var PLANNING = /\b(programme[rz]?(-moi)?\b(?= mes| ma| une| \d| moi|-)|planifie|r[ée]organise|d[ée]cale|d[ée]place|annule|reporte|all[èe]ge|ajoute|bloc de|journ[ée]e type|plan alimentaire|doubler)|(cr[ée]e|pr[ée]pare|propose|construis|fais-moi|mets)(-moi)? [^.?!]{0,12}(une? |des |les |mon |le )[^.?!]{0,30}(s[ée]ances?\b(?! d[eu] )|fractionn[ée]|programme|plan\b|bloc|s[ée]ance de (muscu|fractionn|course|gainage))/i;
+var ANALYSIS = /\bbilans?\b|\b(analyse[rsz]?|d[ée]brief\w*)\b|\brecords?\b|\bcharge d|aigu|chronique|(derni[èe]re|cette) s[ée]ance|s[ée]ance d'hier/i;
 var MEAL = /(propose|pr[ée]pare|donne|sugg[èe]re|id[ée]e)[^.?!]{0,40}(repas|d[îi]ner|d[ée]jeuner|collation|go[ûu]ter|recette|quelque chose)|que (dois-je |puis-je )?manger|quoi manger|(mange|manger) quoi|what should i eat|pour d[ée]jeuner, propose/i;
 var FOOD = /mang|repas|prot[ée]in|glucid|lipid|calori|kcal|fibre|aliment|d[îi]ner|d[ée]jeuner|collation|recette|nutri|macro|il me reste|type de journ[ée]e|habitudes/i;
 var TRAINING = /s[ée]ances?|entra[iî]n|\bcour(s|ir|u|se|ses)\b|fractionn|muscu|allure|record|\bcharge|v[ée]lo|tennis|footing|sortie|aigu|chronique|fatigu|[ée]puis|vid[ée]\b|r[ée]cup|sommeil|en forme|cardio/i;
@@ -9112,6 +9122,7 @@ function lightPlan(r) {
   if (MEMORY.test(m)) return handoff("memory");
   if (TARGETS.test(m)) return handoff("targets");
   if (PLANNING.test(m)) return handoff("planning");
+  if (ANALYSIS.test(m)) return handoff("analysis");
   const t = r.today;
   const week = { from: addDays(t, -7), to: addDays(t, -1) };
   const base = ["get_user_profile", "get_coach_memory"];
@@ -9122,7 +9133,8 @@ function lightPlan(r) {
   };
   const history = {
     name: "get_training_history",
-    input: { from: addDays(t, -27), to: t }
+    // « Cette semaine » : 7 jours, sinon le modèle présente 4 semaines comme une seule.
+    input: { from: addDays(t, /semaine/i.test(m) ? -6 : -27), to: t }
   };
   const weekFood = { name: "get_weekly_nutrition_summary", input: week };
   const light = (topic, prefetch, tools = []) => ({
@@ -9132,8 +9144,6 @@ function lightPlan(r) {
     tools,
     maxTokens: tools.length ? MEAL_TOKENS : READ_TOKENS
   });
-  if (r.preset === "daily_review") return light("both", ["get_meal_analysis", status, calendar]);
-  if (r.preset === "weekly_review") return light("both", [weekFood, history, status, calendar]);
   const training = TRAINING.test(m);
   if (MEAL.test(m))
     return light(
@@ -9186,6 +9196,7 @@ Chiffres (contr\xF4l\xE9s automatiquement) :
 - Recopie les chiffres des donn\xE9es tels quels : consomm\xE9, objectif, reste, moyennes. Aucun calcul de t\xEAte, aucune estimation, aucun pourcentage que tu aurais calcul\xE9.
 - Ne cite un chiffre nutritionnel que s'il figure dans les donn\xE9es, un r\xE9sultat d'outil ou le message.
 - Les apports du jour sont provisoires : la journ\xE9e est en cours. Ne parle jamais de d\xE9ficit, de manque ni de retard \xE0 partir du jour m\xEAme ; pour juger les apports, prends les jours pr\xE9c\xE9dents, complets. Pour aujourd'hui, dis ce qu'il reste \xE0 manger.
+- Sans objectif dans les donn\xE9es (targets absent), dis qu'aucun objectif n'est r\xE9gl\xE9 : ne donne jamais un \xAB reste \xBB qui n'y figure pas.
 - Dur\xE9es : \xAB 45 min \xBB, puis \xAB 1 h 03 \xBB au-del\xE0 d'une heure.
 
 R\xE9ponse :
@@ -9208,20 +9219,34 @@ var LIGHT_MEAL_RULES = `Repas \xE0 proposer :
 - R\xE9ponse : la liste \xAB - 150 g de poulet \xBB, puis \xAB Total : \xBB recopi\xE9 du r\xE9sultat de l'outil, puis une phrase sur le lien avec la s\xE9ance ou la journ\xE9e.`;
 
 // packages/ai-engine/src/light-coach/turn.ts
+async function plainDiet(toolbox) {
+  try {
+    const p = JSON.parse((await toolbox.run("get_user_profile", {})).content);
+    return p.health_data_consent === true && (p.nutrition?.diet ?? "omnivore") === "omnivore" && !p.allergies_and_intolerances?.length;
+  } catch {
+    return false;
+  }
+}
+var polish = (text2) => text2.replace(/ ?\((?:[ar]\d+)(?:, ?[ar]\d+)*\)/g, "").replace(
+  /(\d)\.(\d{1,2})(?=\*{0,2}[\s\u00a0\u202f]?(?:g|kg|kcal|km|h|ml|L|%)(?![\p{L}\d]))/gu,
+  "$1,$2"
+);
 var MAX_CALLS = 5;
 var LIGHT_HISTORY = { messages: 4, chars: 1200 };
 async function runLightTurn(plan, input) {
   const meal = plan.tools.length > 0;
+  if (meal && !await plainDiet(input.toolbox))
+    return { served: false, reason: "r\xE9gime ou allergies", result: null };
   let empty = true;
   const held = [];
   const model = async (req, onText) => {
-    let text2 = "";
+    let text3 = "";
     const res = await input.model({ ...req, maxTokens: plan.maxTokens }, (delta2) => {
-      text2 += delta2;
+      text3 += delta2;
     });
     if (res.stopReason !== "tool_use") {
-      empty = !text2.trim();
-      onText(text2);
+      empty = !text3.trim();
+      onText(text3);
     }
     return res;
   };
@@ -9263,8 +9288,9 @@ ${LIGHT_MEAL_RULES}` : LIGHT_COACH_SYSTEM,
     return no(`chiffres non v\xE9rifiables (${bad.join(", ")})`);
   }
   for (const e of held) if (e.type === "proposal") input.emit(e);
-  input.emit({ type: "text", delta: result2.text });
-  return { served: true, result: result2 };
+  const text2 = polish(result2.text);
+  input.emit({ type: "text", delta: text2 });
+  return { served: true, result: { ...result2, text: text2 } };
 }
 function instantResult(a) {
   return {
