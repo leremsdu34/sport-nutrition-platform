@@ -52,6 +52,12 @@ import {
   type SessionActivity,
 } from '../sport-coach/session-brief';
 import { combineToolboxes, pickTools, TRAINING_TOOLS_FOR_NUTRITION } from '../cross-coach';
+import { globalToolbox } from '../global-coach/toolbox';
+import { instantAnswer } from '../light-coach/instant';
+import { createLightModel, lightEnvFrom, type LightEnv } from '../light-coach/model';
+import { lightPlanInConversation } from '../light-coach/plan';
+import { LIGHT_PROMPT } from '../light-coach/prompt';
+import { instantResult, runLightTurn } from '../light-coach/turn';
 import { allowOriginHeader, parseAllowedOrigins } from './origins';
 
 /**
@@ -81,12 +87,18 @@ export interface CoachEnv {
    * de Google comptent. Absent : appliquées.
    */
   enforceLimits?: boolean;
+  /**
+   * Coach léger (COACH_LIGHT=true) : questions courantes sans IA ou par une IA gratuite (Groq,
+   * Cloudflare), le coach complet prenant le relais sinon. Absent ou null : désactivé.
+   */
+  light?: LightEnv | null;
   allowedOrigins: readonly string[];
 }
 
 export interface CoachHandlerDeps {
   env: CoachEnv;
   createModel?: (env: CoachEnv) => ModelCall;
+  createLightModel?: (env: LightEnv) => ModelCall;
   /** Remplaçable en test : données lues avec le client de l'utilisateur. */
   createData?: (client: TandemClient, userId: string) => CoachData;
   createSportData?: (client: TandemClient, userId: string) => SportCoachData;
@@ -124,6 +136,7 @@ export function envFrom(get: (k: string) => string | undefined): CoachEnv {
     dailyMessageLimit: int('COACH_DAILY_MESSAGES', COACH_DEFAULT_LIMITS.dailyMessages),
     monthlyTokenLimit: int('COACH_MONTHLY_TOKENS', COACH_DEFAULT_LIMITS.monthlyTokens),
     enforceLimits: resolveProvider(get).provider !== 'gemini' || get('GEMINI_PAID') === 'true',
+    light: lightEnvFrom(get),
     allowedOrigins: parseAllowedOrigins(get('ALLOWED_ORIGINS')),
   };
 }
@@ -875,33 +888,106 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
       ((otherProposals ?? []) as ContextProposal[]).filter((p) => p.kind !== 'memory').reverse(),
     );
 
+    const saveProposal = async (p: NewProposal): Promise<string> => {
+      const { data: row, error } = await service
+        .from('coach_proposals')
+        .insert({
+          user_id: userId,
+          conversation_id: convId,
+          coach: spec.kind,
+          kind: p.kind,
+          validation_level: p.validationLevel,
+          title: p.title.slice(0, 120),
+          rationale: p.rationale,
+          payload: p.payload,
+          computed: p.computed,
+          algorithms: p.algorithms,
+        })
+        .select('id')
+        .single();
+      if (error || !row) throw error ?? new Error('proposition non enregistrée');
+      return (row as { id: string }).id;
+    };
     const toolbox = spec.createToolbox({
       client,
       userId,
       today,
       localTime: time,
       focusDate: focusDay ?? sessionDate,
-      async saveProposal(p: NewProposal) {
-        const { data: row, error } = await service
-          .from('coach_proposals')
-          .insert({
-            user_id: userId,
-            conversation_id: convId,
-            coach: spec.kind,
-            kind: p.kind,
-            validation_level: p.validationLevel,
-            title: p.title.slice(0, 120),
-            rationale: p.rationale,
-            payload: p.payload,
-            computed: p.computed,
-            algorithms: p.algorithms,
-          })
-          .select('id')
-          .single();
-        if (error || !row) throw error ?? new Error('proposition non enregistrée');
-        return (row as { id: string }).id;
-      },
+      saveProposal,
     });
+
+    // Coach léger : message tapé, sur aujourd'hui, sans document ni séance analysée. Les bilans
+    // (boutons et synthèses) restent au coach complet.
+    const light =
+      env.light &&
+      !body.automatic &&
+      !body.preset &&
+      !sessionDate &&
+      (!focusDay || focusDay === today) &&
+      !documentsBlock
+        ? env.light
+        : null;
+    /** Réponse du coach léger, ou null : au coach complet de répondre (rien n'a été affiché). */
+    const answerLight = async (
+      emit: (e: CoachStreamEvent) => void,
+    ): Promise<{ result: TurnResult | null; outcome: string }> => {
+      if (!light) return { result: null, outcome: 'off' };
+      const saved: string[] = [];
+      const box = globalToolbox(
+        createToolbox({
+          data: (deps.createData ?? createSupabaseCoachData)(client, userId),
+          today,
+          localTime: time,
+          focusDate: null,
+          async saveProposal(p) {
+            const id = await saveProposal(p);
+            saved.push(id);
+            return id;
+          },
+        }),
+        () =>
+          createSportToolbox({
+            data: (deps.createSportData ?? createSupabaseSportData)(client, userId),
+            today,
+            saveProposal,
+          }),
+      );
+      try {
+        const instant = await instantAnswer(body.message, today, box);
+        if (instant) {
+          emit({ type: 'text', delta: instant.text });
+          return { result: instantResult(instant), outcome: 'instant' };
+        }
+        const plan = lightPlanInConversation(body.message, today, history);
+        if (plan.kind === 'handoff') return { result: null, outcome: plan.reason };
+        const turn = await runLightTurn(plan, {
+          model: (deps.createLightModel ?? createLightModel)(light),
+          toolbox: box,
+          history,
+          userMessage: body.message,
+          context: [
+            spec.context(today, { screen: body.screen }),
+            time ? `Heure locale : ${time}.` : '',
+            spec.kind === 'sport'
+              ? 'Écran Sport : ne parle d’alimentation que si la question porte dessus.'
+              : '',
+            proposalsBlock,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+          emit,
+        });
+        if (turn.served) return { result: turn.result, outcome: 'light' };
+        // Carte créée par une réponse écartée : retirée, le coach complet fera la sienne.
+        if (saved.length) await service.from('coach_proposals').delete().in('id', saved);
+        // Motif sans les chiffres de l'utilisateur (journal technique).
+        return { result: null, outcome: turn.reason.replace(/ \([^)]*\)$/, '') };
+      } catch (e) {
+        console.error('coach léger failed', e instanceof Error ? e.message : e);
+        return { result: null, outcome: 'erreur' };
+      }
+    };
     const apiKey = env.apiKey;
     const effort: Effort = body.preset === 'weekly_review' && !brief ? 'high' : 'medium';
     // Bilan d'une journée demandé depuis l'écran Nutrition (analyse des repas jointe d'office).
@@ -934,52 +1020,58 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
         const modelStart = Date.now();
         let result: TurnResult | null = null;
         let upstream: CoachErrorCode = 'UPSTREAM_ERROR';
+        const quick = await answerLight(emit);
+        const promptVersion = quick.result
+          ? `${LIGHT_PROMPT.id}@${LIGHT_PROMPT.version}`
+          : spec.prompt.version;
         try {
-          result = await runCoachTurn({
-            model,
-            toolbox,
-            system: spec.system,
-            tools: brief || autoWeek ? automaticTools(spec.tools) : spec.tools,
-            numberGuard: spec.numberGuard ?? 'nutrition',
-            sessionTools: spec.sessionTools ?? [],
-            // Coach repas : l'analyse des repas du jour est jointe d'office ; bilan du jour :
-            // forme, charge et repas lus d'avance (un seul appel au modèle le plus souvent).
-            prefetch: [
-              ...new Set<Prefetch>([
-                ...(spec.prefetch ?? []),
-                ...(sessionDate
-                  ? sessionPrefetch(sessionDate, today, sessionActivity !== null)
-                  : mealConversation || focusDay || dayReview
-                    ? ['get_meal_analysis']
+          result =
+            quick.result ??
+            (await runCoachTurn({
+              model,
+              toolbox,
+              system: spec.system,
+              tools: brief || autoWeek ? automaticTools(spec.tools) : spec.tools,
+              numberGuard: spec.numberGuard ?? 'nutrition',
+              sessionTools: spec.sessionTools ?? [],
+              // Coach repas : l'analyse des repas du jour est jointe d'office ; bilan du jour :
+              // forme, charge et repas lus d'avance (un seul appel au modèle le plus souvent).
+              prefetch: [
+                ...new Set<Prefetch>([
+                  ...(spec.prefetch ?? []),
+                  ...(sessionDate
+                    ? sessionPrefetch(sessionDate, today, sessionActivity !== null)
+                    : mealConversation || focusDay || dayReview
+                      ? ['get_meal_analysis']
+                      : []),
+                  ...(brief === 'day' || (body.preset === 'daily_review' && spec.reviewPrefetch)
+                    ? (spec.reviewPrefetch ?? DAY_BRIEF_PREFETCH)
                     : []),
-                ...(brief === 'day' || (body.preset === 'daily_review' && spec.reviewPrefetch)
-                  ? (spec.reviewPrefetch ?? DAY_BRIEF_PREFETCH)
-                  : []),
-              ]),
-            ],
-            history,
-            userMessage: body.message,
-            context: [
-              spec.context(today, body),
-              focusDay && !dayReview ? dayFocusContext(focusDay, today) : '',
-              mealConversation && !brief && !dayReview
-                ? `Question posée sous ton analyse des repas, sur l’écran Nutrition${time ? ` (heure locale : ${time})` : ''}. Réponds en t’appuyant sur get_meal_analysis (déjà lu) et sur le plan : aliments précis avec quantités en grammes, total vérifié par calculate_nutrition_summary. Une carte create_meal_proposal est bienvenue si l’utilisateur veut un repas prêt à ajouter.`
-                : '',
-              sessionDate && !sessionActivity ? sessionQuestionContext(sessionDate) : '',
-              autoBlock,
-              proposalsBlock,
-              documentsBlock,
-            ]
-              .filter(Boolean)
-              .join('\n\n'),
-            effort,
-            emit,
-            ...(brief || autoWeek
-              ? { maxModelCalls: AUTOMATIC_MAX_MODEL_CALLS }
-              : spec.maxModelCalls
-                ? { maxModelCalls: spec.maxModelCalls }
-                : {}),
-          });
+                ]),
+              ],
+              history,
+              userMessage: body.message,
+              context: [
+                spec.context(today, body),
+                focusDay && !dayReview ? dayFocusContext(focusDay, today) : '',
+                mealConversation && !brief && !dayReview
+                  ? `Question posée sous ton analyse des repas, sur l’écran Nutrition${time ? ` (heure locale : ${time})` : ''}. Réponds en t’appuyant sur get_meal_analysis (déjà lu) et sur le plan : aliments précis avec quantités en grammes, total vérifié par calculate_nutrition_summary. Une carte create_meal_proposal est bienvenue si l’utilisateur veut un repas prêt à ajouter.`
+                  : '',
+                sessionDate && !sessionActivity ? sessionQuestionContext(sessionDate) : '',
+                autoBlock,
+                proposalsBlock,
+                documentsBlock,
+              ]
+                .filter(Boolean)
+                .join('\n\n'),
+              effort,
+              emit,
+              ...(brief || autoWeek
+                ? { maxModelCalls: AUTOMATIC_MAX_MODEL_CALLS }
+                : spec.maxModelCalls
+                  ? { maxModelCalls: spec.maxModelCalls }
+                  : {}),
+            }));
         } catch (e) {
           if (e instanceof ModelError && e.status === 429) upstream = 'DAILY_LIMIT';
           console.error('coach turn failed', e instanceof Error ? e.message : e);
@@ -998,7 +1090,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
               tools_used: result?.toolsUsed ?? [],
               number_check: result?.numberCheck ?? null,
               model: result?.model ?? null,
-              prompt_version: spec.prompt.version,
+              prompt_version: promptVersion,
               automatic: body.automatic === true,
               ...(sessionActivity ? { activity_id: sessionActivity.id } : {}),
             })
@@ -1044,7 +1136,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
               conversation_id: convId,
               coach: spec.kind,
               model: (result?.model ?? 'unknown').slice(0, 64),
-              prompt_version: spec.prompt.version,
+              prompt_version: promptVersion,
               requests: result?.usage.requests ?? 0,
               input_tokens: result?.usage.input ?? 0,
               output_tokens: result?.usage.output ?? 0,
@@ -1059,7 +1151,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
                 actor: `coach.${spec.kind}`,
                 action: 'coach.data_read',
                 target: convId,
-                metadata: { tools: result.toolsUsed, prompt_version: spec.prompt.version },
+                metadata: { tools: result.toolsUsed, prompt_version: promptVersion },
               });
             }
             // Conservation : conversations sans activité depuis 12 mois effacées.
@@ -1083,6 +1175,7 @@ export function createCoachHandler(deps: CoachHandlerDeps, spec: CoachSpec) {
               prepare_ms: modelStart - started,
               model_ms: modelDone - modelStart,
               total_ms: Date.now() - started,
+              light: quick.outcome,
               calls: result?.usage.requests ?? 0,
               priority,
               model: result?.model ?? null,

@@ -1,51 +1,25 @@
-import type { CoachToolbox, ModelCall, TurnInput, TurnResult } from '../nutrition-coach/loop';
+import type { CoachStreamEvent } from '@tandem/domain';
+import type { ModelCall, TurnInput, TurnResult } from '../nutrition-coach/loop';
 import { runCoachTurn } from '../nutrition-coach/loop';
+import type { InstantAnswer } from './instant';
 import type { LightPlan } from './plan';
-import { HANDOFF_WORD, LIGHT_COACH_SYSTEM, LIGHT_MEAL_RULES } from './prompt';
-
-/** Clés sans intérêt pour une réponse en lecture (identifiants techniques, versions). */
-const NOISE = new Set(['algorithm', 'algorithms', 'incomplete', 'ratio_pct', 'from_plan']);
-const IDS = /(^|_)id$/;
-
-/** Résultat d'outil allégé : sans valeurs nulles ni clés techniques (identifiants si demandé). */
-export function compactJson(content: string, keepIds: boolean): string {
-  const walk = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(walk);
-    if (!v || typeof v !== 'object') return v;
-    return Object.fromEntries(
-      Object.entries(v)
-        .filter(([k, x]) => x !== null && !NOISE.has(k) && (keepIds || !IDS.test(k)))
-        .map(([k, x]) => [k, walk(x)]),
-    );
-  };
-  try {
-    return JSON.stringify(walk(JSON.parse(content)));
-  } catch {
-    return content;
-  }
-}
-
-function compactToolbox(inner: CoachToolbox, keepIds: boolean): CoachToolbox {
-  return {
-    label: (n) => inner.label(n),
-    async run(n, input) {
-      const out = await inner.run(n, input);
-      return { ...out, content: compactJson(out.content, keepIds) };
-    },
-  };
-}
+import { HANDOFF_WORD, INSTANT_MODEL, LIGHT_COACH_SYSTEM, LIGHT_MEAL_RULES } from './prompt';
+import { lightToolbox } from './tools';
 
 export type LightOutcome =
   | { served: true; result: TurnResult }
-  /** À confier au coach complet ; rien de cette réponse ne doit être montré. */
+  /** À confier au coach complet ; rien de cette réponse n'a été montré. */
   | { served: false; reason: string; result: TurnResult | null };
 
 /** Appels au modèle au plus : une recherche, un calcul ou une proposition, la réponse. */
 const MAX_CALLS = 5;
+/** Historique envoyé : les derniers échanges, raccourcis, pour rester sous le quota par minute. */
+export const LIGHT_HISTORY = { messages: 4, chars: 1200 };
 
 /**
- * Tour du coach léger. Une réponse en erreur, aux chiffres invérifiables, ou un modèle qui
- * demande le relais n'est jamais servie : l'appelant passe alors au coach complet.
+ * Tour du coach léger. Le texte n'est envoyé à l'écran qu'une fois la réponse entière contrôlée :
+ * une réponse en erreur, aux chiffres invérifiables, ou un modèle qui demande le relais n'est
+ * jamais montrée, l'appelant passe alors au coach complet.
  */
 export async function runLightTurn(
   plan: Extract<LightPlan, { kind: 'light' }>,
@@ -53,23 +27,39 @@ export async function runLightTurn(
 ): Promise<LightOutcome> {
   const meal = plan.tools.length > 0;
   let empty = true;
-  const model: ModelCall = (req, onText) => {
-    empty = true;
-    return input.model({ ...req, maxTokens: plan.maxTokens }, (delta) => {
-      if (delta.trim()) empty = false;
-      onText(delta);
+  const held: CoachStreamEvent[] = [];
+  const model: ModelCall = async (req, onText) => {
+    let text = '';
+    const res = await input.model({ ...req, maxTokens: plan.maxTokens }, (delta) => {
+      text += delta;
     });
+    // Texte d'attente écrit avant un appel d'outil (« Je te prépare… ») : pas dans la réponse.
+    if (res.stopReason !== 'tool_use') {
+      empty = !text.trim();
+      onText(text);
+    }
+    return res;
   };
+  // Une réponse du coach complet coupée au milieu perd sa fin, jamais son début.
+  let history = input.history
+    .slice(-LIGHT_HISTORY.messages)
+    .map((m) => ({ ...m, content: m.content.slice(0, LIGHT_HISTORY.chars) }));
+  if (history[0]?.role === 'assistant') history = history.slice(1);
   let result: TurnResult;
   try {
     result = await runCoachTurn({
       ...input,
+      history,
       model,
-      toolbox: compactToolbox(input.toolbox, meal),
+      emit: (e) => {
+        if (e.type === 'status') input.emit(e);
+        else held.push(e);
+      },
+      toolbox: lightToolbox(input.toolbox, meal),
       system: meal ? `${LIGHT_COACH_SYSTEM}\n\n${LIGHT_MEAL_RULES}` : LIGHT_COACH_SYSTEM,
       tools: plan.tools,
       prefetch: plan.prefetch,
-      ...(plan.topic === 'training' ? { numberGuard: 'sport' as const } : {}),
+      numberGuard: 'light',
       effort: 'medium',
       maxModelCalls: MAX_CALLS,
     });
@@ -80,12 +70,36 @@ export async function runLightTurn(
       result: null,
     };
   }
-  if (result.text.includes(HANDOFF_WORD))
-    return { served: false, reason: 'relais demandé', result };
-  if (result.status === 'error') return { served: false, reason: 'réponse en erreur', result };
+  const no = (reason: string): LightOutcome => ({ served: false, reason, result });
+  if (result.text.includes(HANDOFF_WORD)) return no('relais demandé');
+  if (result.status !== 'complete') return no('réponse en erreur ou refusée');
   // Modèle muet : la boucle répond par un texte d'excuse, à ne pas servir.
-  if (empty) return { served: false, reason: 'réponse vide', result };
-  if (result.numberCheck.masked || !result.numberCheck.ok)
-    return { served: false, reason: 'chiffres non vérifiables', result };
+  if (empty) return no('réponse vide');
+  if (result.numberCheck.masked || !result.numberCheck.ok) {
+    const bad = result.numberCheck.removed ?? result.numberCheck.unsupported;
+    return no(`chiffres non vérifiables (${bad.join(', ')})`);
+  }
+  for (const e of held) if (e.type === 'proposal') input.emit(e);
+  input.emit({ type: 'text', delta: result.text });
   return { served: true, result };
+}
+
+/** Réponse calculée par l'application, au format d'un tour (enregistrement et journaux). */
+export function instantResult(a: InstantAnswer): TurnResult {
+  return {
+    status: 'complete',
+    text: a.text,
+    toolsUsed: a.toolsUsed,
+    proposals: [],
+    numberCheck: {
+      ok: true,
+      checked: 0,
+      unsupported: [],
+      version: INSTANT_MODEL,
+      retried: false,
+      masked: false,
+    },
+    usage: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, requests: 0 },
+    model: INSTANT_MODEL,
+  };
 }

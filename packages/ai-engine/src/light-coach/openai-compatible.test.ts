@@ -1,23 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { ModelError, type ModelRequest } from '../nutrition-coach/loop';
-import { createEvalCompatibleModel } from './openai-compatible';
+import { createCompatibleModel } from './openai-compatible';
 import type { ToolDefinition } from '../nutrition-coach/tools';
 
 const request: ModelRequest = {
   system: 'Prompt du coach',
   stableContext: 'Profil stable',
   messages: [{ role: 'user' as const, text: 'Analyse ma journée.' }],
-  tools: [{
-    name: 'get_nutrition_targets',
-    description: 'Lire les objectifs nutritionnels',
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-      additionalProperties: false as const,
-    },
-    strict: true as const,
-  } satisfies ToolDefinition],
+  tools: [
+    {
+      name: 'get_nutrition_targets',
+      description: 'Lire les objectifs nutritionnels',
+      input_schema: {
+        type: 'object' as const,
+        properties: {},
+        required: [],
+        additionalProperties: false as const,
+      },
+      strict: true as const,
+    } satisfies ToolDefinition,
+  ],
   effort: 'medium',
   maxTokens: 4096,
 };
@@ -32,7 +34,7 @@ function streamResponse(chunks: string[], status = 200) {
   return new Response(body, { status });
 }
 
-describe('adaptateur d’évaluation Groq / Cloudflare', () => {
+describe('adaptateur Groq / Cloudflare', () => {
   it('envoie le prompt et les outils, puis reconstitue un tool call streamé et son usage', async () => {
     let url = '';
     let payload: Record<string, unknown> = {};
@@ -45,7 +47,7 @@ describe('adaptateur d’évaluation Groq / Cloudflare', () => {
         'data: [DONE]\n\n',
       ]);
     }) as typeof fetch;
-    const model = createEvalCompatibleModel({
+    const model = createCompatibleModel({
       provider: 'groq',
       apiKey: 'secret',
       model: 'qwen-test',
@@ -75,11 +77,12 @@ describe('adaptateur d’évaluation Groq / Cloudflare', () => {
   });
 
   it('diffuse le texte et conserve la réponse assistant native pour le tour suivant', async () => {
-    const fetcher = (async () => streamResponse([
-      'data: {"choices":[{"delta":{"content":"Bonjour "},"finish_reason":null}]}\n\n',
-      'data: {"choices":[{"delta":{"content":"Rémi."},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":4}}\n\n',
-    ])) as typeof fetch;
-    const model = createEvalCompatibleModel({
+    const fetcher = (async () =>
+      streamResponse([
+        'data: {"choices":[{"delta":{"content":"Bonjour "},"finish_reason":null}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"Rémi."},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":4}}\n\n',
+      ])) as typeof fetch;
+    const model = createCompatibleModel({
       provider: 'cloudflare',
       apiKey: 'token',
       accountId: 'account-123',
@@ -87,7 +90,9 @@ describe('adaptateur d’évaluation Groq / Cloudflare', () => {
       fetcher,
     });
     let text = '';
-    const result = await model(request, (delta) => { text += delta; });
+    const result = await model(request, (delta) => {
+      text += delta;
+    });
     expect(text).toBe('Bonjour Rémi.');
     expect(result.message.blocks).toEqual([{ type: 'text', text: 'Bonjour Rémi.' }]);
     expect(result.message.raw).toMatchObject({ role: 'assistant', content: 'Bonjour Rémi.' });
@@ -100,7 +105,7 @@ describe('adaptateur d’évaluation Groq / Cloudflare', () => {
       url = String(input);
       return new Response('quota exceeded', { status: 429 });
     }) as typeof fetch;
-    const model = createEvalCompatibleModel({
+    const model = createCompatibleModel({
       provider: 'cloudflare',
       apiKey: 'token',
       accountId: 'account/id',
@@ -112,10 +117,12 @@ describe('adaptateur d’évaluation Groq / Cloudflare', () => {
       message: expect.stringContaining('HTTP 429'),
     });
     expect(url).toContain('/accounts/account%2Fid/ai/v1/chat/completions');
-    expect(() => createEvalCompatibleModel({
-      provider: 'cloudflare',
-      apiKey: 'token',
-      model: '@cf/test/model',
-    })).toThrow(ModelError);
+    expect(() =>
+      createCompatibleModel({
+        provider: 'cloudflare',
+        apiKey: 'token',
+        model: '@cf/test/model',
+      }),
+    ).toThrow(ModelError);
   });
 });

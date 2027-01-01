@@ -27,7 +27,8 @@ import {
 } from '../global-coach/handler';
 import { GLOBAL_COACH_SYSTEM } from '../global-coach/prompt';
 import { lightPlan } from '../light-coach/plan';
-import { runLightTurn } from '../light-coach/turn';
+import { instantAnswer } from '../light-coach/instant';
+import { instantResult, runLightTurn } from '../light-coach/turn';
 import type { EvalCase } from './cases';
 import { gradeTurn, type Grade } from './grade';
 
@@ -132,6 +133,20 @@ export async function runCase(
       toolErrors,
       handoff: reason,
     });
+    const both = globalToolbox(food(), sport);
+    const instant = c.preset || c.day ? null : await instantAnswer(c.message, FIX.today, both);
+    if (instant) {
+      const r = instantResult(instant);
+      return {
+        grade: gradeTurn(c, r, []),
+        text: r.text,
+        toolsUsed: r.toolsUsed,
+        proposals: [],
+        usage: { input: 0, output: 0, cacheRead: 0 },
+        toolErrors: [],
+        requests: 0,
+      };
+    }
     const plan = lightPlan({
       message: c.message,
       today: FIX.today,
@@ -139,8 +154,6 @@ export async function runCase(
       day: c.day ?? null,
     });
     if (plan.kind === 'handoff') return handoff(plan.reason);
-    // Outils des deux coachs : ceux du programme sportif viennent de la boîte du coach sportif.
-    const both = globalToolbox(food(), sport);
     const o = await runLightTurn(plan, {
       model,
       toolbox: {

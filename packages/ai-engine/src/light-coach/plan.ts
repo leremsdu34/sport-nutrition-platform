@@ -1,7 +1,7 @@
 import { addDays } from '@tandem/domain';
-import { pickTools } from '../cross-coach';
 import type { Prefetch } from '../nutrition-coach/loop';
-import { NUTRITION_COACH_TOOLS, type ToolDefinition } from '../nutrition-coach/tools';
+import type { ToolDefinition } from '../nutrition-coach/tools';
+import { LIGHT_MEAL_TOOLS } from './tools';
 
 /**
  * Coach léger (demande de Remi du 01/01/2027 : une IA gratuite dédiée à l'entraînement et à la
@@ -59,11 +59,6 @@ const DAY_NAME = /\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/i;
 
 const READ_TOKENS = 1400;
 const MEAL_TOKENS = 1800;
-const MEAL_TOOLS = pickTools(NUTRITION_COACH_TOOLS, [
-  'search_foods',
-  'calculate_nutrition_summary',
-  'create_meal_proposal',
-]);
 
 /** Données à lire et outils à donner pour une question, ou renvoi au coach complet. */
 export function lightPlan(r: LightRequest): LightPlan {
@@ -77,7 +72,8 @@ export function lightPlan(r: LightRequest): LightPlan {
   if (PLANNING.test(m)) return handoff('planning');
 
   const t = r.today;
-  const week = { from: addDays(t, -6), to: t };
+  // Jours complets seulement : la journée en cours fausserait les moyennes.
+  const week = { from: addDays(t, -7), to: addDays(t, -1) };
   const base: Prefetch[] = ['get_user_profile', 'get_coach_memory'];
   const status: Prefetch = 'get_training_status';
   const calendar: Prefetch = {
@@ -108,7 +104,7 @@ export function lightPlan(r: LightRequest): LightPlan {
     return light(
       'meal',
       ['get_meal_analysis', 'get_nutrition_library', ...(training ? [calendar, status] : [])],
-      MEAL_TOOLS,
+      LIGHT_MEAL_TOOLS,
     );
   const food = FOOD.test(m);
   const long = WEEK.test(m);
@@ -130,10 +126,26 @@ export function lightPlan(r: LightRequest): LightPlan {
         ...(long ? [weekFood] : []),
         ...(training ? [calendar, status, ...(long ? [history] : [])] : []),
       ],
-      lookup ? MEAL_TOOLS.slice(0, 2) : [],
+      lookup ? LIGHT_MEAL_TOOLS.slice(0, 2) : [],
     );
   }
   if (training) return light('training', [status, calendar, history, 'get_recovery_data']);
   if (long) return light('both', [weekFood, history, status]);
   return light('general', []);
+}
+
+/**
+ * Dans une conversation, un message court sans sujet propre (« et ce soir ? », « oui, vas-y »)
+ * prolonge la question précédente : c'est elle qui choisit les données, ou le coach complet.
+ */
+export function lightPlanInConversation(
+  message: string,
+  today: string,
+  history: readonly { role: 'user' | 'assistant'; content: string }[],
+): LightPlan {
+  const plan = lightPlan({ message, today });
+  const previous = [...history].reverse().find((m) => m.role === 'user')?.content;
+  return plan.kind === 'light' && plan.topic === 'general' && previous
+    ? lightPlan({ message: `${previous}\n${message}`, today })
+    : plan;
 }

@@ -8,15 +8,13 @@ import {
 import type { ToolDefinition } from '../nutrition-coach/tools';
 
 /**
- * Adaptateur OpenAI Chat Completions réservé aux évaluations live.
- * Il n'est pas branché sur le routage de production. Groq et Cloudflare
- * exposent tous deux une API compatible OpenAI, avec des capacités qui
- * dépendent du modèle choisi.
+ * Adaptateur OpenAI Chat Completions du coach léger (et des évaluations). Groq et Cloudflare
+ * exposent tous deux une API compatible OpenAI, avec des capacités qui dépendent du modèle.
  */
-export type EvalCompatibleProvider = 'groq' | 'cloudflare';
+export type LightProvider = 'groq' | 'cloudflare';
 
-export interface EvalCompatibleOptions {
-  provider: EvalCompatibleProvider;
+export interface CompatibleOptions {
+  provider: LightProvider;
   apiKey: string;
   model: string;
   accountId?: string;
@@ -40,7 +38,7 @@ interface OpenAIMessage {
   refusal?: string | null;
 }
 
-function endpoint(opts: EvalCompatibleOptions): string {
+function endpoint(opts: CompatibleOptions): string {
   if (opts.provider === 'groq') return 'https://api.groq.com/openai/v1/chat/completions';
   if (!opts.accountId) throw new ModelError('CLOUDFLARE_ACCOUNT_ID manquant', 400);
   return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(opts.accountId)}/ai/v1/chat/completions`;
@@ -105,7 +103,7 @@ function toMessages(
  * Réflexion réduite : ces modèles réfléchissent par défaut, ce qui allonge l'attente et consomme
  * le quota gratuit avant le premier mot de la réponse.
  */
-function thinkingOptions(opts: EvalCompatibleOptions): Record<string, unknown> {
+function thinkingOptions(opts: CompatibleOptions): Record<string, unknown> {
   if (opts.provider === 'cloudflare')
     return /glm|gemma-4|qwen3/.test(opts.model)
       ? { chat_template_kwargs: { enable_thinking: false } }
@@ -124,7 +122,7 @@ function stopReason(reason: string | null | undefined, hasTools: boolean): StopR
 }
 
 /** Appel streaming, appels d'outils et conversion des messages vers l'API compatible OpenAI. */
-export function createEvalCompatibleModel(opts: EvalCompatibleOptions): ModelCall {
+export function createCompatibleModel(opts: CompatibleOptions): ModelCall {
   const fetcher = opts.fetcher ?? fetch;
   const url = endpoint(opts);
   return async (req, onText) => {
@@ -185,6 +183,7 @@ export function createEvalCompatibleModel(opts: EvalCompatibleOptions): ModelCal
         const payload = line.slice(5).trim();
         if (!payload || payload === '[DONE]') return;
         let chunk: {
+          error?: { message?: string; code?: string | number; status_code?: number };
           model?: string;
           choices?: {
             delta?: {
@@ -204,6 +203,12 @@ export function createEvalCompatibleModel(opts: EvalCompatibleOptions): ModelCal
         } catch {
           return;
         }
+        // Erreur en cours de flux (Groq : appel d'outil mal formé, par exemple).
+        if (chunk.error)
+          throw new ModelError(
+            `${opts.provider} flux : ${chunk.error.message ?? chunk.error.code ?? 'erreur'}`,
+            chunk.error.status_code ?? 400,
+          );
         model = chunk.model ?? model;
         if (chunk.usage)
           usage = {

@@ -8,6 +8,8 @@ import type {
 
 /** Fournisseur du modèle, nommé dans le consentement (à changer avec COACH_PROVIDER). */
 export const COACH_AI_PROVIDER = 'Gemini (Google)';
+/** Conversations : le coach léger (COACH_LIGHT, docs/product/coach-leger.md) s'ajoute à Gemini. */
+export const COACH_CHAT_PROVIDERS = `${COACH_AI_PROVIDER}, et Groq ou Cloudflare pour les questions courantes`;
 
 export const memoryCategoryLabels: Record<MemoryCategory, string> = {
   goals: 'Objectifs',

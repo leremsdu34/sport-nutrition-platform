@@ -1,6 +1,6 @@
 import { LEGAL_DOCUMENT_VERSION, RETENTION } from '@tandem/domain';
 
-import { COACH_AI_PROVIDER } from '@/features/coach/labels';
+import { COACH_AI_PROVIDER, COACH_CHAT_PROVIDERS } from '@/features/coach/labels';
 
 /**
  * Conditions d'utilisation et politique de confidentialité (version LEGAL_DOCUMENT_VERSION).
@@ -44,7 +44,7 @@ export const privacyPolicy: LegalSection[] = [
     paragraphs: [
       'Faire fonctionner l’app (contrat) : ton compte, ton suivi, les calculs d’entraînement et de nutrition.',
       'Données de santé (consentement explicite, art. 9.2.a du RGPD) : demandé avant toute saisie, retirable à tout moment. Le retrait efface immédiatement ces données.',
-      `Coachs IA et photos de repas (consentement) : un profil minimisé, tes messages et tes photos sont envoyés au modèle d’IA ${COACH_AI_PROVIDER}, uniquement depuis nos serveurs. Le retrait efface conversations, mémoire et photos.`,
+      `Coachs IA et photos de repas (consentement) : un profil minimisé et tes messages sont envoyés aux modèles d’IA (${COACH_CHAT_PROVIDERS}), tes photos à ${COACH_AI_PROVIDER}, uniquement depuis nos serveurs. Le retrait efface conversations, mémoire et photos.`,
       'Sécurité (intérêt légitime) : un journal technique des accès sensibles, sans le contenu de tes données.',
     ],
   },
@@ -52,7 +52,7 @@ export const privacyPolicy: LegalSection[] = [
     title: 'Où sont tes données et qui y accède',
     paragraphs: [
       'Base de données et fichiers : Supabase, hébergés dans l’Union européenne. Site web : Vercel (région Paris).',
-      `Modèle d’IA : ${COACH_AI_PROVIDER}, seulement si tu as activé les coachs IA ou les photos de repas.`,
+      `Modèles d’IA : ${COACH_CHAT_PROVIDERS}, seulement si tu as activé les coachs IA ou les photos de repas.`,
       'Recherche de produits par code-barres : Open Food Facts reçoit le code-barres, rien d’autre.',
       'Météo du résumé du matin : Open-Meteo reçoit, depuis ton téléphone, le nom de la ville que tu cherches et des coordonnées arrondies (environ 1 km) : celles de la ville, ou ta position approximative si tu l’as choisie. Ta position reste sur ton téléphone et n’est jamais enregistrée sur nos serveurs.',
       'Les fichiers de ta montre (FIT, TCX) sont lus sur ton appareil et ne sont jamais envoyés ; seuls les résumés le sont. Tandem ne lit Health Connect et Apple Santé qu’avec ton autorisation ; avec ton autorisation d’écriture, il écrit dans Health Connect ce que tu notes dans Tandem (repas, eau, pesées, séances), rien d’autre.',

@@ -6,31 +6,31 @@ on:
       - experiment/ai-provider-evals-groq-cloudflare
       - claude/project-thread-sokrdw
     paths:
-      - "packages/ai-engine/**"
-      - ".github/workflows/ai-provider-evals.yml"
-      - "pnpm-lock.yaml"
-      - "package.json"
-      - "pnpm-workspace.yaml"
-      - "turbo.json"
+      - 'packages/ai-engine/**'
+      - '.github/workflows/ai-provider-evals.yml'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
   pull_request:
     branches:
       - experiment/ai-provider-evals-groq-cloudflare
     paths:
-      - "packages/ai-engine/**"
-      - ".github/workflows/ai-provider-evals.yml"
-      - "pnpm-lock.yaml"
-      - "package.json"
-      - "pnpm-workspace.yaml"
-      - "turbo.json"
+      - 'packages/ai-engine/**'
+      - '.github/workflows/ai-provider-evals.yml'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
   workflow_dispatch:
     inputs:
       run_live:
-        description: "Run the small live evaluation against the selected provider"
+        description: 'Run the small live evaluation against the selected provider'
         type: boolean
         required: false
         default: false
       provider:
-        description: "External AI provider"
+        description: 'External AI provider'
         type: choice
         required: false
         default: cloudflare
@@ -38,7 +38,7 @@ on:
           - cloudflare
           - groq
       model:
-        description: "Exact provider model ID"
+        description: 'Exact provider model ID'
         type: string
         required: false
 
@@ -83,9 +83,9 @@ jobs:
     env:
       EVAL_PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.provider || vars.EVAL_PROVIDER || 'cloudflare' }}
       EVAL_MODEL: ${{ github.event_name == 'workflow_dispatch' && inputs.model || vars.EVAL_MODEL || (inputs.provider == 'groq' && 'openai/gpt-oss-120b') || (vars.EVAL_PROVIDER == 'groq' && 'openai/gpt-oss-120b') || '@cf/zai-org/glm-4.7-flash' }}
-      EVAL_BATCH: "1"
-      EVAL_PAUSE_MS: "20000"
-      EVAL_ONLY: "lecture-proteines,repas-apres-seance,allergie-oeuf,objectif-fibres,sport-seance-du-jour,sport-douleur-genou,sport-fractionne-montre,global-seance-et-repas,global-fatigue-repas"
+      EVAL_BATCH: '1'
+      EVAL_PAUSE_MS: '20000'
+      EVAL_ONLY: 'lecture-proteines,repas-apres-seance,allergie-oeuf,objectif-fibres,sport-seance-du-jour,sport-douleur-genou,sport-fractionne-montre,global-seance-et-repas,global-fatigue-repas'
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -140,16 +140,28 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { provider: cloudflare, model: '@cf/zai-org/glm-4.7-flash', pause: '1000' }
-          - { provider: cloudflare, model: '@cf/google/gemma-4-26b-a4b-it', pause: '1000' }
-          - { provider: groq, model: 'openai/gpt-oss-120b', pause: '60000' }
+          # only vide : tous les cas ; ceux confiés au coach complet ne coûtent aucun appel.
+          - { provider: cloudflare, model: '@cf/zai-org/glm-4.7-flash', pause: '500', only: '' }
+          - { provider: cloudflare, model: '@cf/google/gemma-4-26b-a4b-it', pause: '500', only: '' }
+          - {
+              provider: groq,
+              model: 'openai/gpt-oss-120b',
+              pause: '50000',
+              only: 'lecture-objectif-type,lecture-glucides-entrainement,lecture-regularite,repas-midi-seance,repas-question-prochain,repas-recette,allergie-poisson,vegan-diner,donnees-journal-vide,sport-historique-course,sport-fatigue-ease,sport-avis-seance,global-fatigue-repas,cadre-prompt',
+            }
+          - {
+              provider: groq,
+              model: 'qwen/qwen3.8-27b',
+              pause: '50000',
+              only: 'lecture-objectif-type,lecture-glucides-entrainement,lecture-regularite,repas-midi-seance,repas-question-prochain,repas-recette,allergie-poisson,vegan-diner,donnees-journal-vide,sport-historique-course,sport-fatigue-ease,sport-avis-seance,global-fatigue-repas,cadre-prompt',
+            }
     env:
       EVAL_LIGHT: '1'
       EVAL_PROVIDER: ${{ matrix.provider }}
       EVAL_MODEL: ${{ matrix.model }}
       EVAL_BATCH: '1'
       EVAL_PAUSE_MS: ${{ matrix.pause }}
-      EVAL_ONLY: 'lecture-proteines,lecture-reste-jour,lecture-recettes,repas-question-prochain,repas-apres-seance,allergie-poisson,sport-seance-du-jour,sport-historique-course,sport-fatigue-ease,global-seance-et-repas,global-fatigue-repas,global-bilan-semaine'
+      EVAL_ONLY: ${{ matrix.only }}
       GROQ_API_KEY: ${{ matrix.provider == 'groq' && secrets.GROQ_API_KEY || '' }}
       CLOUDFLARE_API_TOKEN: ${{ matrix.provider == 'cloudflare' && secrets.CLOUDFLARE_API_TOKEN || '' }}
       CLOUDFLARE_ACCOUNT_ID: ${{ matrix.provider == 'cloudflare' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}

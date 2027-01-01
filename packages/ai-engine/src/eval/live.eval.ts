@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createModel, modelList, resolveProvider } from '../nutrition-coach/provider';
-import { createEvalCompatibleModel, type EvalCompatibleProvider } from './openai-compatible';
+import { createCompatibleModel, type LightProvider } from '../light-coach/openai-compatible';
 import {
   GEMINI_THINKING_BY_PRIORITY,
   geminiChain,
@@ -23,7 +23,7 @@ import { runCase, type CaseRun } from './run';
  * part et le seuil porte sur les réponses servies.
  */
 const light = process.env.EVAL_LIGHT === '1';
-const external = process.env.EVAL_PROVIDER as EvalCompatibleProvider | undefined;
+const external = process.env.EVAL_PROVIDER as LightProvider | undefined;
 const defaultProvider = resolveProvider((k) => process.env[k]);
 const provider =
   external === 'groq' || external === 'cloudflare' ? external : defaultProvider.provider;
@@ -55,7 +55,7 @@ describe.skipIf(!key || !externalReady)('évaluation réelle des coachs', () => 
     const chain = route ? geminiChain(route, null, null) : [];
     const model =
       external === 'groq' || external === 'cloudflare'
-        ? createEvalCompatibleModel({
+        ? createCompatibleModel({
             provider: external,
             apiKey: key as string,
             model: process.env.EVAL_MODEL as string,
@@ -107,7 +107,9 @@ describe.skipIf(!key || !externalReady)('évaluation réelle des coachs', () => 
       );
       // Offre gratuite Gemini : pause entre deux lots (EVAL_PAUSE_MS, 20 s par défaut avec EVAL_BATCH=1).
       // Aucun appel fait (cas confié au coach complet) : pas de pause.
-      const called = runs.slice(-group.length).some((r) => !r.handoff || r.requests !== undefined);
+      const called = runs
+        .slice(-group.length)
+        .some((r) => r.requests !== 0 && (!r.handoff || r.requests !== undefined));
       if (called && i + batch < cases.length) await new Promise((r) => setTimeout(r, pause));
     }
     const grades: Grade[] = runs.filter((r) => !r.handoff).map((r) => r.grade);

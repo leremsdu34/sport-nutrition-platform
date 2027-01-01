@@ -31,6 +31,13 @@ jobs:
       COACH_PROVIDER: ${{ vars.COACH_PROVIDER }}
       # Modèles Gemini de repli si le premier est surchargé (facultatif, « a,b »).
       GEMINI_FALLBACK_MODELS: ${{ vars.GEMINI_FALLBACK_MODELS }}
+      # Coach léger gratuit (docs/product/coach-leger.md) : actif seulement si la variable
+      # COACH_LIGHT de cet environnement vaut « true ». Autre valeur : Gemini seul.
+      COACH_LIGHT: ${{ vars.COACH_LIGHT || 'false' }}
+      COACH_LIGHT_MODELS: ${{ vars.COACH_LIGHT_MODELS }}
+      GROQ_API_KEY: ${{ vars.COACH_LIGHT == 'true' && secrets.GROQ_API_KEY || '' }}
+      CLOUDFLARE_API_TOKEN: ${{ vars.COACH_LIGHT == 'true' && secrets.CLOUDFLARE_API_TOKEN || '' }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.COACH_LIGHT == 'true' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
       # Origines web autorisées à appeler les Edge Functions (CORS). « * » couvre l'URL Vercel
       # qui change à chaque déploiement. Remplaçable par la variable ALLOWED_ORIGINS.
       ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS || 'https://sport-nutrition-platform-*-faucon1.vercel.app,http://localhost:8081' }}
@@ -62,6 +69,9 @@ jobs:
           set_secret ANTHROPIC_API_KEY "$ANTHROPIC_API_KEY"
           set_secret COACH_PROVIDER "$COACH_PROVIDER"
           set_secret GEMINI_FALLBACK_MODELS "$GEMINI_FALLBACK_MODELS"
+          for k in COACH_LIGHT COACH_LIGHT_MODELS GROQ_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            set_secret "$k" "${!k}"
+          done
           set_secret ALLOWED_ORIGINS "$ALLOWED_ORIGINS"
           if [ -z "$GEMINI_API_KEY$ANTHROPIC_API_KEY" ]; then
             echo "::notice::Aucune clé IA (GEMINI_API_KEY) : le coach restera indisponible en staging."

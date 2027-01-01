@@ -21,7 +21,8 @@ lancement public, `EXPO_PUBLIC_PRIVACY_CONTACT`).
 | Météo du résumé du matin             | ville cherchée, coordonnées arrondies (ville ou position approx., sur le téléphone) | contrat                        | Open-Meteo                                  | aucune côté Tandem                                                      |
 
 Fournisseur d'IA : Gemini (Google, offre gratuite réservée aux tests) ou Claude (Anthropic) selon
-`COACH_PROVIDER`. Appel uniquement depuis les Edge Functions, jamais depuis l'app.
+`COACH_PROVIDER` ; si `COACH_LIGHT=true`, Groq (États-Unis) et Cloudflare Workers AI pour les
+questions courantes du coach (jamais les photos ni les documents). Appel uniquement depuis les Edge Functions, jamais depuis l'app.
 
 Droits : export JSON et suppression du compte dans l'app (Profil → Mes données), rectification
 dans chaque écran, retrait des accords dans Paramètres et Santé et contraintes.
