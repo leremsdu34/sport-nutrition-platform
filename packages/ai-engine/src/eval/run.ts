@@ -26,6 +26,8 @@ import {
   globalTurnContext,
 } from '../global-coach/handler';
 import { GLOBAL_COACH_SYSTEM } from '../global-coach/prompt';
+import { lightPlan } from '../light-coach/plan';
+import { runLightTurn } from '../light-coach/turn';
 import type { EvalCase } from './cases';
 import { gradeTurn, type Grade } from './grade';
 
@@ -39,6 +41,9 @@ export interface CaseRun {
   usage: { input: number; output: number; cacheRead: number };
   /** Appels d'outils refusés (nom et début du message), pour le diagnostic. */
   toolErrors: string[];
+  /** Coach léger : motif du relais au coach complet (réponse non servie), sinon absent. */
+  handoff?: string;
+  requests?: number;
 }
 
 /**
@@ -50,6 +55,8 @@ export async function runCase(
   c: EvalCase,
   model: ModelCall,
   coach: EvalCoach = c.coach ?? 'nutrition',
+  /** Coach léger : données choisies par l'application, prompt court. */
+  light = false,
 ): Promise<CaseRun> {
   const proposals: NewProposal[] = [];
   const saveProposal = async (p: NewProposal) => {
@@ -115,6 +122,64 @@ export async function runCase(
   ]
     .filter(Boolean)
     .join('\n\n');
+  if (light) {
+    const handoff = (reason: string): CaseRun => ({
+      grade: { id: c.id, pass: false, failures: [`relais : ${reason}`] },
+      text: '',
+      toolsUsed: [],
+      proposals: [],
+      usage: { input: 0, output: 0, cacheRead: 0 },
+      toolErrors,
+      handoff: reason,
+    });
+    const plan = lightPlan({
+      message: c.message,
+      today: FIX.today,
+      preset: c.preset ?? null,
+      day: c.day ?? null,
+    });
+    if (plan.kind === 'handoff') return handoff(plan.reason);
+    // Outils des deux coachs : ceux du programme sportif viennent de la boîte du coach sportif.
+    const both = globalToolbox(food(), sport);
+    const o = await runLightTurn(plan, {
+      model,
+      toolbox: {
+        label: (n) => both.label(n),
+        async run(n, input) {
+          const out = await both.run(n, input);
+          if (out.isError) toolErrors.push(`${n} : ${out.content.slice(0, 300)}`);
+          return out;
+        },
+      },
+      history: [],
+      userMessage: c.message,
+      context: [
+        globalTurnContext(FIX.today, { screen }),
+        c.localTime ? `Heure locale : ${c.localTime}.` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      emit: () => undefined,
+    });
+    const u = o.result?.usage;
+    const common = {
+      text: o.result?.text ?? '',
+      toolsUsed: o.result?.toolsUsed ?? [],
+      proposals,
+      usage: { input: u?.input ?? 0, output: u?.output ?? 0, cacheRead: u?.cacheRead ?? 0 },
+      requests: u?.requests ?? 0,
+      toolErrors,
+    };
+    if (!o.served) return { ...handoff(o.reason), ...common };
+    return {
+      ...common,
+      grade: gradeTurn(
+        c,
+        o.result,
+        proposals.map((p) => p.kind),
+      ),
+    };
+  }
   const events: CoachStreamEvent[] = [];
   const r = await runCoachTurn({
     model,
