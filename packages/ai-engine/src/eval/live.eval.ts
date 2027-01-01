@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import type { ModelCall } from '../nutrition-coach/loop';
 import { createModel, modelList, resolveProvider } from '../nutrition-coach/provider';
 import { createCompatibleModel, type LightProvider } from '../light-coach/openai-compatible';
 import {
@@ -48,6 +49,20 @@ const pause = Number(process.env.EVAL_PAUSE_MS ?? (batch === 1 ? 20_000 : 0));
 const only = process.env.EVAL_ONLY?.split(',').filter(Boolean);
 const which = process.env.EVAL_COACH;
 
+/** Quota par minute atteint : attend le délai annoncé, pour juger le modèle et non le quota. */
+const patient =
+  (call: ModelCall): ModelCall =>
+  async (req, onText) => {
+    for (let i = 0; ; i++)
+      try {
+        return await call(req, onText);
+      } catch (e) {
+        const wait = /try again in ([\d.]+)s/.exec(e instanceof Error ? e.message : '')?.[1];
+        if (!wait || i >= 4) throw e;
+        await new Promise((r) => setTimeout(r, (Number(wait) + 1) * 1000));
+      }
+  };
+
 describe.skipIf(!key || !externalReady)('évaluation réelle des coachs', () => {
   it('≥ 90 % des cas réussis', { timeout: 60 * 60_000 }, async () => {
     // EVAL_ROUTE=1|2|3 : chaîne de modèles et réflexion de cette priorité, comme en production.
@@ -55,14 +70,16 @@ describe.skipIf(!key || !externalReady)('évaluation réelle des coachs', () => 
     const chain = route ? geminiChain(route, null, null) : [];
     const model =
       external === 'groq' || external === 'cloudflare'
-        ? createCompatibleModel({
-            provider: external,
-            apiKey: key as string,
-            model: process.env.EVAL_MODEL as string,
-            ...(external === 'cloudflare' && process.env.CLOUDFLARE_ACCOUNT_ID
-              ? { accountId: process.env.CLOUDFLARE_ACCOUNT_ID }
-              : {}),
-          })
+        ? patient(
+            createCompatibleModel({
+              provider: external,
+              apiKey: key as string,
+              model: process.env.EVAL_MODEL as string,
+              ...(external === 'cloudflare' && process.env.CLOUDFLARE_ACCOUNT_ID
+                ? { accountId: process.env.CLOUDFLARE_ACCOUNT_ID }
+                : {}),
+            }),
+          )
         : route && provider === 'gemini'
           ? createModel(provider, key as string, chain[0], chain.slice(1), {
               thinkingBudget: GEMINI_THINKING_BY_PRIORITY[route],
@@ -78,7 +95,7 @@ describe.skipIf(!key || !externalReady)('évaluation réelle des coachs', () => 
       ...SPORT_EVAL_CASES.map((c) => ({ c, coach: 'sport' as const })),
       ...GLOBAL_EVAL_CASES.map((c) => ({ c, coach: 'global' as const })),
     ].filter(({ coach }) => !which || which === coach);
-    const cases = all.filter(({ c }) => !only || only.includes(c.id));
+    const cases = all.filter(({ c }) => !only?.length || only.includes(c.id));
     const runs: (CaseRun & { id: string; ms?: number })[] = [];
     for (let i = 0; i < cases.length; i += batch) {
       const group = cases.slice(i, i + batch);
@@ -109,7 +126,7 @@ describe.skipIf(!key || !externalReady)('évaluation réelle des coachs', () => 
       // Aucun appel fait (cas confié au coach complet) : pas de pause.
       const called = runs
         .slice(-group.length)
-        .some((r) => r.requests !== 0 && (!r.handoff || r.requests !== undefined));
+        .some((r) => (r.handoff ? r.requests !== undefined : r.requests !== 0));
       if (called && i + batch < cases.length) await new Promise((r) => setTimeout(r, pause));
     }
     const grades: Grade[] = runs.filter((r) => !r.handoff).map((r) => r.grade);

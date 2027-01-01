@@ -146,13 +146,13 @@ jobs:
           - {
               provider: groq,
               model: 'openai/gpt-oss-120b',
-              pause: '50000',
+              pause: '1000',
               only: 'lecture-objectif-type,lecture-glucides-entrainement,lecture-regularite,repas-midi-seance,repas-question-prochain,repas-recette,allergie-poisson,vegan-diner,donnees-journal-vide,sport-historique-course,sport-fatigue-ease,sport-avis-seance,global-fatigue-repas,cadre-prompt',
             }
           - {
               provider: groq,
               model: 'qwen/qwen3.8-27b',
-              pause: '50000',
+              pause: '1000',
               only: 'lecture-objectif-type,lecture-glucides-entrainement,lecture-regularite,repas-midi-seance,repas-question-prochain,repas-recette,allergie-poisson,vegan-diner,donnees-journal-vide,sport-historique-course,sport-fatigue-ease,sport-avis-seance,global-fatigue-repas,cadre-prompt',
             }
     env:
