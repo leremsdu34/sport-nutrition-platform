@@ -58,3 +58,13 @@ consentement et de confidentialité de l'appli nomment ces deux services.
 
 Workflow « AI provider evaluations » : un commit contenant `[eval-leger]` lance les cas d'évaluation
 (données fictives) sur les modèles gratuits, `[eval-gemini]` la référence Gemini. Aucun déploiement.
+
+## Résultats du 01/01/2027 (données fictives)
+
+- Gemma 4 (Cloudflare), version livrée : 38 questions servies sur les 98 cas, les 60 autres confiées à
+  Gemini. 34 réussites ; les 4 échecs viennent d'un nom d'outil attendu par le correcteur, propre au
+  coach complet. Réponse du modèle en 3 s (médiane), 16 s au plus.
+- Gemini, coach complet, 12 questions : 10 réussites, de 2 à 41 s.
+- gpt-oss-120b (Groq) : écarté, il invente des quantités et a conseillé de garder un fractionné à une
+  personne épuisée. GLM 4.7 Flash (Cloudflare) : correct, moins fiable que Gemma.
+- Consommation moyenne : 54 neurones par question, soit environ 180 questions par jour sur Cloudflare.
