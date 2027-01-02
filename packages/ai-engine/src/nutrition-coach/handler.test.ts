@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { FakeDb, fakeClient } from '../testing/fake-supabase';
 import { createFixtureData, FIX } from '../testing/fixtures';
+import { createSportFixtureData } from '../testing/sport-fixtures';
 import { scriptedModel, type ScriptStep } from '../testing/scripted-model';
 import { createNutritionCoachHandler, type CoachEnv } from './handler';
 
@@ -433,5 +434,90 @@ describe('Edge Function coach-nutrition', () => {
       post({ message: 'Merci', conversation_id: 'c0000000-0000-4000-8000-000000000009' }),
     );
     expect(res.status).toBe(400);
+  });
+});
+
+describe('coach léger', () => {
+  const light = { models: [], groqKey: 'g', cloudflareToken: null, cloudflareAccount: null };
+  function lightSetup(quick: ScriptStep[], full: ScriptStep[], enabled = true) {
+    const db = new FakeDb();
+    db.rpc.has_consent = true;
+    db.rows('user_profiles').push({ user_id: USER, timezone: 'Europe/Paris' });
+    const model = scriptedModel(full);
+    const lightModel = scriptedModel(quick);
+    const handler = createNutritionCoachHandler({
+      env: { ...env, light: enabled ? light : null },
+      createUserClient: () => fakeClient(db, USER) as never,
+      createServiceClient: () => fakeClient(db, null) as never,
+      createData: () => createFixtureData(),
+      createSportData: () => createSportFixtureData(),
+      createModel: () => model,
+      createLightModel: () => lightModel,
+      now: () => new Date('2026-12-01T09:00:00Z'),
+    });
+    return { db, handler, model, lightModel };
+  }
+  const textOf = (ev: CoachStreamEvent[]) =>
+    ev.map((e) => (e.type === 'text' ? e.delta : '')).join('');
+
+  it('question calculable : réponse sans aucun modèle', async () => {
+    const s = lightSetup([], []);
+    const ev = await events(
+      await s.handler(post({ message: 'Il me reste combien de protéines ?' })),
+    );
+    expect(textOf(ev)).toContain('115');
+    expect(ev.at(-1)?.type).toBe('done');
+    expect(s.model.requests.length + s.lightModel.requests.length).toBe(0);
+    expect(s.db.rows('ai_usage')[0]).toMatchObject({ model: 'tandem/calcul', requests: 0 });
+  });
+  it('question courante : modèle léger seul, sans le manuel complet', async () => {
+    const s = lightSetup([{ text: 'Tes repas collent à tes séances.' }], []);
+    const ev = await events(await s.handler(post({ message: 'Je mange assez cette semaine ?' })));
+    expect(textOf(ev)).toBe('Tes repas collent à tes séances.');
+    expect(s.model.requests.length).toBe(0);
+    expect(s.db.rows('coach_messages')[1]?.prompt_version).toMatch(/^coach\.light_prompt@/);
+  });
+  it('réponse légère écartée : rien d’affiché, sa carte retirée, le coach complet répond', async () => {
+    const s = lightSetup(
+      [
+        { tools: [{ name: 'search_foods', input: { query: 'poulet' } }] },
+        {
+          tools: [
+            {
+              name: 'create_meal_proposal',
+              input: {
+                title: 'Dîner',
+                rationale: 'Récupération.',
+                date: FIX.today,
+                meal_slot: 'dinner',
+                items: [{ id: 'a5', grams: 150 }],
+              },
+            },
+          ],
+        },
+        { text: 'Ce repas fait 9731 kcal.' },
+      ],
+      [{ text: 'Voici ton dîner.' }],
+    );
+    const ev = await events(await s.handler(post({ message: 'Propose-moi un dîner.' })));
+    expect(textOf(ev)).toBe('Voici ton dîner.');
+    expect(ev.some((e) => e.type === 'proposal')).toBe(false);
+    expect(s.db.rows('coach_proposals')).toEqual([]);
+    const sent = s.lightModel.requests.at(-1)?.messages ?? [];
+    expect(JSON.stringify(sent.filter((m) => m.role === 'tool_results'))).not.toContain(
+      '"isError":true',
+    );
+    expect(s.model.requests.length).toBe(1);
+  });
+  it('santé, bouton de bilan ou réglage désactivé : coach complet directement', async () => {
+    for (const [body, enabled] of [
+      [{ message: 'J’ai mal au genou' }, true],
+      [{ message: 'Bilan', preset: 'daily_review' }, true],
+      [{ message: 'Il me reste combien de protéines ?' }, false],
+    ] as const) {
+      const s = lightSetup([{ text: 'non' }], [{ text: 'Réponse complète.' }], enabled);
+      expect(textOf(await events(await s.handler(post(body))))).toBe('Réponse complète.');
+      expect(s.lightModel.requests.length).toBe(0);
+    }
   });
 });

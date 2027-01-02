@@ -5,14 +5,16 @@ import {
   DAY_BRIEF_PREFETCH,
   type CoachHandlerDeps,
 } from '../nutrition-coach/handler';
-import type { CoachToolbox } from '../nutrition-coach/loop';
 import { createSupabaseCoachData } from '../nutrition-coach/data';
-import { createToolbox, type ToolOutcome } from '../nutrition-coach/toolbox';
+import { createToolbox } from '../nutrition-coach/toolbox';
 import { NUTRITION_COACH_TOOLS, type ToolDefinition } from '../nutrition-coach/tools';
 import { createSupabaseSportData } from '../sport-coach/data';
 import { createSportToolbox } from '../sport-coach/toolbox';
 import { SPORT_COACH_TOOLS } from '../sport-coach/tools';
 import { GLOBAL_COACH_SYSTEM, GLOBAL_PROMPT } from './prompt';
+import { globalToolbox, TRAINING_TOOLS_FOR_GLOBAL } from './toolbox';
+
+export { globalToolbox, TRAINING_TOOLS_FOR_GLOBAL };
 
 /**
  * Coach unique de l'onglet Coach (demande de Remi du 08/12/2026) : alimentation et
@@ -20,16 +22,6 @@ import { GLOBAL_COACH_SYSTEM, GLOBAL_PROMPT } from './prompt';
  * coachs, avec le même code serveur et les mêmes contrôles : ceux du coach alimentaire, plus
  * ceux du programme sportif ci-dessous. Le profil réunit les deux lectures.
  */
-export const TRAINING_TOOLS_FOR_GLOBAL = [
-  'get_training_status',
-  'get_recovery_data',
-  'get_training_calendar',
-  'get_training_history',
-  'get_session_analysis',
-  'get_exercise_library',
-  'propose_training_change',
-] as const;
-
 const PROFILE_DESCRIPTION =
   'Profil de l’utilisateur : objectifs, niveau et sports pratiqués (séances par semaine, durée habituelle), jours disponibles, créneaux préférés, matériel, préférences alimentaires (régime, repas par jour, temps de cuisine, aliments aimés et exclus), allergies et intolérances déclarées (si le consentement santé est donné). À lire avant toute proposition.';
 
@@ -65,40 +57,6 @@ export function globalTurnContext(
     );
   }
   return lines.join('\n');
-}
-
-/** Profil réuni : celui du coach alimentaire, complété par les champs du profil sportif. */
-export function mergeProfiles(nutrition: ToolOutcome, sport: ToolOutcome): ToolOutcome {
-  if (nutrition.isError) return nutrition;
-  if (sport.isError) return nutrition;
-  try {
-    const n = JSON.parse(nutrition.content) as Record<string, unknown>;
-    const s = JSON.parse(sport.content) as Record<string, unknown>;
-    return { isError: false, content: JSON.stringify({ ...s, ...n }) };
-  } catch {
-    return nutrition;
-  }
-}
-
-/**
- * Boîte à outils du coach unique : celle du coach alimentaire, plus les outils du programme
- * sportif (boîte créée au premier appel) ; le profil réunit les deux lectures.
- */
-export function globalToolbox(food: CoachToolbox, sportBox: () => CoachToolbox): CoachToolbox {
-  let sport: CoachToolbox | null = null;
-  const training = () => (sport ??= sportBox());
-  const borrowed = new Set<string>(TRAINING_TOOLS_FOR_GLOBAL);
-  return {
-    label: (name) => (borrowed.has(name) ? training().label(name) : food.label(name)),
-    async run(name, input) {
-      if (borrowed.has(name)) return training().run(name, input);
-      if (name === 'get_user_profile') {
-        const [n, s] = await Promise.all([food.run(name, input), training().run(name, input)]);
-        return mergeProfiles(n, s);
-      }
-      return food.run(name, input);
-    },
-  };
 }
 
 /** Requête HTTP du coach unique (Edge Function coach-global). */

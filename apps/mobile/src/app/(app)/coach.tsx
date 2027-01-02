@@ -27,11 +27,7 @@ import {
   hhmm,
 } from '@/features/coach/ChatBubbles';
 import { useBriefRun, useDayBrief, useGenerateBrief } from '@/features/coach/dailyBriefs';
-import {
-  AttachButton,
-  AttachmentList,
-  attachmentOnlyMessage,
-} from '@/features/coach/Attachments';
+import { AttachButton, AttachmentList, attachmentOnlyMessage } from '@/features/coach/Attachments';
 import { ProposalCard } from '@/features/coach/ProposalCard';
 import {
   pendingEchoes,
@@ -46,7 +42,7 @@ import {
   type PendingTurn,
 } from '@/features/coach/hooks';
 import { useAutoGrow } from '@/components/autoGrow';
-import { COACH_AI_PROVIDER } from '@/features/coach/labels';
+import { COACH_CHAT_PROVIDERS } from '@/features/coach/labels';
 import { useThemeScheme } from '@/features/profile/use-theme-scheme';
 import { SportScreen } from '@/features/sport/components';
 import { useSportContext } from '@/features/sport/hooks';
@@ -116,11 +112,11 @@ export default function CoachScreen() {
         <Card className="gap-s12">
           <CardHeader title="Activer le coach IA" />
           <Text variant="body">
-            Les coachs envoient au modèle d’IA {COACH_AI_PROVIDER}, depuis nos serveurs uniquement,
-            ce dont ils ont besoin pour te répondre : ton profil, tes objectifs, ton journal, tes
-            séances, ta charge et ta récupération, ainsi que les documents que tu choisis de leur
-            joindre. Tes messages et le texte de tes documents sont conservés 12 mois au plus ; tu
-            peux tout effacer en retirant ton accord dans Profil › Paramètres.
+            Les coachs envoient aux modèles d’IA ({COACH_CHAT_PROVIDERS}), depuis nos serveurs
+            uniquement, ce dont ils ont besoin pour te répondre : ton profil, tes objectifs, ton
+            journal, tes séances, ta charge et ta récupération, ainsi que les documents que tu
+            choisis de leur joindre. Tes messages et le texte de tes documents sont conservés 12
+            mois au plus ; tu peux tout effacer en retirant ton accord dans Profil › Paramètres.
           </Text>
           <Button
             label="J’active le coach IA"

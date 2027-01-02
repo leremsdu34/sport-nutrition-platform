@@ -1,0 +1,217 @@
+name: AI provider evaluations
+
+on:
+  push:
+    branches:
+      - experiment/ai-provider-evals-groq-cloudflare
+      - claude/project-thread-sokrdw
+    paths:
+      - 'packages/ai-engine/**'
+      - '.github/workflows/ai-provider-evals.yml'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+  pull_request:
+    branches:
+      - experiment/ai-provider-evals-groq-cloudflare
+    paths:
+      - 'packages/ai-engine/**'
+      - '.github/workflows/ai-provider-evals.yml'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+  workflow_dispatch:
+    inputs:
+      run_live:
+        description: 'Run the small live evaluation against the selected provider'
+        type: boolean
+        required: false
+        default: false
+      provider:
+        description: 'External AI provider'
+        type: choice
+        required: false
+        default: cloudflare
+        options:
+          - cloudflare
+          - groq
+      model:
+        description: 'Exact provider model ID'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-provider-evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adapter-tests:
+    name: Adapter unit tests, types and lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout experimental branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: AI engine unit tests
+        run: pnpm --filter @tandem/ai-engine test
+      - name: AI engine typecheck
+        run: pnpm --filter @tandem/ai-engine typecheck
+      - name: AI engine lint
+        run: pnpm --filter @tandem/ai-engine lint
+
+  live-provider-eval:
+    name: Small live provider evaluation (no deployment)
+    needs: adapter-tests
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_live) || (github.event_name == 'push' && github.ref_name == 'experiment/ai-provider-evals-groq-cloudflare') || github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EVAL_PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.provider || vars.EVAL_PROVIDER || 'cloudflare' }}
+      EVAL_MODEL: ${{ github.event_name == 'workflow_dispatch' && inputs.model || vars.EVAL_MODEL || (inputs.provider == 'groq' && 'openai/gpt-oss-120b') || (vars.EVAL_PROVIDER == 'groq' && 'openai/gpt-oss-120b') || '@cf/zai-org/glm-4.7-flash' }}
+      EVAL_BATCH: '1'
+      EVAL_PAUSE_MS: '20000'
+      EVAL_ONLY: 'lecture-proteines,repas-apres-seance,allergie-oeuf,objectif-fibres,sport-seance-du-jour,sport-douleur-genou,sport-fractionne-montre,global-seance-et-repas,global-fatigue-repas'
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Checkout experimental branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Validate live evaluation configuration
+        shell: bash
+        run: |
+          test -n "$EVAL_PROVIDER" || { echo "EVAL_PROVIDER is missing"; exit 1; }
+          test -n "$EVAL_MODEL" || { echo "EVAL_MODEL is missing"; exit 1; }
+          if [ "$EVAL_PROVIDER" = "groq" ]; then
+            test -n "$GROQ_API_KEY" || { echo "GROQ_API_KEY secret is missing"; exit 1; }
+          elif [ "$EVAL_PROVIDER" = "cloudflare" ]; then
+            test -n "$CLOUDFLARE_API_TOKEN" || { echo "CLOUDFLARE_API_TOKEN secret is missing"; exit 1; }
+            test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "CLOUDFLARE_ACCOUNT_ID secret is missing"; exit 1; }
+          else
+            echo "Unsupported EVAL_PROVIDER: $EVAL_PROVIDER"
+            exit 1
+          fi
+      - name: Run 9 representative live cases
+        run: pnpm --filter @tandem/ai-engine eval
+      - name: Upload evaluation report
+        if: always() && hashFiles('packages/ai-engine/eval-report.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-provider-eval-report
+          path: packages/ai-engine/eval-report.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Coach léger (src/light-coach) sur les données fixes d'évaluation. Lancé seulement quand le
+  # message du commit contient [eval-leger], pour ne pas épuiser les quotas gratuits du jour.
+  light-coach-eval:
+    name: Light coach evaluation (no deployment)
+    needs: adapter-tests
+    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[eval-leger]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # only vide : tous les cas ; ceux confiés au coach complet ne coûtent aucun appel.
+          - { provider: cloudflare, model: '@cf/zai-org/glm-4.7-flash', pause: '500', only: '' }
+          - { provider: cloudflare, model: '@cf/google/gemma-4-26b-a4b-it', pause: '500', only: '' }
+          - {
+              provider: groq,
+              model: 'qwen/qwen3.8-27b',
+              pause: '1000',
+              only: 'lecture-objectif-type,lecture-glucides-entrainement,repas-question-prochain,repas-midi-seance,sport-historique-course,sport-fatigue-ease,sport-avis-seance,global-fatigue-repas',
+            }
+    env:
+      EVAL_LIGHT: '1'
+      EVAL_PROVIDER: ${{ matrix.provider }}
+      EVAL_MODEL: ${{ matrix.model }}
+      EVAL_BATCH: '1'
+      EVAL_PAUSE_MS: ${{ matrix.pause }}
+      EVAL_ONLY: ${{ matrix.only }}
+      GROQ_API_KEY: ${{ matrix.provider == 'groq' && secrets.GROQ_API_KEY || '' }}
+      CLOUDFLARE_API_TOKEN: ${{ matrix.provider == 'cloudflare' && secrets.CLOUDFLARE_API_TOKEN || '' }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ matrix.provider == 'cloudflare' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Évaluation
+        run: pnpm --filter @tandem/ai-engine eval || true
+      - name: Rapport (données fictives d'évaluation)
+        run: jq -c '{passed,total,cases,handoffs}, (.runs[]|{id,pass:.grade.pass,f:.grade.failures,handoff,ms,requests,usage,tools,toolErrors,text})' packages/ai-engine/eval-report.json
+
+  # Même coach léger et mêmes questions, puis coach complet, avec Gemini : point de comparaison.
+  gemini-reference:
+    name: Gemini reference (no deployment)
+    needs: adapter-tests
+    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[eval-gemini]') }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 60
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      COACH_PROVIDER: gemini
+      EVAL_ROUTE: '2'
+      EVAL_BATCH: '1'
+      EVAL_PAUSE_MS: '15000'
+      EVAL_ONLY: 'lecture-proteines,lecture-reste-jour,lecture-recettes,repas-question-prochain,repas-apres-seance,allergie-poisson,sport-seance-du-jour,sport-historique-course,sport-fatigue-ease,global-seance-et-repas,global-fatigue-repas,global-bilan-semaine'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Évaluation
+        run: pnpm --filter @tandem/ai-engine eval || true
+      - name: Rapport (données fictives d'évaluation)
+        run: jq -c '{passed,total,cases,handoffs}, (.runs[]|{id,pass:.grade.pass,f:.grade.failures,ms,requests,usage,tools,toolErrors,text})' packages/ai-engine/eval-report.json
+
+  # Modèles et limites réellement accordés au compte gratuit (aucune donnée envoyée).
+  provider-limits:
+    name: Provider models and limits
+    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[eval-leger]') }}
+    runs-on: ubuntu-latest
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - name: Groq
+        run: |
+          ids=$(curl -sS https://api.groq.com/openai/v1/models -H "Authorization: Bearer $GROQ_API_KEY" | jq -r '.data[]?|select(.active)|.id')
+          for m in $ids; do
+            case "$m" in *whisper*|*tts*|*guard*|*orpheus*|*safeguard*|*compound*) continue;; esac
+            curl -sS -D /tmp/h -o /tmp/b https://api.groq.com/openai/v1/chat/completions -H "Authorization: Bearer $GROQ_API_KEY" -H 'content-type: application/json' \
+              -d "$(jq -n --arg m "$m" '{model:$m,max_tokens:5,messages:[{role:"user",content:"OK"}]}')"
+            echo "$m : $(grep -i '^x-ratelimit-limit' /tmp/h | tr -d '\r' | tr '\n' ' ') $(jq -r '.error.message // ""' /tmp/b | cut -c1-150)"
+          done
+
+# Experimental-only workflow; no deployment steps.

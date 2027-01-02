@@ -13,8 +13,12 @@
  */
 export const NUMBER_CHECK = { id: 'coach.number_check', version: '1.1.0' } as const;
 
-/** nutrition : tout est contrôlé ; sport : les recommandations de séance sont exemptées. */
-export type NumberGuardProfile = 'nutrition' | 'sport';
+/**
+ * nutrition : tout est contrôlé ; sport : les recommandations de séance sont exemptées ; light
+ * (coach léger) : en plus, les quantités d'aliments conseillées (« 150 g de riz »), qui sont des
+ * recommandations. Les valeurs nutritionnelles (« 30 g de protéines », kcal) restent contrôlées.
+ */
+export type NumberGuardProfile = 'nutrition' | 'sport' | 'light';
 
 const MONTHS =
   'janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre';
@@ -44,6 +48,12 @@ const SESSION_PATTERNS: readonly RegExp[] = [
   ),
 ];
 
+/** Quantité d'aliment (« 150 g de riz », « 1 à 2 »), sauf nutriment. */
+const PORTION = new RegExp(
+  `(?:(?:${NUM})${SEP}*(?:à|-|–|ou)${SEP}*)?(?:${NUM})${SEP}?(?:g|ml)(?:\\*\\*)?${SEP}+(?:de${SEP}+|d['’])(?!(?:\\*\\*)?(?:prot|gluc|lipid|fibre|sucre|sel|mati|graisse|macro))`,
+  'giu',
+);
+
 /** Retire les recommandations de séance d'un texte (profil sport). */
 export function stripSessionPrescriptions(text: string): string {
   return SESSION_PATTERNS.reduce((t, re) => t.replace(re, ' '), text);
@@ -51,7 +61,8 @@ export function stripSessionPrescriptions(text: string): string {
 
 /** Nombres d'un texte français : « 2 400 », « 1,5 », « 12.5 », « -10 ». */
 export function extractNumbers(text: string, profile: NumberGuardProfile = 'nutrition'): number[] {
-  const cleaned = (profile === 'sport' ? stripSessionPrescriptions(text) : text)
+  const advice = profile === 'light' ? text.replace(PORTION, ' ') : text;
+  const cleaned = (profile === 'nutrition' ? advice : stripSessionPrescriptions(advice))
     // dates ISO, heures, jours d'une date en toutes lettres, J+14 : exemptés
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ')
     .replace(/\b\d{1,2}\s?h\s?\d{0,2}\b/gi, ' ')

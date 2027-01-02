@@ -134,7 +134,12 @@ export interface TurnResult {
   text: string;
   toolsUsed: string[];
   proposals: { id: string; kind: ProposalKind }[];
-  numberCheck: NumberCheckResult & { retried: boolean; masked: boolean };
+  numberCheck: NumberCheckResult & {
+    retried: boolean;
+    masked: boolean;
+    /** Nombres retirés de la réponse (phrases masquées). */
+    removed?: number[];
+  };
   usage: ModelUsage & { requests: number };
   model: string | null;
 }
@@ -341,7 +346,9 @@ export async function runCoachTurn(input: TurnInput): Promise<TurnResult> {
     const masked = maskUnsupported(answer, check.unsupported, guard);
     input.emit({ type: 'reset' });
     input.emit({ type: 'text', delta: masked });
-    return finish('complete', masked, checkNumbers(masked, sources, guard), true);
+    const result = finish('complete', masked, checkNumbers(masked, sources, guard), true);
+    result.numberCheck.removed = check.unsupported;
+    return result;
   }
   input.emit({ type: 'reset' });
   input.emit({ type: 'text', delta: LIMIT_TEXT });
